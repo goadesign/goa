@@ -151,6 +151,20 @@ func makeProtoBufMessageR(att *expr.AttributeExpr, tname string, owner expr.Exam
 			att.Type = expr.NewGeneratedUserType(codegen.ProtobufName(tname), &body, owner)
 		}
 	}
+	if external, ok := att.Type.(expr.UserType); ok && isExternalMessage(att) {
+		// Goa writes no validator for a message whose Go type it does not
+		// generate. This copy carries no rules, so every later step agrees
+		// that there is nothing to check.
+		body := expr.DupAtt(external.Attribute())
+		err := codegen.Walk(body, func(field *expr.AttributeExpr) error {
+			field.Validation = nil
+			return nil
+		})
+		if err != nil {
+			panic(err) // bug
+		}
+		att.Type = expr.NewGeneratedUserType(external.Name(), body, expr.UserTypeExampleIdentity(external))
+	}
 	ut, isut := att.Type.(expr.UserType)
 
 	// Stop when a named type refers to an already visited declaration.
@@ -340,10 +354,11 @@ func protoBufFullMessageName(att *expr.AttributeExpr, pkg string, service *Servi
 // the given package name for the given attribute generated after compiling
 // the proto file (in *.pb.go).
 func protoBufGoFullTypeName(att *expr.AttributeExpr, pkg string, service *ServiceData) string {
-	if proto := att.Meta["struct:field:proto"]; len(proto) > 2 {
+	if isExternalMessage(att) {
+		proto := att.Meta["struct:field:proto"]
 		typ := proto[2]
-		if len(att.Meta["struct:field:proto"]) > 3 {
-			elems := strings.Split(att.Meta["struct:field:proto"][3], "/")
+		if len(proto) > 3 {
+			elems := strings.Split(proto[3], "/")
 			typ = elems[len(elems)-1] + "." + typ
 		}
 		return typ
@@ -383,6 +398,26 @@ func protoBufGoFullTypeName(att *expr.AttributeExpr, pkg string, service *Servic
 // google.protobuf.Timestamp.
 func isExternalMessage(att *expr.AttributeExpr) bool {
 	return len(att.Meta["struct:field:proto"]) > 2
+}
+
+// uncheckedExternalMessageRule returns an error when att maps a type to an
+// external message and that type defines a rule Goa would have to check on
+// the message. Required primitive fields are accepted because plain protobuf
+// fields cannot record absence.
+func uncheckedExternalMessageRule(att *expr.AttributeExpr) error {
+	mapped, ok := att.Type.(expr.UserType)
+	if !ok || !isExternalMessage(att) {
+		return nil
+	}
+	plainFields := codegen.GoLayoutPolicy{IgnoreRequired: true, IgnoreRequiredCollections: true}
+	if !codegen.NeedsValidation(mapped.Attribute(), plainFields) {
+		return nil
+	}
+	return fmt.Errorf(
+		"type %q is mapped to protobuf message %q, which Goa does not generate, so Goa cannot validate it over gRPC: "+
+			"remove its validations other than Required on primitive fields, or remove the \"struct:field:proto\" mapping",
+		mapped.Name(), att.Meta["struct:field:proto"][0],
+	)
 }
 
 // protoBufShapeTypeName returns the type name used when Goa wraps an array or

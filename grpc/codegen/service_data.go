@@ -1063,6 +1063,15 @@ func (d *ServicesData) analyze(servicePlan *grpcServicePlan) *ServiceData {
 func collectProtobufPackage(serviceExpr *expr.GRPCServiceExpr, catalog *protobufPackageCatalog) ([]*protobufEndpointMessages, error) {
 	prepared := make([]*protobufEndpointMessages, len(serviceExpr.GRPCEndpoints))
 	for index, endpoint := range serviceExpr.GRPCEndpoints {
+		designMessages := []*expr.AttributeExpr{endpoint.Request, endpoint.StreamingRequest, endpoint.Response.Message}
+		for _, grpcError := range endpoint.GRPCErrors {
+			designMessages = append(designMessages, grpcError.Response.Message)
+		}
+		for _, message := range designMessages {
+			if err := codegen.Walk(message, uncheckedExternalMessageRule); err != nil {
+				return nil, fmt.Errorf("method %q: %w", endpoint.Name(), err)
+			}
+		}
 		useStreamEnvelope := usesStreamEnvelope(endpoint)
 		request := makeProtoBufMessage(
 			endpoint.Request,
