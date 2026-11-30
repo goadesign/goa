@@ -7,6 +7,9 @@ type {{ .ClientStructDeclaration.Name }} struct {
 	// RestoreResponseBody controls whether the response bodies are reset after
 	// decoding so they can be read again.
 	RestoreResponseBody bool
+	// BasePath is prepended to the path of every request URL. It is empty or
+	// starts with a slash and does not end with one, for example "/api/v1".
+	BasePath string
 
 	scheme     string
 	host       string

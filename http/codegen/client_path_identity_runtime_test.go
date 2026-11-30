@@ -1,5 +1,6 @@
 // This file generates HTTP clients and servers and checks that string resource
-// names survive normal and catch-all routes without changing their contents.
+// names survive normal and catch-all routes without changing their contents,
+// including when the client prepends a base path.
 package codegen
 
 import (
@@ -46,9 +47,16 @@ func TestGeneratedPathIdentityRequestBuilder(t *testing.T) {
 }
 
 // pathIdentityDSL gives ordinary and catch-all string routes the same service
-// behavior so the runtime test can compare transport handling directly.
+// behavior so the runtime test can compare transport handling directly. The
+// static route has no path parameters and so builds no raw path.
 func pathIdentityDSL() {
 	dsl.Service("path_identity", func() {
+		dsl.Method("static", func() {
+			dsl.Result(dsl.String)
+			dsl.HTTP(func() {
+				dsl.GET("/static")
+			})
+		})
 		dsl.Method("array", func() {
 			dsl.Payload(dsl.ArrayOf(dsl.String))
 			dsl.Result(dsl.ArrayOf(dsl.String))
@@ -161,6 +169,92 @@ func TestPathIdentity(t *testing.T) {
 			}
 			if got := SinglePathIdentityPath(name); got != "/single/"+name {
 				t.Errorf("public helper changed: %q", got)
+			}
+		})
+	}
+}
+
+func TestBasePath(t *testing.T) {
+	var got string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// RequestURI keeps the escaping sent by the client; URL.Path does not.
+		got = r.RequestURI
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := w.Write([]byte(` + "`" + `"ok"` + "`" + `)); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer ts.Close()
+	address, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name     string
+		basePath string
+		build    func(*Client) (*http.Request, error)
+		call     func(*Client) (any, error)
+		want     string
+	}{
+		{
+			name:  "no base path",
+			build: func(c *Client) (*http.Request, error) { return c.BuildSingleRequest(context.Background(), "a/b") },
+			call:  func(c *Client) (any, error) { return c.Single()(context.Background(), "a/b") },
+			want:  "/single/a%2Fb",
+		},
+		{
+			name:     "static",
+			basePath: "/api/v1",
+			build:    func(c *Client) (*http.Request, error) { return c.BuildStaticRequest(context.Background(), nil) },
+			call:     func(c *Client) (any, error) { return c.Static()(context.Background(), nil) },
+			want:     "/api/v1/static",
+		},
+		{
+			name:     "single",
+			basePath: "/api/v1",
+			build:    func(c *Client) (*http.Request, error) { return c.BuildSingleRequest(context.Background(), "a/b") },
+			call:     func(c *Client) (any, error) { return c.Single()(context.Background(), "a/b") },
+			want:     "/api/v1/single/a%2Fb",
+		},
+		{
+			name:     "catch all",
+			basePath: "/api/v1",
+			build:    func(c *Client) (*http.Request, error) { return c.BuildCatchAllRequest(context.Background(), "x/y") },
+			call:     func(c *Client) (any, error) { return c.CatchAll()(context.Background(), "x/y") },
+			want:     "/api/v1/catch/x/y",
+		},
+		{
+			name:     "escaped static",
+			basePath: "/base path/é",
+			build:    func(c *Client) (*http.Request, error) { return c.BuildStaticRequest(context.Background(), nil) },
+			call:     func(c *Client) (any, error) { return c.Static()(context.Background(), nil) },
+			want:     "/base%20path/%C3%A9/static",
+		},
+		{
+			name:     "escaped single",
+			basePath: "/base path/é",
+			build:    func(c *Client) (*http.Request, error) { return c.BuildSingleRequest(context.Background(), "a b/c") },
+			call:     func(c *Client) (any, error) { return c.Single()(context.Background(), "a b/c") },
+			want:     "/base%20path/%C3%A9/single/a%20b%2Fc",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := NewClient(address.Scheme, address.Host, ts.Client(), goahttp.RequestEncoder, goahttp.ResponseDecoder, false, nil, nil)
+			client.BasePath = tc.basePath
+			request, err := tc.build(client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if uri := request.URL.RequestURI(); uri != tc.want {
+				t.Errorf("request URI: got %q want %q", uri, tc.want)
+			}
+			got = ""
+			if _, err := tc.call(client); err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("server request URI: got %q want %q", got, tc.want)
 			}
 		})
 	}

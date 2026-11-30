@@ -1,7 +1,7 @@
 // BuildCompleteRequest2 instantiates a HTTP request object with method and
 // path set to call the "Names" service "Complete" endpoint
 func (c *Client) BuildCompleteRequest2(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CompleteNamesPath()}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + CompleteNamesPath()}
 	req, err := http.NewRequest("POST", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Names", "Complete", u.String(), err)

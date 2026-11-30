@@ -24,7 +24,7 @@ import (
 // BuildWatchRequest instantiates a HTTP request object with method and path
 // set to call the "Feed" service "watch" endpoint
 func (c *Client) BuildWatchRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: WatchFeedPath()}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + WatchFeedPath()}
 	req, err := http.NewRequest("POST", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Feed", "watch", u.String(), err)
@@ -70,7 +70,7 @@ func EncodeWatchRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.
 // BuildSnapshotRequest instantiates a HTTP request object with method and path
 // set to call the "Feed" service "snapshot" endpoint
 func (c *Client) BuildSnapshotRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: SnapshotFeedPath()}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + SnapshotFeedPath()}
 	req, err := http.NewRequest("POST", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Feed", "snapshot", u.String(), err)

@@ -14,7 +14,7 @@ func (c *Client) BuildMethodPathStringValidateRequest(ctx context.Context, v any
 	}
 
 	rawPath := fmt.Sprintf("/%v", url.PathEscape(fmt.Sprint(p)))
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: MethodPathStringValidateServicePathStringValidatePath(p), RawPath: rawPath}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + MethodPathStringValidateServicePathStringValidatePath(p), RawPath: (&url.URL{Path: c.BasePath}).EscapedPath() + rawPath}
 	req, err := http.NewRequest("GET", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("ServicePathStringValidate", "MethodPathStringValidate", u.String(), err)

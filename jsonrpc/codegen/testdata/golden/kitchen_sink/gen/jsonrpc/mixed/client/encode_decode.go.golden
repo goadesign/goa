@@ -23,7 +23,7 @@ import (
 // BuildLookupRequest instantiates a HTTP request object with method and path
 // set to call the "Mixed" service "lookup" endpoint
 func (c *Client) BuildLookupRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: LookupMixedPath()}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + LookupMixedPath()}
 	req, err := http.NewRequest("POST", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Mixed", "lookup", u.String(), err)

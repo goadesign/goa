@@ -24,7 +24,7 @@ import (
 // BuildAddRequest instantiates a HTTP request object with method and path set
 // to call the "Calc" service "add" endpoint
 func (c *Client) BuildAddRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: AddCalcPath()}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + AddCalcPath()}
 	req, err := http.NewRequest("POST", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Calc", "add", u.String(), err)
@@ -152,7 +152,7 @@ func DecodeAddResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody
 // BuildPingRequest instantiates a HTTP request object with method and path set
 // to call the "Calc" service "ping" endpoint
 func (c *Client) BuildPingRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: PingCalcPath()}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + PingCalcPath()}
 	req, err := http.NewRequest("POST", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Calc", "ping", u.String(), err)
@@ -243,7 +243,7 @@ func DecodePingResponse(decoder func(*http.Response) goahttp.Decoder, restoreBod
 // BuildLogRequest instantiates a HTTP request object with method and path set
 // to call the "Calc" service "log" endpoint
 func (c *Client) BuildLogRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: LogCalcPath()}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + LogCalcPath()}
 	req, err := http.NewRequest("POST", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Calc", "log", u.String(), err)

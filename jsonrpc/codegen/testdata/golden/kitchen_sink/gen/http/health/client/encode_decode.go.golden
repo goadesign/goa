@@ -21,7 +21,7 @@ import (
 // BuildCheckRequest instantiates a HTTP request object with method and path
 // set to call the "Health" service "check" endpoint
 func (c *Client) BuildCheckRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CheckHealthPath()}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + CheckHealthPath()}
 	req, err := http.NewRequest("GET", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Health", "check", u.String(), err)
