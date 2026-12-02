@@ -151,20 +151,6 @@ func makeProtoBufMessageR(att *expr.AttributeExpr, tname string, owner expr.Exam
 			att.Type = expr.NewGeneratedUserType(codegen.ProtobufName(tname), &body, owner)
 		}
 	}
-	if external, ok := att.Type.(expr.UserType); ok && isExternalMessage(att) {
-		// Goa writes no validator for a message whose Go type it does not
-		// generate. This copy carries no rules, so every later step agrees
-		// that there is nothing to check.
-		body := expr.DupAtt(external.Attribute())
-		err := codegen.Walk(body, func(field *expr.AttributeExpr) error {
-			field.Validation = nil
-			return nil
-		})
-		if err != nil {
-			panic(err) // bug
-		}
-		att.Type = expr.NewGeneratedUserType(external.Name(), body, expr.UserTypeExampleIdentity(external))
-	}
 	ut, isut := att.Type.(expr.UserType)
 
 	// Stop when a named type refers to an already visited declaration.
@@ -400,23 +386,29 @@ func isExternalMessage(att *expr.AttributeExpr) bool {
 	return len(att.Meta["struct:field:proto"]) > 2
 }
 
+// isUncheckedExternalMessage reports whether att holds a message whose Go type
+// Goa does not generate. Goa writes no validator for such a message; generation
+// rejects the rules that a validator would have to check.
+func isUncheckedExternalMessage(att *expr.AttributeExpr) bool {
+	return isExternalMessage(att) && !expr.IsPrimitive(att.Type)
+}
+
 // uncheckedExternalMessageRule returns an error when att maps a type to an
 // external message and that type defines a rule Goa would have to check on
-// the message. Required primitive fields are accepted because plain protobuf
-// fields cannot record absence.
+// the message. Required primitive fields are accepted: Goa reads them as plain
+// values, which cannot record absence.
 func uncheckedExternalMessageRule(att *expr.AttributeExpr) error {
-	mapped, ok := att.Type.(expr.UserType)
-	if !ok || !isExternalMessage(att) {
+	if !isUncheckedExternalMessage(att) {
 		return nil
 	}
-	plainFields := codegen.GoLayoutPolicy{IgnoreRequired: true, IgnoreRequiredCollections: true}
-	if !codegen.NeedsValidation(mapped.Attribute(), plainFields) {
+	externalLayout := codegen.GoLayoutPolicy{IgnoreRequired: true, IgnoreRequiredCollections: true}
+	if !codegen.NeedsValidation(att, externalLayout) {
 		return nil
 	}
 	return fmt.Errorf(
-		"type %q is mapped to protobuf message %q, which Goa does not generate, so Goa cannot validate it over gRPC: "+
-			"remove its validations other than Required on primitive fields, or remove the \"struct:field:proto\" mapping",
-		mapped.Name(), att.Meta["struct:field:proto"][0],
+		"a field is mapped to protobuf message %q, which Goa does not generate, so Goa cannot validate it over gRPC: "+
+			"remove the rules that need a generated check, or remove the \"struct:field:proto\" mapping",
+		att.Meta["struct:field:proto"][0],
 	)
 }
 

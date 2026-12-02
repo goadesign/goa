@@ -937,8 +937,8 @@ func wrappedPrimitivePointer(wrapper *expr.AttributeExpr, context *AttributeCont
 // object.
 func transformObject(source, target *expr.AttributeExpr, sourceVar, targetVar string, newVar bool, ta *TransformAttrs) (string, error) {
 	matches := newTransformObjectMatches(source, target)
-	srcImplicit := ta.SourceCtx.Pointer && hasImplicitPresence(ta.Hooks, source, false)
-	tgtImplicit := ta.TargetCtx.Pointer && hasImplicitPresence(ta.Hooks, target, true)
+	srcPlainRequired := ta.SourceCtx.Pointer && hasPlainRequiredFields(ta.Hooks, source, false)
+	tgtPlainRequired := ta.TargetCtx.Pointer && hasPlainRequiredFields(ta.Hooks, target, true)
 	var (
 		initCode     string
 		postInitCode string
@@ -964,8 +964,8 @@ func transformObject(source, target *expr.AttributeExpr, sourceVar, targetVar st
 				condition  string
 				hasGuard   bool
 
-				srcPtr     = ta.SourceCtx.IsPrimitivePointer(n, srcMatt.AttributeExpr) && !srcImplicit
-				tgtPtr     = ta.TargetCtx.IsPrimitivePointer(n, tgtMatt.AttributeExpr) && !tgtImplicit
+				srcPtr     = ta.SourceCtx.IsPrimitivePointer(n, srcMatt.AttributeExpr) && !(srcPlainRequired && srcMatt.IsRequired(n))
+				tgtPtr     = ta.TargetCtx.IsPrimitivePointer(n, tgtMatt.AttributeExpr) && !(tgtPlainRequired && tgtMatt.IsRequired(n))
 				srcField   = sourceVar + "." + ta.SourceCtx.Scope.Field(srcc, srcMatt.ElemName(n), true)
 				tgtField   = ta.TargetCtx.Scope.Field(tgtc, tgtMatt.ElemName(n), true)
 				_, isSrcUT = srcc.Type.(expr.UserType)
@@ -1177,13 +1177,10 @@ func transformObject(source, target *expr.AttributeExpr, sourceVar, targetVar st
 
 		// Default value handling. We need to handle default values if the target
 		// type uses default values (i.e. attributes with default values are
-		// non-pointers) and has a default value set. A scalar source field
-		// with implicit presence cannot record that it was omitted, so its
-		// zero value selects the default. Bytes and Any remain nil when omitted.
-		srcZeroIsAbsent := srcImplicit && expr.IsPrimitive(srcc.Type) && !IsNilable(srcc.Type)
+		// non-pointers) and has a default value set.
 		if tdef := tgtMatt.GetDefault(n); tdef != nil && ta.TargetCtx.UseDefault && !ta.TargetCtx.Pointer && !srcMatt.IsRequired(n) {
 			switch {
-			case !srcZeroIsAbsent && transformFieldUsesNilPresence(ta.SourceCtx, n, srcMatt.AttributeExpr):
+			case transformFieldUsesNilPresence(ta.SourceCtx, n, srcMatt.AttributeExpr):
 				// A nil source means the field was omitted. This includes
 				// slices and message values as well as explicit pointers.
 				assignment, renderErr := renderTransformDefault(
@@ -1199,7 +1196,7 @@ func transformObject(source, target *expr.AttributeExpr, sourceVar, targetVar st
 					return
 				}
 				code += fmt.Sprintf("if %s == nil {\n%s}\n", srcVar, Indent(assignment, "\t"))
-			case expr.IsPrimitive(srcc.Type) && srcMatt.HasDefaultValue(n) && (ta.SourceCtx.UseDefault || srcZeroIsAbsent):
+			case expr.IsPrimitive(srcc.Type) && srcMatt.HasDefaultValue(n) && ta.SourceCtx.UseDefault:
 				// source attribute is a primitive with default value
 				// (the field is not a pointer in this case)
 				assignment, renderErr := renderTransformDefault(
@@ -1755,8 +1752,9 @@ func (m transformObjectMatches) walk(walker func(src, tgt *expr.MappedAttributeE
 	}
 }
 
-// hasImplicitPresence reports whether hooks mark the primitive fields of att as
-// plain values. target is true when att is the target of the conversion.
-func hasImplicitPresence(hooks *TransformHooks, att *expr.AttributeExpr, target bool) bool {
-	return hooks != nil && hooks.ImplicitPresence != nil && hooks.ImplicitPresence(att, target)
+// hasPlainRequiredFields reports whether hooks mark the required primitive
+// fields of att as plain values. target is true when att is the target of the
+// conversion.
+func hasPlainRequiredFields(hooks *TransformHooks, att *expr.AttributeExpr, target bool) bool {
+	return hooks != nil && hooks.PlainRequiredFields != nil && hooks.PlainRequiredFields(att, target)
 }
