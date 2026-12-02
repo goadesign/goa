@@ -440,6 +440,12 @@ func (s *protobufValidationScope) ValidationAcceptsNil(attribute *expr.Attribute
 	return s.catalog.collectionWrapperField(attribute) != nil
 }
 
+// ValidationUnchecked reports whether attribute holds a message whose Go type
+// Goa does not generate, so Goa writes no validator for it.
+func (s *protobufValidationScope) ValidationUnchecked(attribute *expr.AttributeExpr) bool {
+	return isUncheckedExternalMessage(attribute)
+}
+
 // collectMessageRecursive records messages and oneofs. Existing message
 // records stop recursive user types.
 func (c *protobufPackageCatalog) collectMessageRecursive(attribute *expr.AttributeExpr, source protobufMessageSource, root bool, owner *protobufMessageRecord, fieldName string) error {
@@ -577,11 +583,11 @@ func (c *protobufPackageCatalog) findUnion(owner *protobufMessageRecord, fieldNa
 func (c *protobufPackageCatalog) collectValidationRecursive(attribute *expr.AttributeExpr, side validateKind, source protobufValidationSource, targetName, contextName string, seen map[*protobufValidationRecord]struct{}) {
 	switch actual := attribute.Type.(type) {
 	case expr.UserType:
-		if expr.IsPrimitive(actual) {
+		if expr.IsPrimitive(actual) || isUncheckedExternalMessage(attribute) {
 			return
 		}
 		policy := codegen.GoLayoutPolicy{Pointer: true}
-		if !codegen.NeedsValidation(actual.Attribute(), policy) {
+		if !codegen.NeedsValidationExcept(actual.Attribute(), policy, isUncheckedExternalMessage) {
 			return
 		}
 		message := c.messageRecord(attribute)

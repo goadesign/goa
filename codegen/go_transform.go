@@ -937,6 +937,8 @@ func wrappedPrimitivePointer(wrapper *expr.AttributeExpr, context *AttributeCont
 // object.
 func transformObject(source, target *expr.AttributeExpr, sourceVar, targetVar string, newVar bool, ta *TransformAttrs) (string, error) {
 	matches := newTransformObjectMatches(source, target)
+	srcPlainRequired := ta.SourceCtx.Pointer && hasPlainRequiredFields(ta.Hooks, source, false)
+	tgtPlainRequired := ta.TargetCtx.Pointer && hasPlainRequiredFields(ta.Hooks, target, true)
 	var (
 		initCode     string
 		postInitCode string
@@ -962,8 +964,8 @@ func transformObject(source, target *expr.AttributeExpr, sourceVar, targetVar st
 				condition  string
 				hasGuard   bool
 
-				srcPtr     = ta.SourceCtx.IsPrimitivePointer(n, srcMatt.AttributeExpr)
-				tgtPtr     = ta.TargetCtx.IsPrimitivePointer(n, tgtMatt.AttributeExpr)
+				srcPtr     = ta.SourceCtx.IsPrimitivePointer(n, srcMatt.AttributeExpr) && !(srcPlainRequired && srcMatt.IsRequired(n))
+				tgtPtr     = ta.TargetCtx.IsPrimitivePointer(n, tgtMatt.AttributeExpr) && !(tgtPlainRequired && tgtMatt.IsRequired(n))
 				srcField   = sourceVar + "." + ta.SourceCtx.Scope.Field(srcc, srcMatt.ElemName(n), true)
 				tgtField   = ta.TargetCtx.Scope.Field(tgtc, tgtMatt.ElemName(n), true)
 				_, isSrcUT = srcc.Type.(expr.UserType)
@@ -1748,4 +1750,11 @@ func (m transformObjectMatches) walk(walker func(src, tgt *expr.MappedAttributeE
 			walker(m.source, m.target, m.sourceFields[field.Name], m.targetFields[field.Name], field.Name)
 		}
 	}
+}
+
+// hasPlainRequiredFields reports whether hooks mark the required primitive
+// fields of att as plain values. target is true when att is the target of the
+// conversion.
+func hasPlainRequiredFields(hooks *TransformHooks, att *expr.AttributeExpr, target bool) bool {
+	return hooks != nil && hooks.PlainRequiredFields != nil && hooks.PlainRequiredFields(att, target)
 }

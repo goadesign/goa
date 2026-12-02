@@ -21,6 +21,13 @@ type (
 		ValidationAcceptsNil(*expr.AttributeExpr) bool
 	}
 
+	// uncheckedValidationAttributor reports values that have no generated
+	// checks in the current layout, such as values of a Go type that Goa does
+	// not generate.
+	uncheckedValidationAttributor interface {
+		ValidationUnchecked(*expr.AttributeExpr) bool
+	}
+
 	// unionValidationCase describes one possible union branch in generated
 	// validation code.
 	unionValidationCase struct {
@@ -354,6 +361,9 @@ func protobufUnionPayloadRequiresPresence(att *expr.AttributeExpr) bool {
 // fields inside its selected branch. Named union values are passed by address
 // to their existing validator; only stored pointers receive a nil guard.
 func validateAttribute(ctx *AttributeContext, att *expr.AttributeExpr, put expr.UserType, target string, context validationPath, req, view, unionPointer bool, seen map[expr.UserType]*bytes.Buffer) string {
+	if resolver, ok := ctx.Scope.(uncheckedValidationAttributor); ok && resolver.ValidationUnchecked(att) {
+		return ""
+	}
 	ut, isUT := att.Type.(expr.UserType)
 	unionValue := expr.IsUnion(att.Type) && ctx.Scope.IsSumType() && !unionPointer
 	if !isUT {
@@ -619,6 +629,9 @@ func renderValidationPath(path validationPath) string {
 // hasValidations reports whether validating ut can write any code with the Go
 // layout described by attCtx.
 func hasValidations(attCtx *AttributeContext, ut expr.UserType) bool {
+	if resolver, ok := attCtx.Scope.(uncheckedValidationAttributor); ok {
+		return NeedsValidationExcept(ut.Attribute(), attCtx.LayoutPolicy(), resolver.ValidationUnchecked)
+	}
 	return NeedsValidation(ut.Attribute(), attCtx.LayoutPolicy())
 }
 

@@ -1099,6 +1099,7 @@ func collectProtobufPackage(serviceExpr *expr.GRPCServiceExpr, catalog *protobuf
 			codegen.ProtobufName(endpoint.Name()+"_response"),
 			responseOwner,
 		)
+		messages := []*expr.AttributeExpr{request, streamingRequest, response}
 		errors := make(map[string]*expr.AttributeExpr, len(endpoint.GRPCErrors))
 		for _, grpcError := range endpoint.GRPCErrors {
 			if expr.IsErrorResult(grpcError.Type) || !expr.IsObject(grpcError.Type) {
@@ -1109,6 +1110,12 @@ func collectProtobufPackage(serviceExpr *expr.GRPCServiceExpr, catalog *protobuf
 				codegen.ProtobufName(endpoint.Name()+"_"+grpcError.Name+"_error"),
 				expr.GRPCErrorMessageExampleIdentity(endpoint.MethodExpr, grpcError.ErrorExpr),
 			)
+			messages = append(messages, errors[grpcError.Name])
+		}
+		for _, message := range messages {
+			if err := codegen.Walk(message, uncheckedExternalMessageRule); err != nil {
+				return nil, fmt.Errorf("method %q: %w", endpoint.Name(), err)
+			}
 		}
 		prepared[index] = &protobufEndpointMessages{
 			request:          request,

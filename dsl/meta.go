@@ -107,7 +107,10 @@ const DefaultProtoc = expr.DefaultProtoc
 //
 // - "struct:field:proto" overrides the generated protobuf field type. If the
 // type is defined in a separate proto file, the last three elements define the
-// proto file import path, Go type name and Go import path respectively.
+// proto file import path, Go type name and Go import path respectively. For
+// scalar fields such as strings and integers, use Required when the external
+// Go field stores a plain value and leave the field optional when it stores a
+// pointer.
 //
 //	var Timestamp = Type("Timestamp", func() {
 //	    Description("Google timestamp compatible design")
@@ -117,6 +120,7 @@ const DefaultProtoc = expr.DefaultProtoc
 //	    Field(2, "nanos", Int32, "Unix timestamp in nanoseconds", func() {
 //	        Meta("struct:field:proto", "int32") // Goa generates sint32 by default
 //	    })
+//	    Required("seconds", "nanos") // timestamppb.Timestamp stores plain values
 //	})
 //
 //	var MyType = Type("MyType", func() {

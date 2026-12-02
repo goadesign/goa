@@ -163,7 +163,14 @@ func NewValidationPlan(attribute *expr.AttributeExpr, layout *GoTypePlan, option
 // NeedsValidation reports whether Goa would generate at least one validation
 // check for attribute with the given Go field layout.
 func NeedsValidation(attribute *expr.AttributeExpr, policy GoLayoutPolicy) bool {
-	return attributeNeedsValidation(attribute, policy, false, make(map[expr.UserType]struct{}))
+	return attributeNeedsValidation(attribute, policy, nil, false, make(map[expr.UserType]struct{}))
+}
+
+// NeedsValidationExcept is NeedsValidation for a layout where unchecked reports
+// the values that have no generated checks, such as values of a Go type that
+// Goa does not generate.
+func NeedsValidationExcept(attribute *expr.AttributeExpr, policy GoLayoutPolicy, unchecked func(*expr.AttributeExpr) bool) bool {
+	return attributeNeedsValidation(attribute, policy, unchecked, false, make(map[expr.UserType]struct{}))
 }
 
 // ValidationRuntimeImports returns the Goa and standard library packages used
@@ -315,6 +322,7 @@ func (p *validationPlanner) plan(attribute *expr.AttributeExpr, layout *GoTypePl
 			attribute,
 			userType,
 			policy,
+			nil,
 			false,
 			make(map[expr.UserType]struct{}),
 		)
@@ -581,6 +589,7 @@ func nestedUserTypeNeedsValidation(
 	attribute *expr.AttributeExpr,
 	userType expr.UserType,
 	policy GoLayoutPolicy,
+	unchecked func(*expr.AttributeExpr) bool,
 	viewSelected bool,
 	seen map[expr.UserType]struct{},
 ) (string, bool, error) {
@@ -595,11 +604,11 @@ func nestedUserTypeNeedsValidation(
 				if selected != expr.DefaultView {
 					view = selected
 				}
-				return view, userTypeNeedsValidation(narrowed, policy, true, seen), nil
+				return view, userTypeNeedsValidation(narrowed, policy, unchecked, true, seen), nil
 			}
 		}
 	}
-	return view, userTypeNeedsValidation(userType, policy, viewSelected, seen), nil
+	return view, userTypeNeedsValidation(userType, policy, unchecked, viewSelected, seen), nil
 }
 
 // userTypeNeedsValidation reports whether a user-defined type or any value
@@ -609,6 +618,7 @@ func nestedUserTypeNeedsValidation(
 func userTypeNeedsValidation(
 	userType expr.UserType,
 	policy GoLayoutPolicy,
+	unchecked func(*expr.AttributeExpr) bool,
 	viewSelected bool,
 	seen map[expr.UserType]struct{},
 ) bool {
@@ -618,17 +628,22 @@ func userTypeNeedsValidation(
 	}
 	seen[origin] = struct{}{}
 	defer delete(seen, origin)
-	return attributeNeedsValidation(userType.Attribute(), policy, viewSelected, seen)
+	return attributeNeedsValidation(userType.Attribute(), policy, unchecked, viewSelected, seen)
 }
 
 // attributeNeedsValidation reports whether Goa would generate a check for the
-// attribute or a value inside it.
+// attribute or a value inside it. unchecked, when set, reports values that
+// have no checks.
 func attributeNeedsValidation(
 	attribute *expr.AttributeExpr,
 	policy GoLayoutPolicy,
+	unchecked func(*expr.AttributeExpr) bool,
 	viewSelected bool,
 	seen map[expr.UserType]struct{},
 ) bool {
+	if unchecked != nil && unchecked(attribute) {
+		return false
+	}
 	validation := expr.EffectiveValidation(attribute)
 	if validation != nil {
 		if len(validation.Values) > 0 || validation.Pattern != "" ||
@@ -647,13 +662,13 @@ func attributeNeedsValidation(
 		}
 	}
 	if nested, ok := attribute.Type.(expr.UserType); ok && !expr.IsAlias(nested) {
-		_, needed, err := nestedUserTypeNeedsValidation(attribute, nested, policy, viewSelected, seen)
+		_, needed, err := nestedUserTypeNeedsValidation(attribute, nested, policy, unchecked, viewSelected, seen)
 		return err == nil && needed
 	}
 	switch {
 	case expr.IsObject(attribute.Type):
 		for _, field := range *expr.AsObject(attribute.Type) {
-			if attributeNeedsValidation(field.Attribute, policy, viewSelected, seen) {
+			if attributeNeedsValidation(field.Attribute, policy, unchecked, viewSelected, seen) {
 				return true
 			}
 		}
@@ -663,7 +678,7 @@ func attributeNeedsValidation(
 			(IsNilable(array.ElemType.Type) || arrayElementIsPointer(array, policy.ArrayElementPointer)) {
 			return true
 		}
-		return attributeNeedsValidation(array.ElemType, policy, viewSelected, seen)
+		return attributeNeedsValidation(array.ElemType, policy, unchecked, viewSelected, seen)
 	case expr.IsMap(attribute.Type):
 		mapping := expr.AsMap(attribute.Type)
 		keyPolicy := policy
@@ -672,8 +687,8 @@ func attributeNeedsValidation(
 		if expr.IsPrimitive(mapping.ElemType.Type) {
 			valuePolicy.Pointer = false
 		}
-		return attributeNeedsValidation(mapping.KeyType, keyPolicy, viewSelected, seen) ||
-			attributeNeedsValidation(mapping.ElemType, valuePolicy, viewSelected, seen)
+		return attributeNeedsValidation(mapping.KeyType, keyPolicy, unchecked, viewSelected, seen) ||
+			attributeNeedsValidation(mapping.ElemType, valuePolicy, unchecked, viewSelected, seen)
 	case expr.IsUnion(attribute.Type):
 		if policy.SumType {
 			return true
@@ -681,7 +696,7 @@ func attributeNeedsValidation(
 		for _, branch := range expr.AsUnion(attribute.Type).Values {
 			branchPolicy := policy
 			branchPolicy.Pointer = policy.Pointer && expr.IsObject(branch.Attribute.Type)
-			if attributeNeedsValidation(branch.Attribute, branchPolicy, viewSelected, seen) {
+			if attributeNeedsValidation(branch.Attribute, branchPolicy, unchecked, viewSelected, seen) {
 				return true
 			}
 		}
