@@ -102,6 +102,11 @@ func protoHooks(proto bool) *codegen.TransformHooks {
 		FieldPairAttrs: func(src, tgt *expr.AttributeExpr) (*expr.AttributeExpr, *expr.AttributeExpr) {
 			return unAlias(src), unAlias(tgt)
 		},
+		PlainRequiredFields: func(att *expr.AttributeExpr, target bool) bool {
+			// Only the protobuf side uses the external Go type. A result view
+			// carries the same mapping but keeps pointer fields.
+			return target == proto && isExternalMessage(att)
+		},
 		ConvertPrimitive: func(src, tgt *expr.AttributeExpr, srcVar string, srcPtr, tgtPtr bool, ta *codegen.TransformAttrs) (string, bool) {
 			exp := convertType(src, tgt, srcPtr, tgtPtr, srcVar, proto, ta)
 			if _, isSrcUT := src.Type.(expr.UserType); isSrcUT && !proto {
