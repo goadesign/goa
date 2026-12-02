@@ -147,6 +147,21 @@ func TestExternalMessageRules(t *testing.T) {
 			},
 		},
 		{
+			Name: "range on a type that carries the mapping on its own definition",
+			Payload: func() func() {
+				timestamp := d.Type("Timestamp", func() {
+					mapToTimestamp()
+					d.Field(1, "seconds", d.Int64)
+					d.Field(2, "nanos", d.Int32, func() {
+						d.Minimum(0)
+					})
+				})
+				return func() {
+					d.Field(1, "at", timestamp)
+				}
+			},
+		},
+		{
 			Name: "recursive type",
 			Payload: func() func() {
 				d.Type("Chain", func() {
@@ -318,6 +333,16 @@ func externalMessageDSL() {
 		d.Field(1, "at", timestamp, mapToTimestamp)
 		d.Field(2, "plain", timestamp)
 	}
+	mappedOnDefinition := d.Type("MappedOnDefinition", func() {
+		mapToTimestamp()
+		seconds()
+		nanos()
+		d.Required("seconds", "nanos")
+	})
+	generated := func() {
+		d.Field(1, "at", mappedOnDefinition)
+		d.Required("at")
+	}
 	keyed := d.Type("Keyed", func() {
 		d.Field(1, "byName", d.MapOf(d.String, timestamp, func() {
 			d.Elem(mapToTimestamp)
@@ -362,6 +387,11 @@ func externalMessageDSL() {
 		d.Method("Shared", func() {
 			d.Payload(shared)
 			d.Result(shared)
+			d.GRPC(func() {})
+		})
+		d.Method("Generated", func() {
+			d.Payload(generated)
+			d.Result(generated)
 			d.GRPC(func() {})
 		})
 		d.Method("Stamped", func() {
@@ -483,6 +513,15 @@ func TestUnmappedUseKeepsItsRules(t *testing.T) {
  require.NoError(t, gengrpcserver.ValidateSharedRequest(mapped))
  unmapped := &genpb.SharedRequest{Plain: &genpb.Timestamp{}}
  require.Error(t, gengrpcserver.ValidateSharedRequest(unmapped))
+}
+
+func TestMappingOnDefinitionKeepsGeneratedMessage(t *testing.T) {
+ seconds, nanos := int64(7), int32(9)
+ complete := &genpb.GeneratedRequest{At: &genpb.MappedOnDefinition{Seconds: &seconds, Nanos: &nanos}}
+ require.NoError(t, gengrpcserver.ValidateGeneratedRequest(complete))
+ require.Equal(t, seconds, gengrpcserver.NewGeneratedPayload(complete).At.Seconds)
+ empty := &genpb.GeneratedRequest{At: &genpb.MappedOnDefinition{}}
+ require.Error(t, gengrpcserver.ValidateGeneratedRequest(empty))
 }
 
 func TestViewKeepsPointerFields(t *testing.T) {

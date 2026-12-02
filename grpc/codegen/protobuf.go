@@ -386,11 +386,14 @@ func isExternalMessage(att *expr.AttributeExpr) bool {
 	return len(att.Meta["struct:field:proto"]) > 2
 }
 
-// isUncheckedExternalMessage reports whether att holds a message whose Go type
-// Goa does not generate. Goa writes no validator for such a message; generation
-// rejects the rules that a validator would have to check.
+// isUncheckedExternalMessage reports whether att is a field, element, or
+// branch that holds a message whose Go type Goa does not generate. Goa writes
+// no validator for such a message; generation rejects the rules that a
+// validator would have to check. The mapping has no effect when written on a
+// type's own definition, whose message Goa still generates and validates.
 func isUncheckedExternalMessage(att *expr.AttributeExpr) bool {
-	return isExternalMessage(att) && !expr.IsPrimitive(att.Type)
+	_, named := att.Type.(expr.UserType)
+	return named && isExternalMessage(att) && !expr.IsPrimitive(att.Type)
 }
 
 // uncheckedExternalMessageRule returns an error when att maps a type to an
