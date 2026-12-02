@@ -76,6 +76,9 @@ func (e *GRPCEndpointExpr) Prepare() {
 	if e.Request == nil {
 		e.Request = &AttributeExpr{Type: Empty}
 	}
+	if e.Request.Type == nil {
+		e.Request.Type = Empty
+	}
 	if e.Request.Validation == nil {
 		e.Request.Validation = &ValidationExpr{}
 	}
@@ -182,9 +185,10 @@ func (e *GRPCEndpointExpr) Validate() error {
 	// Validate request
 	if e.Request.Type != Empty {
 		hasMessage = true
-		verr.Merge(e.Request.Validate("gRPC request message", e))
+		verr.Merge(e.Request.validateWithoutExamples("gRPC request message", e))
 		verr.Merge(validateMessage(e.Request, e.MethodExpr.Payload, e, true))
 	}
+	verr.Merge(validateGRPCRequestExamples(e))
 	if !e.Metadata.IsEmpty() {
 		hasMetadata = true
 		verr.Merge(e.Metadata.Validate("gRPC request metadata", e))
@@ -238,11 +242,20 @@ func (e *GRPCEndpointExpr) Validate() error {
 	// Validate errors
 	for _, er := range e.GRPCErrors {
 		verr.Merge(er.Validate())
+		ee := e.MethodExpr.Error(er.Name)
+		if er.Response != nil && er.Response.Parent == e {
+			if er.Response.Message != nil && er.Response.Message.Type != Empty {
+				verr.Merge(er.Response.Message.validateWithoutExamples("gRPC response message", er.Response))
+			}
+			if ee != nil {
+				verr.Merge(validateGRPCResponseExamples(er.Response, ee.AttributeExpr, e))
+			}
+		}
 		// Custom object error types are rendered as protobuf messages so
 		// their fields must define field numbers, mirroring the payload and
 		// result checks above. Default ErrorResult errors travel in the gRPC
 		// status and need no tags.
-		if ee := e.MethodExpr.Error(er.Name); ee != nil && !IsErrorResult(ee.Type) && IsObject(ee.Type) {
+		if ee != nil && !IsErrorResult(ee.Type) && IsObject(ee.Type) {
 			verr.Merge(validateRPCTags(AsObject(ee.Type), e))
 		}
 	}

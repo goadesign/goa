@@ -749,6 +749,9 @@ func (e *HTTPEndpointExpr) Validate() error {
 	// Validate errors
 	for _, er := range e.HTTPErrors {
 		verr.Merge(er.Validate())
+		if er.Response != nil && er.Response.Parent == e && er.Response.Body != nil {
+			verr.Merge(er.Response.Body.Validate("HTTP error response body", er.Response))
+		}
 	}
 	verr.Merge(e.validateErrorMappings())
 
