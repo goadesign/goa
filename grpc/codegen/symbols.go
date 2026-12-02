@@ -252,7 +252,7 @@ func collectGRPCSymbols(generation *codegen.Generation, input PlanInput, service
 				return nil, err
 			}
 		}
-		if endpoint.LegacyStreamCompat() {
+		if usesStreamEnvelope(endpoint) && endpoint.LegacyStreamCompat() {
 			preferred := "decode" + names.Method + "LegacyRequest"
 			endpointSymbols.legacyDecode, err = declare(serverPackage, codegen.NameFunction, preferred, codegen.UnexportedName, id.server(grpcLegacyDecodeRole))
 			if err != nil {
@@ -480,7 +480,7 @@ func planGRPCTransforms(
 				}
 			}
 		}
-		if endpoint.LegacyStreamCompat() && expr.IsObject(endpoint.MethodExpr.Payload.Type) {
+		if usesStreamEnvelope(endpoint) && endpoint.LegacyStreamCompat() && expr.IsObject(endpoint.MethodExpr.Payload.Type) {
 			key := grpcInitKey{role: grpcLegacyRequestInit}
 			if err := plan(grpcServerPackage, key, &expr.AttributeExpr{Type: expr.Empty}, endpoint.MethodExpr.Payload, false, true); err != nil {
 				return err
