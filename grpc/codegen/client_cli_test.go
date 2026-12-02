@@ -114,3 +114,81 @@ func TestReleasedGRPCNamesMatchDeclarations(t *testing.T) {
 	require.NotNil(t, validation.Declaration)
 	require.Equal(t, validation.Declaration.Name(), validation.Name)
 }
+
+// TestClientCLIMessageExampleProjectsDesignAttributeNames verifies that an
+// Example authored inside a gRPC Message block with Goa design attribute names
+// (without repeating Field declarations) renders protobuf field names in CLI
+// help and payload builder hints.
+func TestClientCLIMessageExampleProjectsDesignAttributeNames(t *testing.T) {
+	root := RunGRPCDSL(t, func() {
+		payload := dsl.Type("ListRecordsPayload", func() {
+			dsl.Field(1, "TraceID", dsl.String)
+			dsl.Field(2, "TenantID", dsl.String)
+			dsl.Field(3, "PageSize", dsl.Int32)
+		})
+		dsl.Service("Catalog", func() {
+			dsl.Method("List", func() {
+				dsl.Payload(payload)
+				dsl.GRPC(func() {
+					dsl.Metadata(func() {
+						dsl.Attribute("TraceID")
+					})
+					dsl.Message(func() {
+						dsl.Example(dsl.Val{
+							"TenantID": "tenant-42",
+							"PageSize": 25,
+						})
+					})
+				})
+			})
+		})
+	})
+
+	services := CreateGRPCServices(root)
+	files := clientCLIFiles(services)
+	require.Len(t, files, 2)
+
+	var usageBuf bytes.Buffer
+	for _, s := range files[0].SectionTemplates {
+		require.NoError(t, s.Write(&usageBuf))
+	}
+	usageCode := usageBuf.String()
+	require.Contains(t, usageCode, `\"tenant_id\": \"tenant-42\"`)
+	require.Contains(t, usageCode, `\"page_size\": 25`)
+	require.NotContains(t, usageCode, "TenantID")
+	require.NotContains(t, usageCode, "PageSize")
+
+	builderCode := codegen.SectionsCode(t, files[1].Section("cli-build-payload"))
+	require.Contains(t, builderCode, `\"tenant_id\": \"tenant-42\"`)
+	require.Contains(t, builderCode, `\"page_size\": 25`)
+}
+
+// TestClientCLINonObjectPayloadWithMessageExample verifies that a non-object
+// payload using an explicit single-field gRPC Message renders its example
+// without panicking.
+func TestClientCLINonObjectPayloadWithMessageExample(t *testing.T) {
+	root := RunGRPCDSL(t, func() {
+		item := dsl.Type("RecordItem", func() {
+			dsl.Field(1, "ItemID", dsl.String)
+		})
+		items := dsl.ArrayOf(item)
+		dsl.Service("Catalog", func() {
+			dsl.Method("Batch", func() {
+				dsl.Payload(items)
+				dsl.GRPC(func() {
+					dsl.Message(func() {
+						dsl.Field(1, "items", items)
+						dsl.Example([]dsl.Val{{"ItemID": "i-1"}})
+					})
+				})
+			})
+		})
+	})
+
+	services := CreateGRPCServices(root)
+	files := clientCLIFiles(services)
+	require.Len(t, files, 2)
+
+	builderCode := codegen.SectionsCode(t, files[1].Section("cli-build-payload"))
+	require.Contains(t, builderCode, `\"item_id\": \"i-1\"`)
+}
