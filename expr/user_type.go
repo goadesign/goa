@@ -21,6 +21,10 @@ type (
 		// exampleIdentity selects the repeatable example sequence for a type created
 		// by a transport generator. Authored types leave it empty and use ID.
 		exampleIdentity ExampleIdentity
+		// rootValidated records that RootExpr.Validate owns validation of this
+		// top-level Type or ResultType declaration so referencing attributes do
+		// not re-validate its internal examples.
+		rootValidated bool
 	}
 )
 

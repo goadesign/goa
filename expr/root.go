@@ -229,18 +229,44 @@ func (r *RootExpr) Validate() error {
 		}
 	}
 	for _, userType := range r.Types {
-		verr.Merge(userType.Attribute().validateDefaultValues(fmt.Sprintf("type %q", userType.Name()), userType))
+		markRootValidatedUserType(userType)
 	}
 	for _, resultType := range r.ResultTypes {
+		markRootValidatedUserType(resultType)
+	}
+	for _, userType := range r.Types {
+		verr.Merge(userType.Attribute().validateDefaultValues(fmt.Sprintf("type %q", userType.Name()), userType))
+		verr.Merge(userType.Attribute().validateExampleValues(fmt.Sprintf("type %q", userType.Name()), userType))
+	}
+	seenResultOrigins := make(map[UserType]struct{}, len(r.ResultTypes))
+	seenGeneratedCollections := make(map[string]struct{}, len(r.ResultTypes))
+	seenViews := make(map[*ViewExpr]struct{})
+	for _, resultType := range r.ResultTypes {
 		verr.Merge(resultType.Attribute().validateDefaultValues(fmt.Sprintf("result type %q", resultType.Name()), resultType))
+		origin := resultType.Origin()
+		if _, exists := seenResultOrigins[origin]; exists {
+			continue
+		}
+		if _, declared := resultType.Meta["openapi:typename"]; !declared && resultType.Identifier != "" {
+			canonical := CanonicalIdentifier(resultType.Identifier)
+			if _, exists := seenGeneratedCollections[canonical]; exists {
+				continue
+			}
+			seenGeneratedCollections[canonical] = struct{}{}
+		}
+		seenResultOrigins[origin] = struct{}{}
+		verr.Merge(resultType.Attribute().validateExampleValues(fmt.Sprintf("result type %q", resultType.Name()), resultType))
+		verr.Merge(validateResultTypeViewExamples(resultType, seenViews))
 	}
 	verr.Merge(r.validateErrorDefaults())
+	verr.Merge(r.validateErrorExamples())
 	verr.Merge(ValidateSharedErrorNames(r))
 
 	verr.Merge(validateTypeMappings("conversion", r.Conversions))
 	verr.Merge(validateTypeMappings("creation", r.Creations))
 	if r.API != nil {
 		verr.Merge(r.validateSharedHTTPRoutes())
+		verr.Merge(r.validateAPITransportErrorExamples())
 	}
 
 	return &verr
@@ -356,6 +382,66 @@ func (r *RootExpr) validateErrorDefaults() *eval.ValidationErrors {
 		}
 	}
 	return errors
+}
+
+// validateErrorExamples checks authored Example values on each declared error
+// once.
+func (r *RootExpr) validateErrorExamples() *eval.ValidationErrors {
+	errors := new(eval.ValidationErrors)
+	seen := make(map[*ErrorExpr]struct{})
+	validate := func(designError *ErrorExpr) {
+		if _, ok := seen[designError]; ok {
+			return
+		}
+		seen[designError] = struct{}{}
+		errors.Merge(designError.AttributeExpr.validateExampleValues(
+			fmt.Sprintf("error %q", designError.Name), designError,
+		))
+	}
+	for _, designError := range r.Errors {
+		validate(designError)
+	}
+	for _, service := range r.Services {
+		for _, designError := range service.Errors {
+			validate(designError)
+		}
+		for _, method := range service.Methods {
+			for _, designError := range method.Errors {
+				validate(designError)
+			}
+		}
+	}
+	return errors
+}
+
+// validateAPITransportErrorExamples validates examples authored on API-level
+// HTTP, JSON-RPC, and gRPC error response bodies/messages once per design.
+func (r *RootExpr) validateAPITransportErrorExamples() *eval.ValidationErrors {
+	verr := new(eval.ValidationErrors)
+	validateHTTP := func(errors []*HTTPErrorExpr) {
+		for _, er := range errors {
+			if er.Response != nil && er.Response.Body != nil {
+				verr.Merge(er.Response.Body.Validate("HTTP error response body", er.Response))
+			}
+		}
+	}
+	if r.API.HTTP != nil {
+		validateHTTP(r.API.HTTP.Errors)
+	}
+	if r.API.JSONRPC != nil {
+		validateHTTP(r.API.JSONRPC.Errors)
+	}
+	if r.API.GRPC != nil {
+		for _, er := range r.API.GRPC.Errors {
+			if er.Response != nil && er.Response.Message != nil && er.Response.Message.Type != Empty {
+				verr.Merge(er.Response.Message.validateWithoutExamples("gRPC response message", er.Response))
+			}
+			if ee := r.Error(er.Name); ee != nil {
+				verr.Merge(validateGRPCResponseExamples(er.Response, ee.AttributeExpr, nil))
+			}
+		}
+	}
+	return verr
 }
 
 // validateSharedHTTPRoutes rejects ordinary HTTP and JSON-RPC routes that

@@ -279,6 +279,9 @@ func (svc *HTTPServiceExpr) validateCanonicalEndpoint(verr *eval.ValidationError
 func (svc *HTTPServiceExpr) validateErrors(verr *eval.ValidationErrors) {
 	for _, er := range svc.HTTPErrors {
 		verr.Merge(er.Validate())
+		if er.Response != nil && er.Response.Parent == svc && er.Response.Body != nil {
+			verr.Merge(er.Response.Body.Validate("HTTP error response body", er.Response))
+		}
 	}
 	for _, er := range svc.Root.Errors {
 		// This may result in the same error being validated multiple
