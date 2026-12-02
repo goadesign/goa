@@ -14,6 +14,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
+	"strings"
 	"unicode/utf8"
 
 	validationimports "generated.local/gen/validation_imports"
@@ -24,7 +26,13 @@ import (
 // BuildCheckRequest instantiates a HTTP request object with method and path
 // set to call the "Validation Imports" service "Check" endpoint
 func (c *Client) BuildCheckRequest(ctx context.Context, v any) (*http.Request, error) {
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + CheckValidationImportsPath()}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CheckValidationImportsPath()}
+	if prefix := path.Join("/", c.BasePath); prefix != "/" {
+		u.Path = prefix
+		if strings.HasSuffix(c.BasePath, "/") {
+			u.Path += "/"
+		}
+	}
 	req, err := http.NewRequest("GET", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Validation Imports", "Check", u.String(), err)

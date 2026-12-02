@@ -56,7 +56,20 @@
 {{- if .RawPathCode }}
 	{{ .RawPathCode }}
 {{- end }}
-	u := &url.URL{Scheme: {{ if .IsWebSocket }}scheme{{ else }}c.scheme{{ end }}, Host: c.host, Path: c.BasePath + {{ .PathInit.ClientDeclaration.Name }}({{ range .Args }}{{ .Ref }}, {{ end }}),{{ if .RawPathCode }} RawPath: (&url.URL{Path: c.BasePath}).EscapedPath() + rawPath,{{ end }}}
+	u := &url.URL{Scheme: {{ if .IsWebSocket }}scheme{{ else }}c.scheme{{ end }}, Host: c.host, Path: {{ .PathInit.ClientDeclaration.Name }}({{ range .Args }}{{ .Ref }}, {{ end }}),{{ if .RawPathCode }} RawPath: rawPath,{{ end }}}
+	if prefix := path.Join("/", c.BasePath); prefix != "/" {
+{{- if .RootPath }}
+		u.Path = prefix
+		if strings.HasSuffix(c.BasePath, "/") {
+			u.Path += "/"
+		}
+{{- else }}
+		u.Path = prefix + u.Path
+	{{- if .RawPathCode }}
+		u.RawPath = (&url.URL{Path: prefix}).EscapedPath() + u.RawPath
+	{{- end }}
+{{- end }}
+	}
 	req, err := http.NewRequest("{{ .Verb }}", u.String(), {{ if .RequestStruct }}body{{ else }}nil{{ end }})
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("{{ .ServiceName }}", "{{ .EndpointName }}", u.String(), err)

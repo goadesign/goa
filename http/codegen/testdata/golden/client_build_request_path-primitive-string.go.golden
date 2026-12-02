@@ -15,7 +15,11 @@ func (c *Client) BuildMethodPathPrimitiveStringFormatIPValidateRequest(ctx conte
 	}
 
 	rawPath := fmt.Sprintf("/forecast/%v", url.PathEscape(fmt.Sprint(ip)))
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: c.BasePath + MethodPathPrimitiveStringFormatIPValidateServicePathPrimitiveStringFormatIPValidatePath(ip), RawPath: (&url.URL{Path: c.BasePath}).EscapedPath() + rawPath}
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: MethodPathPrimitiveStringFormatIPValidateServicePathPrimitiveStringFormatIPValidatePath(ip), RawPath: rawPath}
+	if prefix := path.Join("/", c.BasePath); prefix != "/" {
+		u.Path = prefix + u.Path
+		u.RawPath = (&url.URL{Path: prefix}).EscapedPath() + u.RawPath
+	}
 	req, err := http.NewRequest("GET", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("ServicePathPrimitiveStringFormatIPValidate", "MethodPathPrimitiveStringFormatIPValidate", u.String(), err)

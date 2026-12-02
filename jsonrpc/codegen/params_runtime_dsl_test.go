@@ -319,6 +319,15 @@ func paramsRuntimeDSL() {
 			})
 		})
 	})
+	// Base Path uses the default JSON-RPC route, whose path is "/".
+	dsl.Service("Base Path", func() {
+		dsl.JSONRPC(func() {})
+		dsl.Method("echo", func() {
+			dsl.Payload(dsl.String)
+			dsl.Result(dsl.String)
+			dsl.JSONRPC(func() {})
+		})
+	})
 }
 
 // runParamsRuntimeTests runs the generated package tests with a fixed timeout.
