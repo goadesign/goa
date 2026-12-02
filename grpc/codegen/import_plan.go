@@ -29,23 +29,24 @@ type (
 	// grpcImportFacts records the template branches that add fixed imports to
 	// one service's generated files.
 	grpcImportFacts struct {
-		hasEndpoints            bool
-		hasErrors               bool
-		hasStreaming            bool
-		serverFileUsesErrors    bool
-		streamsPayload          bool
-		hasViewedResult         bool
-		hasViewedClientStream   bool
-		hasUnaryViewedResult    bool
-		hasCallerViewedStream   bool
-		clientCodecUsesMetadata bool
-		serverCodecUsesGoa      bool
-		responseMetadataUsesGoa bool
-		metadataUsesStrconv     bool
-		requestMetadataUsesAny  bool
-		responseMetadataUsesAny bool
-		usesBearerMetadata      bool
-		usesNonBasicMetadata    bool
+		hasEndpoints              bool
+		hasErrors                 bool
+		hasStreaming              bool
+		serverFileUsesErrors      bool
+		streamsPayload            bool
+		hasViewedResult           bool
+		hasViewedClientStream     bool
+		hasUnaryViewedResult      bool
+		hasCallerViewedStream     bool
+		clientCodecUsesMetadata   bool
+		serverCodecUsesGoa        bool
+		responseMetadataUsesGoa   bool
+		metadataUsesStrconv       bool
+		legacyMetadataUsesStrconv bool
+		requestMetadataUsesAny    bool
+		responseMetadataUsesAny   bool
+		usesBearerMetadata        bool
+		usesNonBasicMetadata      bool
 	}
 
 	// grpcMetadataImportFacts records which fixed packages are used by the
@@ -95,6 +96,10 @@ func collectGRPCImportFacts(servicePlan *grpcServicePlan) grpcImportFacts {
 		facts.serverCodecUsesGoa = facts.serverCodecUsesGoa || request.decodeUsesGoa
 		facts.responseMetadataUsesGoa = facts.responseMetadataUsesGoa || header.decodeUsesGoa || trailer.decodeUsesGoa
 		facts.metadataUsesStrconv = facts.metadataUsesStrconv || request.usesStrconv || header.usesStrconv || trailer.usesStrconv
+		if legacy := servicePlan.endpoints[index].legacyMetadata; legacy != nil {
+			legacyRequest := collectGRPCMetadataImportFacts(plannedMetadata[legacy])
+			facts.legacyMetadataUsesStrconv = facts.legacyMetadataUsesStrconv || legacyRequest.usesStrconv
+		}
 		facts.requestMetadataUsesAny = facts.requestMetadataUsesAny || request.usesAny
 		facts.responseMetadataUsesAny = facts.responseMetadataUsesAny || header.usesAny || trailer.usesAny
 
@@ -344,7 +349,7 @@ func planGRPCImports(generation *codegen.Generation, plan *Plan) error {
 		if facts.serverCodecUsesGoa {
 			serverCodecRequired = append(serverCodecRequired, codegen.GoaImport(""))
 		}
-		if facts.metadataUsesStrconv {
+		if facts.metadataUsesStrconv || facts.legacyMetadataUsesStrconv {
 			serverCodecRequired = append(serverCodecRequired, codegen.SimpleImport("strconv"))
 		}
 		if facts.usesNonBasicMetadata {

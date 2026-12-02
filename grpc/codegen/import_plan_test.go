@@ -14,6 +14,7 @@ import (
 	"goa.design/goa/v3/codegen/testutil"
 	"goa.design/goa/v3/dsl"
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/grpc/codegen/testdata"
 )
 
 // TestGRPCErrorAnyImportsArePlannedForTypeFiles checks that method errors
@@ -228,6 +229,52 @@ func TestGRPCNumericMetadataAliasesPlanStrconv(t *testing.T) {
 	serverHeader := sectionCode(t, plans[0].ServerFiles()[1].SectionTemplates[0])
 	require.Contains(t, clientHeader, `"strconv"`)
 	require.Contains(t, serverHeader, `"strconv"`)
+}
+
+// TestGRPCLegacyStreamMetadataPlansStrconv checks that a server accepting
+// legacy stream clients imports strconv when it parses a non-string payload
+// value from request metadata. Only the server decodes that metadata, so the
+// client codec does not import it.
+func TestGRPCLegacyStreamMetadataPlansStrconv(t *testing.T) {
+	tests := []struct {
+		name string
+		dsl  func()
+	}{
+		{"object payload", func() {
+			dsl.Service("Ingest", func() {
+				dsl.Method("Stream", func() {
+					dsl.Meta("grpc:stream:compat", "v1")
+					dsl.Payload(func() {
+						dsl.Field(1, "agent_id", dsl.String)
+						dsl.Field(2, "primary", dsl.Boolean, func() {
+							dsl.Default(true)
+						})
+						dsl.Required("agent_id")
+					})
+					dsl.StreamingPayload(dsl.String)
+					dsl.StreamingResult(dsl.String)
+					dsl.GRPC(func() {})
+				})
+			})
+		}},
+		{"primitive payload", testdata.ClientStreamingRPCWithPayloadLegacyCompatDSL},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := expr.RunDSL(t, test.dsl)
+			generation, servicePlans := grpcServicePlans(t, []*expr.RootExpr{root})
+			plans, err := NewPlans(generation, PlanInput{Root: root, Service: servicePlans[0]})
+			require.NoError(t, err)
+			require.NoError(t, generation.Freeze())
+			require.NoError(t, servicePlans[0].Link())
+			require.NoError(t, plans[0].Link())
+			clientHeader := sectionCode(t, grpcCodecFile(t, plans[0].ClientFiles()).SectionTemplates[0])
+			serverHeader := sectionCode(t, grpcCodecFile(t, plans[0].ServerFiles()).SectionTemplates[0])
+			require.NotContains(t, clientHeader, `"strconv"`)
+			require.Contains(t, serverHeader, `"strconv"`)
+			compileProtobufMethodServer(t, plans[0], servicePlans)
+		})
+	}
 }
 
 // TestGRPCMetadataStringLengthValidationImports checks that each decoder
