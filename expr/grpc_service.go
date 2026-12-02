@@ -100,6 +100,14 @@ func (svc *GRPCServiceExpr) Validate() error {
 	// Validate errors
 	for _, er := range svc.GRPCErrors {
 		verr.Merge(er.Validate())
+		if er.Response != nil && er.Response.Parent == svc {
+			if er.Response.Message != nil && er.Response.Message.Type != Empty {
+				verr.Merge(er.Response.Message.validateWithoutExamples("gRPC response message", er.Response))
+			}
+			if ee := svc.Error(er.Name); ee != nil {
+				verr.Merge(validateGRPCResponseExamples(er.Response, ee.AttributeExpr, nil))
+			}
+		}
 	}
 	for _, er := range svc.ServiceExpr.design.API.GRPC.Errors {
 		// This may result in the same error being validated multiple

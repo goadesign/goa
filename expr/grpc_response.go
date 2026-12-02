@@ -44,6 +44,9 @@ func (r *GRPCResponseExpr) Prepare() {
 	if r.Message == nil {
 		r.Message = &AttributeExpr{Type: Empty}
 	}
+	if r.Message.Type == nil {
+		r.Message.Type = Empty
+	}
 	if r.Message.Validation == nil {
 		r.Message.Validation = &ValidationExpr{}
 	}
@@ -69,9 +72,10 @@ func (r *GRPCResponseExpr) Validate(e *GRPCEndpointExpr) *eval.ValidationErrors 
 	var hasMessage, hasHeaders, hasTrailers bool
 	if r.Message.Type != Empty {
 		hasMessage = true
-		verr.Merge(r.Message.Validate("gRPC response message", r))
+		verr.Merge(r.Message.validateWithoutExamples("gRPC response message", r))
 		verr.Merge(validateMessage(r.Message, e.MethodExpr.Result, e, false))
 	}
+	verr.Merge(validateGRPCResponseExamples(r, e.MethodExpr.Result, e))
 	if !r.Headers.IsEmpty() {
 		hasHeaders = true
 		verr.Merge(r.Headers.Validate("gRPC response header metadata", r))
