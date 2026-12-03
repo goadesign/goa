@@ -234,7 +234,7 @@ func copyGRPCService(source *expr.GRPCServiceExpr) (*grpcServicePlan, error) {
 		endpointPlan := &grpcEndpointPlan{
 			source:       sourceEndpoint,
 			expression:   endpoint,
-			legacyStream: sourceEndpoint.LegacyStreamCompat(),
+			legacyStream: usesStreamEnvelope(sourceEndpoint) && sourceEndpoint.LegacyStreamCompat(),
 			metadata:     make(map[*expr.MappedAttributeExpr][]*grpcMetadataPlan),
 		}
 		service.GRPCEndpoints = append(service.GRPCEndpoints, endpoint)
