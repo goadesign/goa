@@ -14,6 +14,7 @@ import (
 	"goa.design/goa/v3/codegen/testutil"
 	"goa.design/goa/v3/dsl"
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/grpc/codegen/testdata"
 )
 
 // TestGRPCErrorAnyImportsArePlannedForTypeFiles checks that method errors
@@ -230,6 +231,82 @@ func TestGRPCNumericMetadataAliasesPlanStrconv(t *testing.T) {
 	require.Contains(t, serverHeader, `"strconv"`)
 }
 
+// TestGRPCLegacyStreamMetadataPlansStrconv checks that a server accepting
+// legacy stream clients imports strconv for non-string payload values. The
+// client codec has no strconv import.
+func TestGRPCLegacyStreamMetadataPlansStrconv(t *testing.T) {
+	tests := []struct {
+		name string
+		dsl  func()
+	}{
+		{"object payload", grpcLegacyStreamObjectPayload},
+		{"primitive payload", testdata.ClientStreamingRPCWithPayloadLegacyCompatDSL},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			plans := linkedGRPCPlans(t, expr.RunDSL(t, test.dsl))
+			clientHeader := sectionCode(t, grpcCodecFile(t, plans[0].ClientFiles()).SectionTemplates[0])
+			serverHeader := sectionCode(t, grpcCodecFile(t, plans[0].ServerFiles()).SectionTemplates[0])
+			require.NotContains(t, clientHeader, `"strconv"`)
+			require.Contains(t, serverHeader, `"strconv"`)
+		})
+	}
+}
+
+// TestGRPCLegacyStreamMetadataFilesCompile checks the generated files for a
+// compat stream with an object payload containing a Boolean field.
+func TestGRPCLegacyStreamMetadataFilesCompile(t *testing.T) {
+	root := expr.RunDSL(t, grpcLegacyStreamObjectPayload)
+	generation, servicePlans := grpcServicePlans(t, []*expr.RootExpr{root})
+	plans, err := NewPlans(generation, PlanInput{Root: root, Service: servicePlans[0]})
+	require.NoError(t, err)
+	require.NoError(t, generation.Freeze())
+	require.NoError(t, servicePlans[0].Link())
+	require.NoError(t, plans[0].Link())
+	compileProtobufMethodServer(t, plans[0], servicePlans)
+}
+
+// TestGRPCServiceLegacyStreamKeepsStrconvImportName checks that a unary
+// numeric payload leaves the server's external strconv import name available.
+func TestGRPCServiceLegacyStreamKeepsStrconvImportName(t *testing.T) {
+	root := expr.RunDSL(t, func() {
+		grpcServiceWithLegacyStream(func() {
+			dsl.Payload(dsl.Int)
+			dsl.Result(func() {
+				dsl.Field(1, "count", dsl.Int, func() {
+					dsl.Meta("struct:field:type", "strconv.Count", "example.com/strconv", "strconv")
+				})
+			})
+			dsl.GRPC(func() {})
+		})
+	})
+
+	require.Equal(t, "strconv", grpcServerExternalImportName(t, root, "example.com/strconv"))
+	plans := linkedGRPCPlans(t, root)
+	serverHeader := sectionCode(t, grpcCodecFile(t, plans[0].ServerFiles()).SectionTemplates[0])
+	require.NotContains(t, serverHeader, `"strconv"`)
+}
+
+// TestGRPCServiceLegacyStreamAllowsNestedUnaryPayload checks that a service
+// with a compat stream can plan and link a unary method with a nested payload.
+func TestGRPCServiceLegacyStreamAllowsNestedUnaryPayload(t *testing.T) {
+	root := expr.RunDSL(t, func() {
+		details := dsl.Type("Details", func() {
+			dsl.Field(1, "label", dsl.String)
+		})
+		grpcServiceWithLegacyStream(func() {
+			dsl.Payload(func() {
+				dsl.Field(1, "details", details)
+			})
+			dsl.GRPC(func() {})
+		})
+	})
+
+	plans := linkedGRPCPlans(t, root)
+	stream := plans[0].services.Get("Ingest").Endpoints[0]
+	require.NotNil(t, stream.Request.LegacyDecode)
+}
+
 // TestGRPCMetadataStringLengthValidationImports checks that each decoder
 // codec reserves the UTF-8 package only when its own metadata needs it.
 func TestGRPCMetadataStringLengthValidationImports(t *testing.T) {
@@ -398,6 +475,40 @@ func renderedGRPCFile(t *testing.T, file *codegen.File) string {
 	source, err := os.ReadFile(filePath)
 	require.NoError(t, err)
 	return string(source)
+}
+
+// grpcLegacyStreamObjectPayload defines a method with legacy compatibility
+// and an object payload containing a Boolean field.
+func grpcLegacyStreamObjectPayload() {
+	dsl.Service("Ingest", func() {
+		dsl.Method("Stream", func() {
+			dsl.Meta("grpc:stream:compat", "v1")
+			dsl.Payload(func() {
+				dsl.Field(1, "agent_id", dsl.String)
+				dsl.Field(2, "primary", dsl.Boolean, func() {
+					dsl.Default(true)
+				})
+				dsl.Required("agent_id")
+			})
+			dsl.StreamingPayload(dsl.String)
+			dsl.StreamingResult(dsl.String)
+			dsl.GRPC(func() {})
+		})
+	})
+}
+
+// grpcServiceWithLegacyStream defines a service that enables legacy stream
+// compatibility and has one streaming method and one unary method.
+func grpcServiceWithLegacyStream(unary func()) {
+	dsl.Service("Ingest", func() {
+		dsl.Meta("grpc:stream:compat", "v1")
+		dsl.Method("Stream", func() {
+			dsl.Payload(dsl.String)
+			dsl.StreamingPayload(dsl.String)
+			dsl.GRPC(func() {})
+		})
+		dsl.Method("Read", unary)
+	})
 }
 
 // grpcMetadataStringLengthRoot returns a service whose selected metadata
