@@ -256,7 +256,7 @@ func (a *AttributeExpr) EvalName() string {
 // to be used in error messages.  The parent definition context is automatically
 // added to error messages.
 func (a *AttributeExpr) Validate(ctx string, parent eval.Expression) *eval.ValidationErrors {
-	return a.validate(ctx, parent, make(map[*AttributeExpr]struct{}), true)
+	return a.validate(ctx, parent, make(map[*AttributeExpr]struct{}), true, true)
 }
 
 // validate checks attributes reached from a. The map stops a type that refers
@@ -266,6 +266,7 @@ func (a *AttributeExpr) validate(
 	parent eval.Expression,
 	visited map[*AttributeExpr]struct{},
 	validateDefaults bool,
+	validateExamples bool,
 ) *eval.ValidationErrors {
 	if _, ok := visited[a]; ok {
 		return nil
@@ -285,10 +286,16 @@ func (a *AttributeExpr) validate(
 	if v := a.Validation; v != nil {
 		verr.Merge(v.Validate(ctx, parent))
 	}
-	verr.Merge(a.validateExamples(ctx, parent))
+	if validateExamples {
+		verr.Merge(a.validateExamples(ctx, parent))
+	}
 	childDefaults := validateDefaults
 	if _, named := a.Type.(UserType); named {
 		childDefaults = false
+	}
+	childExamples := validateExamples
+	if isRootValidatedUserType(a.Type) {
+		childExamples = false
 	}
 	if o := AsObject(a.Type); o != nil {
 		for _, n := range a.AllRequired() {
@@ -298,18 +305,18 @@ func (a *AttributeExpr) validate(
 		}
 		for _, nat := range *o {
 			ctx = fmt.Sprintf("field %s", nat.Name)
-			verr.Merge(nat.Attribute.validate(ctx, parent, visited, childDefaults))
+			verr.Merge(nat.Attribute.validate(ctx, parent, visited, childDefaults, childExamples))
 		}
 	} else if ar := AsArray(a.Type); ar != nil {
 		elemType := ar.ElemType
-		verr.Merge(elemType.validate(ctx, a, visited, childDefaults))
+		verr.Merge(elemType.validate(ctx, a, visited, childDefaults, childExamples))
 	} else if mapped := AsMap(a.Type); mapped != nil {
-		verr.Merge(mapped.KeyType.validate(ctx, a, visited, childDefaults))
-		verr.Merge(mapped.ElemType.validate(ctx, a, visited, childDefaults))
+		verr.Merge(mapped.KeyType.validate(ctx, a, visited, childDefaults, childExamples))
+		verr.Merge(mapped.ElemType.validate(ctx, a, visited, childDefaults, childExamples))
 	} else if u := AsUnion(a.Type); u != nil {
 		verr.Merge(validateUnionJSON(a, parent))
 		for _, ut := range u.Values {
-			verr.Merge(ut.Attribute.validate(ctx, parent, visited, childDefaults))
+			verr.Merge(ut.Attribute.validate(ctx, parent, visited, childDefaults, childExamples))
 		}
 	}
 
@@ -496,32 +503,7 @@ func (a *AttributeExpr) SetDefault(def any) {
 // its bases and references. If the parent attribute is not an object, it
 // returns nil.
 func (a *AttributeExpr) Find(name string) *AttributeExpr {
-	findAttrFn := func(typ DataType) *AttributeExpr {
-		switch t := typ.(type) {
-		case UserType:
-			return t.Attribute().Find(name)
-		case *Object:
-			if att := t.Attribute(name); att != nil {
-				return att
-			}
-		}
-		return nil
-	}
-
-	if att := findAttrFn(a.Type); att != nil {
-		return att
-	}
-	for _, b := range a.Bases {
-		if att := findAttrFn(b); att != nil {
-			return att
-		}
-	}
-	for _, ref := range a.References {
-		if att := findAttrFn(ref); att != nil {
-			return att
-		}
-	}
-	return nil
+	return a.find(name, make(map[*AttributeExpr]struct{}))
 }
 
 // Delete removes an attribute with the given name. It does nothing if the
@@ -653,11 +635,61 @@ func (a *AttributeExpr) debug(prefix string, seen map[*AttributeExpr]int, indent
 	}
 }
 
+// find searches a, its bases, and its references once per attribute so cyclic
+// base or reference graphs cannot recurse infinitely.
+func (a *AttributeExpr) find(name string, seen map[*AttributeExpr]struct{}) *AttributeExpr {
+	if a == nil {
+		return nil
+	}
+	if _, ok := seen[a]; ok {
+		return nil
+	}
+	seen[a] = struct{}{}
+	findAttrFn := func(typ DataType) *AttributeExpr {
+		switch t := typ.(type) {
+		case UserType:
+			return t.Attribute().find(name, seen)
+		case *Object:
+			if att := t.Attribute(name); att != nil {
+				return att
+			}
+		}
+		return nil
+	}
+
+	if att := findAttrFn(a.Type); att != nil {
+		return att
+	}
+	for _, b := range a.Bases {
+		if att := findAttrFn(b); att != nil {
+			return att
+		}
+	}
+	for _, ref := range a.References {
+		if att := findAttrFn(ref); att != nil {
+			return att
+		}
+	}
+	return nil
+}
+
+// validateWithoutExamples validates constraints on a while leaving UserExamples
+// checks to a transport caller that resolves the effective field types first.
+func (a *AttributeExpr) validateWithoutExamples(ctx string, parent eval.Expression) *eval.ValidationErrors {
+	return a.validate(ctx, parent, make(map[*AttributeExpr]struct{}), true, false)
+}
+
 // validateExamples makes sure that the attribute example values are compatible
 // with the attribute type.
 func (a *AttributeExpr) validateExamples(ctx string, parent eval.Expression) *eval.ValidationErrors {
 	verr := new(eval.ValidationErrors)
-	for _, ex := range a.UserExamples {
+	for i, ex := range a.UserExamples {
+		if i > 0 {
+			prev := a.UserExamples[i-1]
+			if prev.Summary == ex.Summary && prev.Description == ex.Description && reflect.DeepEqual(prev.Value, ex.Value) {
+				continue
+			}
+		}
 		if union := AsUnion(a.Type); union != nil && union.Untagged {
 			validator := &defaultValueValidator{parent: parent, errors: verr}
 			validator.validate(a, reflect.ValueOf(ex.Value), ctx+"example value")
@@ -665,7 +697,9 @@ func (a *AttributeExpr) validateExamples(ctx string, parent eval.Expression) *ev
 		}
 		if !a.Type.IsCompatible(ex.Value) { // DSL ensures ex.Value is not nil
 			verr.Add(parent, "%sexample value %#v is incompatible with type %s", ctx, ex.Value, a.Type.Name())
+			continue
 		}
+		verr.Merge(validateExampleObjectKeys(a, ex.Value, ctx+"example value", parent))
 	}
 	return verr
 }
