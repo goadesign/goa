@@ -1226,6 +1226,9 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			s := codegen.NewNameScope()
 			s.Unique("rawPath")
 			s.Unique("c") // 'c' is reserved as the client's receiver name.
+			// The base path code names these packages.
+			s.Unique("path")
+			s.Unique("strings")
 			for _, ca := range routes[0].PathInit.ClientArgs {
 				if ca.FieldName != "" {
 					ca.VarName = s.Unique(ca.VarName)
@@ -1257,6 +1260,7 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			"PathInit":     routes[0].PathInit,
 			"Verb":         routes[0].Verb,
 			"IsWebSocket":  httpEndpoint.UsesWebSocket(),
+			"RootPath":     routes[0].Path == "/",
 		}
 		if len(args) > 0 {
 			// Path parameters are escaped before joining the route so a slash in

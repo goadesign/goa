@@ -90,7 +90,7 @@ func httpFixedFileImports(service *expr.HTTPServiceExpr, client bool, kind httpF
 			paths = append(paths, "context")
 		}
 		if client {
-			paths = append(paths, "net/url")
+			paths = append(paths, "net/url", "path")
 			if httpClientCodecRestoresResponseBody(service) {
 				paths = append(paths, "bytes")
 			}
@@ -868,6 +868,10 @@ func httpCodecUsesErrors(service *expr.HTTPServiceExpr, client bool) bool {
 // searches request or response text.
 func httpCodecUsesStrings(service *expr.HTTPServiceExpr, client bool) bool {
 	for _, endpoint := range service.HTTPEndpoints {
+		if client && endpoint.Routes[0].FullPaths()[0] == "/" {
+			// The request builder keeps a trailing slash of the base path.
+			return true
+		}
 		if endpoint.MapQueryParams != nil || mappedAttributeHasArray(endpoint.PathParams()) || mappedAttributeHasArray(endpoint.QueryParams()) {
 			return true
 		}

@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 
 	mixed "generated.local/gen/mixed"
 	goahttp "goa.design/goa/v3/http"
@@ -24,6 +25,9 @@ import (
 // set to call the "Mixed" service "lookup" endpoint
 func (c *Client) BuildLookupRequest(ctx context.Context, v any) (*http.Request, error) {
 	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: LookupMixedPath()}
+	if prefix := path.Join("/", c.BasePath); prefix != "/" {
+		u.Path = prefix + u.Path
+	}
 	req, err := http.NewRequest("POST", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Mixed", "lookup", u.String(), err)

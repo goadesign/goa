@@ -2,6 +2,9 @@
 // path set to call the "Names" service "Complete" endpoint
 func (c *Client) BuildCompleteRequest2(ctx context.Context, v any) (*http.Request, error) {
 	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: CompleteNamesPath()}
+	if prefix := path.Join("/", c.BasePath); prefix != "/" {
+		u.Path = prefix + u.Path
+	}
 	req, err := http.NewRequest("POST", u.String(), nil)
 	if err != nil {
 		return nil, goahttp.ErrInvalidURL("Names", "Complete", u.String(), err)
