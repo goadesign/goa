@@ -1,52 +1,88 @@
-# Upgrading to Goa v3.36.0
+# Upgrading to Goa v3.37.0
 
 Select the exact versions below only after their tags are available. Publication
 of the Goa tag does not itself publish the plugins or examples tags.
 
-Goa's root and nested JSON-RPC module files require **Go 1.27.3**, without a
-toolchain directive. Because Go modules select the maximum required `go`
-version across the dependency graph, upgrading to Goa v3.36.0 ensures
-downstream services build with Go 1.27.3 or later, incorporating:
+Goa's root and nested JSON-RPC module files declare **`go 1.26.0`**, without a
+`toolchain` directive. Because Goa no longer pins a patch-level `go` directive,
+services on a patched Go 1.26 or Go 1.27 toolchain can upgrade without being
+forced onto a newer Go minor version. Build with the latest patch release of
+your Go version (CI tests Go 1.26.11 and Go 1.27.4 on Ubuntu and Windows;
+Windows does not run the nested JSON-RPC suite), pin a toolchain floor in your
+own `go.mod` or build image if needed, and run `govulncheck` to catch
+standard-library vulnerabilities. A declared minimum is not a claim that every
+dependency graph was tested on that version.
 
-- **Go 1.27.3 (`CVE-2026-111943` in `crypto/x509`):** blocks trust in eight
-  distrusted intermediate certificate authority (CA) SubjectPublicKeyInfo
-  (SPKI) hashes during X.509 certificate chain verification across Linux/Unix,
-  macOS, and Windows—critical for static and distroless container images where
-  operating-system or browser revocation lists are not consulted.
-- **Go 1.27.2 (15 standard-library and toolchain security fixes):** addresses
-  HTTP/2 server crashes and HPACK encoder races (`CVE-2026-97032`), HTTP/2
-  memory and CPU exhaustion (`CVE-2026-78659`, `CVE-2026-78660`,
-  `CVE-2026-78667`, `CVE-2026-78669`), double flow-control refunds
-  (`CVE-2026-78663`), HTTP/1 `CONNECT` desynchronization (`CVE-2026-56866`,
-  `CVE-2026-94439`), `net/textproto` and `mime/multipart` header limit bypasses
-  (`CVE-2026-94440`), `crypto/tls` malformed ECH extension handling
-  (`CVE-2026-97031`), `html/template` escaping (`CVE-2026-94448`,
-  `CVE-2026-97030`), `os.Root` junction traversal (`CVE-2026-56857`), and
-  `cmd/go` checksum database checks (`CVE-2026-94444`, `CVE-2026-94447`).
+The v3.37.0 sections below describe the current upgrade. The v3.36.0, v3.35.0,
+v3.34.0, and v3.33.0 sections and the earlier v3.31/v3.32 migrations are
+retained as historical guidance; the installation and regeneration sections
+select the current target after publication.
 
-The code changes merged for v3.36.0 passed CI on Go 1.27.3 on Ubuntu and
-Windows; Windows does not run the nested JSON-RPC suite. A declared minimum is
-not a claim that every dependency graph was tested on that version.
+## v3.37.0: Go 1.26.0 minimum
 
-The v3.36.0 sections below describe the current upgrade. The v3.35.0, v3.34.0,
-and v3.33.0 sections and the earlier v3.31/v3.32 migrations are retained as
-historical guidance; the installation and regeneration sections select the
-current target after publication.
-
-## Next release: Go 1.26.0 minimum
-
-The next release lowers the `go` directive in Goa's root and nested JSON-RPC
-module files to **Go 1.26.0**, still without a toolchain directive. That is
-the minimum Goa's own dependencies need, so services on a patched Go 1.26
-toolchain can upgrade again, and modules that depend on Goa are no longer
+v3.37.0 lowers the `go` directive in Goa's root and nested JSON-RPC module
+files from `1.27.3` to **Go 1.26.0**, still without a `toolchain` directive.
+That is the minimum Goa's own dependencies need, so services on a patched Go
+1.26 toolchain can upgrade again, and modules that depend on Goa are no longer
 pulled to a patch-level `go` directive.
 
 Goa no longer enforces a patched toolchain through its `go` directive, so the
 toolchain a service builds with is the service's choice. Build with the latest
 patch release of your Go version (CI tests Go 1.26.11 and Go 1.27.4), pin it in
 your own `go.mod` `toolchain` line or build image if you need a floor, and run
-`govulncheck` to catch standard-library vulnerabilities. A Go 1.27 toolchain
-older than 1.27.3 still lacks the fixes listed above.
+`govulncheck` to catch standard-library vulnerabilities (Go 1.27 toolchains
+older than 1.27.3 still lack the `crypto/x509` and HTTP/2 security fixes
+shipped in Go 1.27.2 and 1.27.3).
+
+## v3.37.0: design `Example` unknown-field validation
+
+Authored `Example` maps on object types and composite shapes—across `Type`,
+`ResultType` (including `View` blocks and view selections), `CollectionOf`,
+`Error`, method payloads and results, HTTP `Body` blocks, and gRPC `Message`
+blocks—are now validated during design evaluation. Previously, an unknown key
+or wire name inside an `Example` map could silently produce an empty example.
+
+If `goa gen` fails with an unknown-field example error, fix or remove the
+unknown key in the design's `Example(...)` map (using the declared attribute or
+wire name) before regenerating.
+
+## v3.37.0: HTTP and JSON-RPC client `BasePath`, OpenAPI WebSocket streaming payloads, and gRPC fixes
+
+- **Client `BasePath` field:** Generated HTTP and JSON-RPC `Client` structs now
+  expose an exported `BasePath` string field to prepend a deployment-specific
+  URL prefix (for example `c.BasePath = "/api/v1"`) without modeling it as a
+  path parameter. `NewClient` is unchanged, and an empty `BasePath` produces
+  the same URLs as before. As with `RestoreResponseBody`, a service method
+  named `base_path` collides with the new `Client` struct field.
+- **OpenAPI 3 WebSocket streaming payload schema:** OpenAPI 3 documents now
+  expose a WebSocket operation's `StreamingPayload` schema via the
+  `x-goa-streaming-payload` extension while keeping existing component schemas
+  unchanged. Review expected OpenAPI 3 diffs on endpoints that declare a
+  WebSocket `StreamingPayload`.
+- **External protobuf message scalar presence (`struct:field:proto`):** Restores
+  the v3.30.0 scalar field layout for external protobuf messages so required
+  fields map to plain scalar fields and optional scalars (including those with
+  defaults) use pointer presence. The protobuf generator skips generated
+  validators for external messages and reports a design error if a mapped field
+  or its type requires a generated validation check; remove unsupported
+  validation rules on externally mapped protobuf fields or move validation into
+  application code.
+- **Legacy gRPC stream metadata (`Meta("grpc:stream:compat", "v1")`):**
+  Generated gRPC server codecs now import `strconv` when parsing Boolean or
+  numeric payload values from legacy request metadata, and limit legacy stream
+  metadata decoding to endpoints that actually use a stream envelope.
+
+## v3.37.0: upgrade order and rollback
+
+1. Install `v3.37.0` of both the Goa module and the `goa` command as shown in
+   the installation section below, update `goa.design/plugins/v3` to `v3.37.0`
+   in the same change when used, and run `goa gen`.
+2. If `goa gen` reports an unknown field in an `Example(...)` map or an
+   unsupported validation rule on an externally mapped protobuf message
+   (`struct:field:proto`), update the design and regenerate.
+3. No coordinated client/server deployment or stored-data migration is required
+   for v3.37.0. Roll back by restoring the previous module version and
+   generated tree.
 
 ## v3.36.0: strict Internet hostname validation (`GHSA-hpx2-h3qx-xjh9`)
 
@@ -931,7 +967,7 @@ preview.
 | Required gRPC scalar fields | Regenerate protobuf code and update direct message literals. Coordinate peers when required zero or empty values matter. |
 | JSON-RPC errors, selected views, or server streams | Update both generated peers and custom clients for the changed envelopes and stream lifecycle. JSON-RPC WebSocket generation has been removed. |
 | Dynamic gRPC views or optional primitive HTTP SSE data | Regenerate and deploy both peers together for the cases listed under coordinated deployment. |
-| Code-generation plugins | Upgrade `goa.design/plugins/v3` to v3.36.0 and migrate custom plugins that declare names or call removed generator APIs. |
+| Code-generation plugins | Upgrade `goa.design/plugins/v3` to v3.37.0 and migrate custom plugins that declare names or call removed generator APIs. |
 
 There is no persisted-data migration. Keep the previous binaries, dependency
 versions, design, and generated tree available for rollback.
@@ -989,15 +1025,15 @@ Review the matching migration sections if your project has any of these characte
 Test ordinary HTTP-only services as well. Review the generated diff even when
 none of the specialized migrations below applies.
 
-## Install v3.36.0 after publication
+## Install v3.37.0 after publication
 
 After the exact tags are published and verified, start from a branch with the
 current generated tree committed. Install both the Goa module and the `goa`
 command from the same release version:
 
 ```bash
-go get goa.design/goa/v3@v3.36.0
-go install goa.design/goa/v3/cmd/goa@v3.36.0
+go get goa.design/goa/v3@v3.37.0
+go install goa.design/goa/v3/cmd/goa@v3.37.0
 goa version
 ```
 
@@ -1005,7 +1041,7 @@ The Go command records the same release version in `go.mod`. The installed
 command reports the same version:
 
 ```text
-Goa version v3.36.0
+Goa version v3.37.0
 ```
 
 Do not use an older `goa` command with the new module. Also install the
@@ -1022,11 +1058,11 @@ If your design imports the official plugins, update that module in the same
 application change:
 
 ```bash
-go get goa.design/plugins/v3@v3.36.0
+go get goa.design/plugins/v3@v3.37.0
 ```
 
 Wait for the matching plugins/examples tags before selecting them; their
-publication is not implied by the Goa tag. Use v3.36.0 when copying examples
+publication is not implied by the Goa tag. Use v3.37.0 when copying examples
 for this target. Custom plugins must complete
 the generator-library migration below before regenerating an application.
 
