@@ -54,6 +54,11 @@ type (
 		Description string
 		// Value is the example value.
 		Value any
+		// File is the source path of the Example call, relative to the working
+		// directory when possible. It is empty for examples without a DSL call.
+		File string
+		// Line is the one-based line of the Example call, or zero if unknown.
+		Line int
 	}
 
 	// Val is the type used to provide the value of examples for attributes that are
@@ -691,15 +696,14 @@ func (a *AttributeExpr) validateExamples(ctx string, parent eval.Expression) *ev
 			}
 		}
 		if union := AsUnion(a.Type); union != nil && union.Untagged {
-			validator := &defaultValueValidator{parent: parent, errors: verr}
-			validator.validate(a, reflect.ValueOf(ex.Value), ctx+"example value")
+			validateConstrainedExample(a, ex, ctx+"example value", parent, verr)
 			continue
 		}
 		if !a.Type.IsCompatible(ex.Value) { // DSL ensures ex.Value is not nil
 			verr.Add(parent, "%sexample value %#v is incompatible with type %s", ctx, ex.Value, a.Type.Name())
 			continue
 		}
-		verr.Merge(validateExampleObjectKeys(a, ex.Value, ctx+"example value", parent))
+		verr.Merge(validateExampleObjectKeys(a, ex, ctx+"example value", parent))
 	}
 	return verr
 }

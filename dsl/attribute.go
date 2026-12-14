@@ -415,7 +415,8 @@ func Example(args ...any) {
 		eval.IncompatibleDSL()
 		return
 	}
-	ex := &expr.ExampleExpr{Summary: summary}
+	file, line := eval.DSLCallLocation()
+	ex := &expr.ExampleExpr{Summary: summary, File: file, Line: line}
 	if dsl, ok := arg.(func()); ok {
 		eval.Execute(dsl, ex)
 	} else {

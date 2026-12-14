@@ -36,6 +36,15 @@ func (m MultiError) Error() string {
 	return strings.Join(msgs, "\n")
 }
 
+// Unwrap returns the evaluation errors in their original order.
+func (m MultiError) Unwrap() []error {
+	errs := make([]error, len(m))
+	for i, err := range m {
+		errs[i] = err
+	}
+	return errs
+}
+
 // Error returns the underlying error message.
 func (e *Error) Error() string {
 	if err := e.GoError; err != nil {
@@ -45,6 +54,11 @@ func (e *Error) Error() string {
 		return fmt.Sprintf("[%s:%d] %s", e.File, e.Line, err.Error())
 	}
 	return ""
+}
+
+// Unwrap returns the original DSL or validation error.
+func (e *Error) Unwrap() error {
+	return e.GoError
 }
 
 // normalizeFileForPackageMatch strips @version segments from module cache paths
@@ -61,12 +75,11 @@ func normalizeFileForPackageMatch(file string) string {
 	return strings.Join(parts, "/")
 }
 
-// computeErrorLocation implements a heuristic to find the location in the user
-// code where the error occurred. It walks back the callstack until the file
-// doesn't match "/goa/design/*.go" or one of the DSL package paths.
-// When successful it returns the file name and line number, empty string and
-// 0 otherwise.
-func computeErrorLocation() (file string, line int) {
+// DSLCallLocation returns the file and line of the user frame that invoked a
+// DSL function. It skips Goa and registered DSL package frames and returns the
+// file relative to the working directory when possible. If there is no user
+// frame, it returns an empty file and line zero.
+func DSLCallLocation() (file string, line int) {
 	shouldSkip := func(file, name string) bool {
 		if strings.HasSuffix(file, "_test.go") { // Be nice with tests
 			return false
@@ -84,7 +97,7 @@ func computeErrorLocation() (file string, line int) {
 		return false
 	}
 
-	// Start scanning just above computeErrorLocation itself. This is robust to
+	// Start scanning just above DSLCallLocation itself. This is robust to
 	// inlining and avoids hardcoding assumptions about the exact call depth.
 	const skip = 2
 	pcs := make([]uintptr, 32)

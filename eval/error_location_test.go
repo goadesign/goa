@@ -12,7 +12,7 @@ import (
 )
 
 func TestReportErrorRecordsLocation(t *testing.T) {
-	t.Skip("computeErrorLocation intentionally skips eval package frames; this is tested from another package")
+	t.Skip("DSLCallLocation intentionally skips eval package frames; this is tested from another package")
 }
 
 func TestValidationErrorsIncludeLocation(t *testing.T) {
