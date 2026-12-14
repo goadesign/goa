@@ -1,4 +1,4 @@
-// These benchmarks measure repeated field lookups in one retained Go type.
+// These benchmarks measure retaining named values and looking up their fields.
 package codegen
 
 import (
@@ -32,6 +32,38 @@ func BenchmarkGoTypeLayoutLookups(b *testing.B) {
 							b.Fatal("field occurrence missing")
 						}
 					}
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkPlanGoTypeSharedNamedValues(b *testing.B) {
+	const owner = "example.test/service"
+	for _, depth := range []int{4, 12} {
+		b.Run(fmt.Sprint(depth), func(b *testing.B) {
+			value := &expr.AttributeExpr{Type: expr.String}
+			for level := range depth {
+				named := &expr.UserTypeExpr{
+					TypeName: fmt.Sprintf("Observation%d", level),
+					AttributeExpr: &expr.AttributeExpr{Type: &expr.Object{
+						{Name: "first", Attribute: &expr.AttributeExpr{Type: value.Type}},
+						{Name: "second", Attribute: &expr.AttributeExpr{Type: value.Type}},
+					}},
+				}
+				value = &expr.AttributeExpr{Type: named}
+			}
+			options := GoTypePlanOptions{
+				Owner:            owner,
+				RetainNamedValue: true,
+				Bind: func(request GoTypeBindingRequest) (GoTypeBinding, error) {
+					return GoTypeBinding{Owner: owner, name: request.Attribute.Type.Name()}, nil
+				},
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := PlanGoType(value, options); err != nil {
+					b.Fatal(err)
 				}
 			}
 		})
