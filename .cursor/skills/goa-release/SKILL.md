@@ -253,19 +253,28 @@ After `make release` succeeds, create GitHub release notes for the Goa tag.
 For a stable release, publish the announcements as the final step of the approved release. First
 verify the Goa, examples, and plugins tags are on their expected remotes, the public Go module
 proxy resolves the Goa tag to the release commit, and the public GitHub release for that exact
-tag is live with the final notes. Announce a preview only when the maintainer requests it and its GitHub prerelease
-and module proxy checks pass. Identify it as an opt-in preview in every post.
+tag is live with the final notes. Announce a preview only when the maintainer requests it and
+its GitHub prerelease and module proxy checks pass. Identify it as an opt-in preview in every
+post.
 
-Write each announcement from the published notes. Include the exact version, the most useful
-change, and the GitHub release permalink. Thank contributors where space permits. Keep the copy
-specific to what shipped and read links and account mentions in the composer before sending.
+Write each announcement from the published notes. Include the exact version and the GitHub
+release permalink. Make the news exciting and delightful by showing what the release helps users
+do. Read links and account mentions in the composer before sending.
+
+Voice rules:
+
+- Lead with the most concrete user payoff.
+- Use warm, crisp language with one or two memorable details from the release.
+- Avoid empty hype, forced jokes, excessive exclamation marks, launch cliches, and insider-only
+  wording.
+- Keep contributor thanks visible and sincere.
 
 | Destination | What to publish |
 | --- | --- |
-| [Gophers Slack #goa](https://gophers.slack.com/messages/goa) | Share the main changes in 2–4 short paragraphs or bullets. Include any action users need to take and thank contributors. |
-| [Goa on Bluesky](https://bsky.app/profile/goadesign.bsky.social) | Write one post within 300 graphemes. Lead with the main highlight and include the release link. |
-| [Goa on X](https://x.com/goadesign) | Write one standard post with the main highlight and the release link. Check the 280-character limit in the composer. |
-| [Goa Design on Substack](https://substack.com/@goadesign) | Publish a public Note using [Create → Note](https://support.substack.com/hc/en-us/articles/14564821756308-Getting-started-on-Substack-Notes). In a few sentences, explain what changed and why it matters, then link the release. |
+| [Gophers Slack #goa](https://gophers.slack.com/messages/goa) | Write 2–4 short paragraphs or bullets. Sound like a maintainer sharing good news with the community. Lead with the most useful user-facing change, include any action users need to take, and thank contributors. |
+| [Goa on Bluesky](https://bsky.app/profile/goadesign.bsky.social) | Write one post within 300 graphemes. Include one concrete highlight and make the line polished enough to repost. |
+| [Goa on X](https://x.com/goadesign) | Write one standard post with the main highlight. Check the 280-character limit in the composer. |
+| [Goa Design on Substack](https://substack.com/@goadesign) | Publish a public Note using [Create → Note](https://support.substack.com/hc/en-us/articles/14564821756308-Getting-started-on-Substack-Notes). Start with a friendly opening line and briefly explain Goa for newcomers. Show what the release helps readers do, include any upgrade guidance, and thank contributors. Keep the Note proportional to the release size. |
 
 Use an authenticated publishing tool when available or the signed-in web app. Check the workspace
 and channel in Slack, and the active Goa account in each social app. Before sending to each
