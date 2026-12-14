@@ -193,7 +193,7 @@ You implement the planner and application behavior; Goa-AI generates contracts, 
 
 ## Upgrading to v3.37.1
 
-Goa v3.37.1 generates code faster for designs that reuse named types and restores dependency setup for Goa's Windows CI. When upgrading from v3.37.0, update the Goa module and `goa` command together and regenerate. The generated output stays byte-for-byte identical.
+Goa v3.37.1 uses less CPU time and allocates less memory when generating code for designs that reuse named types. When upgrading from v3.37.0, update the Goa module and `goa` command together and regenerate. The generated output stays byte-for-byte identical.
 
 The **[upgrade guide](UPGRADING.md)** gives installation steps and covers the changes to apply when upgrading from older releases. The [release notes](https://github.com/goadesign/goa/releases/tag/v3.37.1) describe the patch.
 

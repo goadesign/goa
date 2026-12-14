@@ -20,9 +20,10 @@ current versions after publication.
 ## Already using v3.37.0?
 
 Upgrade the Goa module and `goa` command together, then regenerate the complete
-`gen` tree. Goa now reuses the layout of a named type each time the design
-references it, which speeds up generation for designs that reuse types. The
-generated output is byte-for-byte identical to v3.37.0.
+`gen` tree. Goa reuses the layout of a named type within its owning package.
+This uses less CPU time and allocates less memory when a design refers to the
+same named type several times. The generated output is byte-for-byte identical
+to v3.37.0.
 
 This patch has no API, DSL, or wire changes. You can deploy clients and servers
 independently. To roll back, restore v3.37.0 of the module, command, and any
@@ -1034,8 +1035,6 @@ Review the matching migration sections if your project has any of these characte
 
 Test ordinary HTTP-only services as well. Review the generated diff even when
 none of the specialized migrations below applies.
-
-<a id="install-v3370-after-publication"></a>
 
 ## Install v3.37.1 after publication
 
