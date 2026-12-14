@@ -177,8 +177,9 @@ func (verr *ValidationErrors) Add(def Expression, format string, vals ...any) {
 	verr.AddError(def, fmt.Errorf(format, vals...))
 }
 
-// AddError adds a validation error to the target. A wrapped validation
-// collection is flattened only when it accounts for the whole error.
+// AddError adds a validation error to the target. It merges a validation
+// collection reached through single-error wrapping. A collection inside a
+// multi-error stays with its siblings.
 func (verr *ValidationErrors) AddError(def Expression, err error) {
 	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
 		if validation, ok := cause.(*ValidationErrors); ok { //nolint:errorlint // Inspect this node alone so a collection's siblings survive.
