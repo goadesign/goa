@@ -1,4 +1,4 @@
-# Upgrading to Goa v3.37.0
+# Upgrading to Goa v3.37.1
 
 Select the exact versions below only after their tags are available. Publication
 of the Goa tag does not itself publish the plugins or examples tags.
@@ -13,10 +13,21 @@ own `go.mod` or build image if needed, and run `govulncheck` to catch
 standard-library vulnerabilities. A declared minimum is not a claim that every
 dependency graph was tested on that version.
 
-The v3.37.0 sections below describe the current upgrade. The v3.36.0, v3.35.0,
-v3.34.0, and v3.33.0 sections and the earlier v3.31/v3.32 migrations are
-retained as historical guidance; the installation and regeneration sections
-select the current target after publication.
+The sections for v3.37.0 and earlier describe changes you may need to apply
+when upgrading from an older release. The installation section selects the
+current versions after publication.
+
+## Already using v3.37.0?
+
+Upgrade the Goa module and `goa` command together, then regenerate the complete
+`gen` tree. Goa reuses the layout of a named type within its owning package.
+This uses less CPU time and allocates less memory when a design refers to the
+same named type several times. The generated output is byte-for-byte identical
+to v3.37.0.
+
+This patch has no API, DSL, or wire changes. You can deploy clients and servers
+independently. To roll back, restore v3.37.0 of the module, command, and any
+official plugins you upgraded.
 
 ## v3.37.0: Go 1.26.0 minimum
 
@@ -74,9 +85,9 @@ wire name) before regenerating.
 
 ## v3.37.0: upgrade order and rollback
 
-1. Install `v3.37.0` of both the Goa module and the `goa` command as shown in
-   the installation section below, update `goa.design/plugins/v3` to `v3.37.0`
-   in the same change when used, and run `goa gen`.
+1. Follow the installation section below to upgrade the Goa module and the
+   `goa` command together. Update `goa.design/plugins/v3` in the same change
+   if you use it, then run `goa gen`.
 2. If `goa gen` reports an unknown field in an `Example(...)` map or an
    unsupported validation rule on an externally mapped protobuf message
    (`struct:field:proto`), update the design and regenerate.
@@ -967,7 +978,7 @@ preview.
 | Required gRPC scalar fields | Regenerate protobuf code and update direct message literals. Coordinate peers when required zero or empty values matter. |
 | JSON-RPC errors, selected views, or server streams | Update both generated peers and custom clients for the changed envelopes and stream lifecycle. JSON-RPC WebSocket generation has been removed. |
 | Dynamic gRPC views or optional primitive HTTP SSE data | Regenerate and deploy both peers together for the cases listed under coordinated deployment. |
-| Code-generation plugins | Upgrade `goa.design/plugins/v3` to v3.37.0 and migrate custom plugins that declare names or call removed generator APIs. |
+| Code-generation plugins | Upgrade `goa.design/plugins/v3` to v3.37.1 and migrate custom plugins that declare names or call removed generator APIs. |
 
 There is no persisted-data migration. Keep the previous binaries, dependency
 versions, design, and generated tree available for rollback.
@@ -1025,15 +1036,15 @@ Review the matching migration sections if your project has any of these characte
 Test ordinary HTTP-only services as well. Review the generated diff even when
 none of the specialized migrations below applies.
 
-## Install v3.37.0 after publication
+## Install v3.37.1 after publication
 
 After the exact tags are published and verified, start from a branch with the
 current generated tree committed. Install both the Goa module and the `goa`
 command from the same release version:
 
 ```bash
-go get goa.design/goa/v3@v3.37.0
-go install goa.design/goa/v3/cmd/goa@v3.37.0
+go get goa.design/goa/v3@v3.37.1
+go install goa.design/goa/v3/cmd/goa@v3.37.1
 goa version
 ```
 
@@ -1041,7 +1052,7 @@ The Go command records the same release version in `go.mod`. The installed
 command reports the same version:
 
 ```text
-Goa version v3.37.0
+Goa version v3.37.1
 ```
 
 Do not use an older `goa` command with the new module. Also install the
@@ -1058,11 +1069,11 @@ If your design imports the official plugins, update that module in the same
 application change:
 
 ```bash
-go get goa.design/plugins/v3@v3.37.0
+go get goa.design/plugins/v3@v3.37.1
 ```
 
 Wait for the matching plugins/examples tags before selecting them; their
-publication is not implied by the Goa tag. Use v3.37.0 when copying examples
+publication is not implied by the Goa tag. Use v3.37.1 when copying examples
 for this target. Custom plugins must complete
 the generator-library migration below before regenerating an application.
 
