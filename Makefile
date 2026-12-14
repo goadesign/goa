@@ -71,6 +71,7 @@ ifeq ($(GOOS),windows)
 	PROTOC_EXEC="$(PROTOC)\bin\protoc.exe"
 	PROTOC_BIN=protoc.exe
 	GOPATH:=$(subst \,/,$(GOPATH))
+	UNZIP=powershell.exe -NoProfile -NonInteractive -Command Expand-Archive -ErrorAction Stop -DestinationPath . -LiteralPath
 endif
 
 depend:
