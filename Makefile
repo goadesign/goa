@@ -71,6 +71,8 @@ ifeq ($(GOOS),windows)
 	PROTOC_EXEC="$(PROTOC)\bin\protoc.exe"
 	PROTOC_BIN=protoc.exe
 	GOPATH:=$(subst \,/,$(GOPATH))
+	# Use the Windows ZIP-capable tar even when Git Bash puts GNU tar first.
+	UNZIP="$${SYSTEMROOT}/System32/tar.exe" -xf
 endif
 
 depend:
@@ -78,8 +80,10 @@ depend:
 	@mkdir -p "$(GOBIN_DIR)"
 	@go mod download
 	@for package in $(DEPEND); do GOBIN="$(GOBIN_DIR)" go install $$package; done
+ifneq ($(GOOS),windows)
 	@curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/$(GOLANGCI_LINT_VERSION)/install.sh | sh -s -- -b $(GOBIN_DIR) $(GOLANGCI_LINT_VERSION)
 	@$(GOLANGCI_LINT) version
+endif
 	@go mod tidy -compat=1.17
 	@echo INSTALLING PROTOC...
 	@rm -rf "$(PROTOC)"
