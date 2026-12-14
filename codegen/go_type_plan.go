@@ -55,7 +55,8 @@ type (
 	}
 
 	// GoTypeBinder returns the package path and generated declaration for a named
-	// type or union. PlanGoType does not choose these values itself.
+	// type or union. The same binding request selects the same declaration
+	// throughout one PlanGoType call.
 	GoTypeBinder func(GoTypeBindingRequest) (GoTypeBinding, error)
 
 	// GoLayoutPolicy contains the pointer and validation choices used throughout
@@ -148,11 +149,19 @@ type (
 
 	// goTypePlanner reads attributes and builds GoTypePlan values.
 	goTypePlanner struct {
-		policy            GoLayoutPolicy
-		bind              GoTypeBinder
-		activeNamedValues map[expr.UserType]*GoTypePlan
-		retainNamedValue  bool
-		mappedFields      bool
+		policy           GoLayoutPolicy
+		bind             GoTypeBinder
+		namedValues      map[namedValueKey]*GoTypePlan
+		retainNamedValue bool
+		mappedFields     bool
+	}
+
+	// namedValueKey identifies a retained definition within one layout plan.
+	// The exact type keeps compiler copies distinct, and the owner determines
+	// the inherited package of its children.
+	namedValueKey struct {
+		userType expr.UserType
+		owner    string
 	}
 )
 
@@ -186,11 +195,11 @@ func PlanGoType(attribute *expr.AttributeExpr, options GoTypePlanOptions) (*GoTy
 		return nil, fmt.Errorf("plan Go type: inherited owner must not be empty")
 	}
 	planner := goTypePlanner{
-		policy:            options.Policy,
-		bind:              options.Bind,
-		activeNamedValues: make(map[expr.UserType]*GoTypePlan),
-		retainNamedValue:  options.RetainNamedValue,
-		mappedFields:      options.MappedFields,
+		policy:           options.Policy,
+		bind:             options.Bind,
+		namedValues:      make(map[namedValueKey]*GoTypePlan),
+		retainNamedValue: options.RetainNamedValue,
+		mappedFields:     options.MappedFields,
 	}
 	return planner.plan(attribute, options.Owner, options.FieldName, nil, false)
 }
@@ -248,9 +257,9 @@ func (p *GoTypePlan) MatchesOccurrence(attribute *expr.AttributeExpr) bool {
 	return p.occurrence == attribute
 }
 
-// PlansForOccurrence returns every child plan built from attribute. The same
-// attribute may produce several plans with different field names, package
-// paths, or pointer choices.
+// PlansForOccurrence returns the distinct child plans built from attribute.
+// Separate field names, package paths, or pointer choices retain separate
+// plans, while references to the same named value can share its definition.
 func (p *GoTypePlan) PlansForOccurrence(attribute *expr.AttributeExpr) []*GoTypePlan {
 	return p.plansForOccurrence(attribute, make(map[*GoTypePlan]struct{}))
 }
@@ -589,8 +598,8 @@ func (l LinkedGoType) Imports() []GoTypeImport {
 	return imports
 }
 
-// plan copies one attribute and recursively plans anonymous child types. Named
-// types stop at their generated declaration.
+// plan copies one occurrence of an attribute. When the caller needs the value
+// below a named reference, that value belongs to the named definition.
 func (p goTypePlanner) plan(attribute *expr.AttributeExpr, owner, fieldName string, parent *expr.AttributeExpr, definitionPointer bool) (*GoTypePlan, error) {
 	layoutAttribute := attribute
 	for {
@@ -703,7 +712,7 @@ func (p goTypePlanner) plan(attribute *expr.AttributeExpr, owner, fieldName stri
 			plan.directImport = GoTypeImport{Name: goaImport.Name, Path: goaImport.Path}
 			plan.hasDirectImport = true
 			if p.retainNamedValue {
-				value, err := p.plan(actual.Attribute(), goaImport.Path, "", nil, false)
+				value, err := p.namedValue(actual, goaImport.Path)
 				if err != nil {
 					return nil, err
 				}
@@ -721,17 +730,9 @@ func (p goTypePlanner) plan(attribute *expr.AttributeExpr, owner, fieldName stri
 			plan.declaration = binding.declaration()
 			plan.fixedName = binding.name
 			if p.retainNamedValue {
-				value := p.activeNamedValues[actual]
-				if value == nil {
-					value = &GoTypePlan{}
-					p.activeNamedValues[actual] = value
-					planned, err := p.plan(actual.Attribute(), binding.Owner, "", nil, false)
-					if err != nil {
-						delete(p.activeNamedValues, actual)
-						return nil, err
-					}
-					*value = *planned
-					delete(p.activeNamedValues, actual)
+				value, err := p.namedValue(actual, binding.Owner)
+				if err != nil {
+					return nil, err
 				}
 				plan.value = value
 			}
@@ -759,6 +760,23 @@ func (p goTypePlanner) plan(attribute *expr.AttributeExpr, owner, fieldName stri
 		return nil, fmt.Errorf("plan Go type: unsupported data type %T", actual)
 	}
 	return plan, nil
+}
+
+// namedValue plans each definition once. Registering its node before planning
+// the fields makes recursive references and later uses point to the same value.
+func (p goTypePlanner) namedValue(userType expr.UserType, owner string) (*GoTypePlan, error) {
+	key := namedValueKey{userType: userType, owner: owner}
+	if value := p.namedValues[key]; value != nil {
+		return value, nil
+	}
+	value := &GoTypePlan{}
+	p.namedValues[key] = value
+	planned, err := p.plan(userType.Attribute(), owner, "", nil, false)
+	if err != nil {
+		return nil, err
+	}
+	*value = *planned
+	return value, nil
 }
 
 // The planner asks the caller for the generated declaration and checks that its

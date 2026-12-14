@@ -666,6 +666,61 @@ func TestGoTypePlanFindsOccurrenceInsideNamedValue(t *testing.T) {
 	require.Equal(t, "Value", matches[0].FieldName(true))
 }
 
+func TestGoTypePlanSharesNamedValueWithinItsOwner(t *testing.T) {
+	const (
+		firstOwner  = "example.test/gen/first"
+		secondOwner = "example.test/gen/second"
+	)
+	field := &expr.AttributeExpr{Type: &expr.UserTypeExpr{
+		TypeName:      "Spectrum",
+		AttributeExpr: &expr.AttributeExpr{Type: expr.String},
+	}}
+	record := goTypeTestUserType("Observation", &expr.Object{
+		{Name: "value", Attribute: field},
+	})
+	first := &expr.AttributeExpr{Type: record, Meta: expr.MetaExpr{"struct:tag:json:name": {"first_reading"}}}
+	second := &expr.AttributeExpr{Type: record, Meta: expr.MetaExpr{"struct:tag:json:name": {"second_reading"}}}
+	other := &expr.AttributeExpr{Type: record}
+	root := &expr.AttributeExpr{Type: &expr.Object{
+		{Name: "first", Attribute: &expr.AttributeExpr{Type: &expr.Object{
+			{Name: "firstReading", Attribute: first},
+		}}},
+		{Name: "second", Attribute: &expr.AttributeExpr{Type: &expr.Object{
+			{Name: "secondReading", Attribute: second},
+		}}},
+		{Name: "other", Attribute: other},
+	}}
+	fieldBindings := make(map[string]int)
+	plan, err := PlanGoType(root, GoTypePlanOptions{
+		Owner:            firstOwner,
+		RetainNamedValue: true,
+		Bind: func(request GoTypeBindingRequest) (GoTypeBinding, error) {
+			owner := request.InheritedOwner
+			if request.Attribute == other {
+				owner = secondOwner
+			}
+			if request.Attribute == field {
+				fieldBindings[owner]++
+			}
+			return GoTypeBinding{Owner: owner, name: request.Attribute.Type.Name()}, nil
+		},
+	})
+	require.NoError(t, err)
+
+	firstUse := plan.fields[0].fields[0]
+	secondUse := plan.fields[1].fields[0]
+	require.NotSame(t, firstUse, secondUse)
+	require.Equal(t, "FirstReading", firstUse.FieldName(true))
+	require.Equal(t, "SecondReading", secondUse.FieldName(true))
+	require.Contains(t, firstUse.Tag(), "first_reading")
+	require.Contains(t, secondUse.Tag(), "second_reading")
+	require.Equal(t, map[string]int{firstOwner: 1, secondOwner: 1}, fieldBindings)
+	matches := plan.PlansForOccurrence(field)
+	require.Len(t, matches, 2)
+	require.Equal(t, firstOwner, matches[0].owner)
+	require.Equal(t, secondOwner, matches[1].owner)
+}
+
 // TestGoTypePlanFindsOccurrencesInsideCopiedNamedValues verifies that separate
 // copies of one named type retain the fields that belong to each copy.
 func TestGoTypePlanFindsOccurrencesInsideCopiedNamedValues(t *testing.T) {
