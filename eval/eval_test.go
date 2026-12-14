@@ -230,4 +230,18 @@ func TestValidationErrors(t *testing.T) {
 		assert.Equal(t, expr2, verr.Expressions[0])
 		assert.Equal(t, expr3, verr.Expressions[1])
 	})
+
+	t.Run("AddError_KeepsErrorsBesideValidationErrors", func(t *testing.T) {
+		def := &mockExpr{}
+		issue := errors.New("invalid example")
+		other := errors.New("another evaluation error")
+		validation := &eval.ValidationErrors{Errors: []error{issue}, Expressions: []eval.Expression{def}}
+		evaluation := eval.MultiError{{GoError: validation}, {GoError: other}}
+
+		verr := &eval.ValidationErrors{}
+		verr.AddError(def, evaluation)
+
+		require.ErrorIs(t, verr, issue)
+		require.ErrorIs(t, verr, other)
+	})
 }

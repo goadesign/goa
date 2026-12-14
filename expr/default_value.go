@@ -17,11 +17,13 @@ import (
 )
 
 type (
-	// defaultValueValidator records errors against the expression that owns the
-	// authored default.
+	// defaultValueValidator applies all type and value constraints to an
+	// authored default or an untagged OneOf example.
 	defaultValueValidator struct {
 		parent eval.Expression
 		errors *eval.ValidationErrors
+		// unknownField records a field absent from the validated object.
+		unknownField func(path, name string)
 	}
 
 	// defaultMapEntry keeps map validation deterministic even though Go map
@@ -40,9 +42,13 @@ func (a *AttributeExpr) validateDefaultValue(ctx string, parent eval.Expression)
 	if a.DefaultValue == nil {
 		return nil
 	}
+	errs := new(eval.ValidationErrors)
 	validator := &defaultValueValidator{
 		parent: parent,
-		errors: new(eval.ValidationErrors),
+		errors: errs,
+		unknownField: func(path, name string) {
+			errs.Add(parent, "%s contains unknown field %q", path, name)
+		},
 	}
 	validator.validate(a, reflect.ValueOf(a.DefaultValue), ctx+"default value")
 	return validator.errors
@@ -310,7 +316,7 @@ func (v *defaultValueValidator) validateObject(attribute *AttributeExpr, value r
 	for _, name := range sortedDefaultNames(values) {
 		field := fields[name]
 		if field == nil {
-			v.add("%s contains unknown field %q", path, name)
+			v.unknownField(path, name)
 			continue
 		}
 		v.validate(field, values[name], fmt.Sprintf("%s field %q", path, name))

@@ -16,11 +16,23 @@ import (
 )
 
 type (
+	// UnknownExampleFieldError reports a field that is absent from the declared
+	// object or tagged union at the given path in an authored example.
+	UnknownExampleFieldError struct {
+		// AttributePath identifies the object or tagged union that owns the field.
+		AttributePath string
+		// Field is the unknown field name as written in the example.
+		Field string
+		// Example is the authored value and contains its DSL call location.
+		Example *ExampleExpr
+	}
+
 	// exampleValueValidator records errors against the expression that owns the
 	// authored example.
 	exampleValueValidator struct {
-		parent eval.Expression
-		errors *eval.ValidationErrors
+		parent  eval.Expression
+		example *ExampleExpr
+		errors  *eval.ValidationErrors
 	}
 )
 
@@ -29,6 +41,11 @@ const (
 	// code generation when wrapping a primitive, array, or map payload/result.
 	grpcWrappedExampleField = "field"
 )
+
+// Error returns the validation message for the unknown field.
+func (e *UnknownExampleFieldError) Error() string {
+	return fmt.Sprintf("%s contains unknown field %q", e.AttributePath, e.Field)
+}
 
 // markRootValidatedUserType marks dt's origin declaration as owned by
 // RootExpr.Validate so referencing attributes do not report duplicate example
@@ -90,13 +107,22 @@ func validateResultTypeViewExamples(rt *ResultTypeExpr, seenViews map[*ViewExpr]
 // validateExampleObjectKeys verifies that values supplied for object and
 // composite attributes use declared design attribute names and valid nested
 // composite/OneOf shapes. Partial object examples remain valid.
-func validateExampleObjectKeys(attribute *AttributeExpr, raw any, path string, parent eval.Expression) *eval.ValidationErrors {
-	validator := &exampleValueValidator{
-		parent: parent,
-		errors: new(eval.ValidationErrors),
-	}
-	validator.validate(attribute, reflect.ValueOf(raw), path)
+func validateExampleObjectKeys(
+	attribute *AttributeExpr, example *ExampleExpr, path string, parent eval.Expression,
+) *eval.ValidationErrors {
+	validator := &exampleValueValidator{parent: parent, example: example, errors: new(eval.ValidationErrors)}
+	validator.validate(attribute, reflect.ValueOf(example.Value), path)
 	return validator.errors
+}
+
+// validateConstrainedExample applies the full value constraints to an untagged
+// OneOf example while attaching the authored example to unknown-field errors.
+func validateConstrainedExample(
+	attribute *AttributeExpr, example *ExampleExpr, path string, parent eval.Expression, errs *eval.ValidationErrors,
+) {
+	issues := &exampleValueValidator{parent: parent, example: example, errors: errs}
+	validator := &defaultValueValidator{parent: parent, errors: errs, unknownField: issues.addUnknownField}
+	validator.validate(attribute, reflect.ValueOf(example.Value), path)
 }
 
 // effectiveExampleObjectFields returns the design-named fields of attribute,
@@ -347,13 +373,12 @@ func validateNonObjectGRPCMessageExamples(
 	for _, ex := range msgAtt.UserExamples {
 		if union := AsUnion(serviceAtt.Type); union != nil && union.Untagged {
 			if union.UntaggedBranch(ex.Value) != nil {
-				validator := &defaultValueValidator{parent: parent, errors: verr}
-				validator.validate(serviceAtt, reflect.ValueOf(ex.Value), prefix+"example value")
+				validateConstrainedExample(serviceAtt, ex, prefix+"example value", parent, verr)
 				continue
 			}
 		}
 		if serviceAtt.Type.IsCompatible(ex.Value) {
-			verr.Merge(validateExampleObjectKeys(serviceAtt, ex.Value, prefix+"example value", parent))
+			verr.Merge(validateExampleObjectKeys(serviceAtt, ex, prefix+"example value", parent))
 			continue
 		}
 		rv, ok := concreteDefaultValue(reflect.ValueOf(ex.Value))
@@ -361,7 +386,7 @@ func validateNonObjectGRPCMessageExamples(
 			verr.Add(parent, "%sexample value %#v is incompatible with type %s", prefix, ex.Value, serviceAtt.Type.Name())
 			continue
 		}
-		verr.Merge(validateExampleObjectKeys(wrapper, ex.Value, prefix+"example value", parent))
+		verr.Merge(validateExampleObjectKeys(wrapper, ex, prefix+"example value", parent))
 		values, invalidKeys := defaultStringMap(rv)
 		if len(invalidKeys) > 0 {
 			continue
@@ -727,7 +752,7 @@ func (v *exampleValueValidator) validateObject(attribute *AttributeExpr, value r
 	for _, name := range sortedDefaultNames(values) {
 		field, ok := fields[name]
 		if !ok {
-			v.add("%s contains unknown field %q", path, name)
+			v.addUnknownField(path, name)
 			continue
 		}
 		v.validate(field, values[name], fmt.Sprintf("%s field %q", path, name))
@@ -795,7 +820,7 @@ func (v *exampleValueValidator) validateUnion(attribute *AttributeExpr, value re
 	valueKey := union.GetValueKey()
 	for _, name := range sortedDefaultNames(values) {
 		if name != typeKey && name != valueKey {
-			v.add("%s contains unknown field %q", path, name)
+			v.addUnknownField(path, name)
 		}
 	}
 	branchValue, hasValue := values[valueKey]
@@ -804,6 +829,11 @@ func (v *exampleValueValidator) validateUnion(attribute *AttributeExpr, value re
 		return
 	}
 	v.validate(branch, branchValue, fmt.Sprintf("%s OneOf branch %q", path, tag))
+}
+
+// addUnknownField records the field's path and the example that supplied it.
+func (v *exampleValueValidator) addUnknownField(path, name string) {
+	v.errors.AddError(v.parent, &UnknownExampleFieldError{AttributePath: path, Field: name, Example: v.example})
 }
 
 // add records one validation error against v.parent.
