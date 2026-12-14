@@ -124,7 +124,7 @@ go get goa.design/goa/v3@latest
 mkdir design
 ```
 
-Save the design above as `design/design.go`. For all three transports, install the [Protocol Buffer compiler](https://protobuf.dev/installation/) and the [Go protobuf generators](UPGRADING.md#install-v3370-after-publication). For an HTTP-only first run, omit both `JSONRPC` blocks and the `GRPC` block.
+Save the design above as `design/design.go`. For all three transports, install the [Protocol Buffer compiler](https://protobuf.dev/installation/) and the [Go protobuf generators](UPGRADING.md#install-v3371-after-publication). For an HTTP-only first run, omit both `JSONRPC` blocks and the `GRPC` block.
 
 Generate the code and starter application:
 
@@ -191,11 +191,11 @@ You implement the planner and application behavior; Goa-AI generates contracts, 
 
 **[Explore Goa-AI →](https://github.com/goadesign/goa-ai)** · [Quickstart](https://goa.design/docs/2-goa-ai/quickstart/) · [A service and an agent sharing one design](https://goa.design/docs/ai-development/#one-design-two-entry-points)
 
-## Upgrading to v3.37.0
+## Upgrading to v3.37.1
 
-v3.37.0 lowers the `go` directive in Goa's module files to **Go 1.26.0** (recommending the latest patched Go 1.26 or Go 1.27 toolchain), adds an exported `BasePath` field on generated HTTP and JSON-RPC clients, exposes WebSocket `StreamingPayload` schemas in OpenAPI 3 via `x-goa-streaming-payload`, rejects unknown object fields in design `Example` maps during evaluation, and fixes external protobuf message scalar field presence (`struct:field:proto`) and `strconv` imports for legacy gRPC stream metadata.
+Goa v3.37.1 generates code faster for designs that reuse named types and restores dependency setup for Goa's Windows CI. When upgrading from v3.37.0, update the Goa module and `goa` command together and regenerate. The generated output stays byte-for-byte identical.
 
-Projects upgrading from v3.30.x must also account for the intentional source and transport changes introduced in v3.31. Read the **[upgrade guide](UPGRADING.md)** before regenerating; it keeps the current v3.37.0 changes separate from those earlier migrations. The [release notes](https://github.com/goadesign/goa/releases/tag/v3.37.0) explain the benefits and fixes.
+The **[upgrade guide](UPGRADING.md)** gives installation steps and covers the changes to apply when upgrading from older releases. The [release notes](https://github.com/goadesign/goa/releases/tag/v3.37.1) describe the patch.
 
 ## Keep exploring
 
