@@ -81,10 +81,11 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 			{{- else }}
 			{
 			{{- end }}
-			v{{ if not (eq .Type.Name "string") }}raw{{ end }} := {{ if .FieldPointer }}*{{ end }}p.{{ .FieldName }}
-			{{- if not (eq .Type.Name "string" ) }}
-			{{ template "partial_client_type_conversion" (typeConversionData .Type .FieldType "vraw" "v") }}
+			{{- $target := printf "p.%s" .FieldName }}
+			{{- if .FieldPointer }}
+				{{- $target = printf "*p.%s" .FieldName }}
 			{{- end }}
+			{{ template "partial_client_type_conversion" (typeConversionData .Type .FieldType "v" $target) }}
 			req.AddCookie(&http.Cookie{
 				Name: {{ printf "%q" .HTTPName }},
 				Value: v,
