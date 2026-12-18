@@ -307,7 +307,7 @@ release-goa:
 	sed 's/Suffix = .*/Suffix = ""/' pkg/version.go > _tmp && mv _tmp pkg/version.go
 	sed 's/goa\/v3@v.*tab=doc/goa\/v3@v$(MAJOR).$(MINOR).$(BUILD)\/dsl?tab=doc/' README.md > _tmp && mv _tmp README.md
 	$(MAKE) release-preflight
-	git add .
+	go run ./internal/releasestage goa "$(CURDIR)"
 	git commit -m "Release v$(MAJOR).$(MINOR).$(BUILD)"
 	git tag v$(MAJOR).$(MINOR).$(BUILD)
 	cd cmd/goa && go install .
@@ -336,7 +336,7 @@ release-examples:
 		fi && \
 		make GOA_VERSION=v$(MAJOR).$(MINOR).$(BUILD) && \
 		$(MAKE) -C "$(CURDIR)" check-go-version DIR="$(GOPATH)/src/goa.design/examples" GO_VERSION="$$go_version" && \
-		git add . && \
+		(cd "$(CURDIR)" && go run ./internal/releasestage companion "$(GOPATH)/src/goa.design/examples") && \
 		git commit -m "Release v$(MAJOR).$(MINOR).$(BUILD)" && \
 		git tag v$(MAJOR).$(MINOR).$(BUILD) && \
 		git push origin main && \
@@ -369,7 +369,7 @@ release-plugins:
 		fi && \
 		make && \
 		$(MAKE) -C "$(CURDIR)" check-go-version DIR="$(GOPATH)/src/goa.design/plugins" GO_VERSION="$$go_version" && \
-		git add . && \
+		(cd "$(CURDIR)" && go run ./internal/releasestage companion "$(GOPATH)/src/goa.design/plugins") && \
 		git commit -m "Release v$(MAJOR).$(MINOR).$(BUILD)" && \
 		git tag v$(MAJOR).$(MINOR).$(BUILD) && \
 		git push origin v$(MAJOR) && \
