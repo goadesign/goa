@@ -65,29 +65,40 @@
 	{{- range .Cookies }}
 		{{- $initDef := and (or .FieldPointer .Slice) .DefaultValue }}
 		{{- $checkNil := and (or .FieldPointer .Slice (eq .Type.Name "bytes") (eq .Type.Name "any") $initDef) }}
+		{{- $val := printf "%sVal" .VarName }}
+		{{- $conv := $val }}
+		{{- if or (not $checkNil) $initDef }}
+	{
+		{{- end }}
+		{{- if $initDef }}
+			{{- $conv = .VarName }}
+	var {{ $val }} string
+		{{- end }}
 		{{- if $checkNil }}
-	if res.{{ if $.ViewedResult }}Projected.{{ end }}{{ .FieldName }} != nil {
+	if res{{ if $.ViewedResult }}.Projected{{ end }}{{ if .FieldName }}.{{ .FieldName }}{{ end }} != nil {
 		{{- end }}
 
 		{{- if and (eq .Type.Name "string") (not (isAliased .FieldType)) }}
-	{{ .VarName }} := {{ if or .FieldPointer $.ViewedResult }}*{{ end }}res{{ if $.ViewedResult }}.Projected{{ end }}{{ if .FieldName }}.{{ .FieldName }}{{ end }}
+	{{ $conv }} := {{ if or .FieldPointer $.ViewedResult }}*{{ end }}res{{ if $.ViewedResult }}.Projected{{ end }}{{ if .FieldName }}.{{ .FieldName }}{{ end }}
 		{{- else }}
 			{{- if isAliased .FieldType }}
 	{{ .VarName }}raw := {{ goTypeRef .Type }}({{ if .FieldPointer }}*{{ end }}res{{ if $.ViewedResult }}.Projected{{ end }}{{ if .FieldName }}.{{ .FieldName }}{{ end }})
-	{{ template "partial_header_conversion" (headerConversionData .Type .VarName true (printf "%sraw" .VarName)) }}
+	{{ template "partial_header_conversion" (headerConversionData .Type $conv true (printf "%sraw" .VarName)) }}
 			{{- else }}
 	{{ .VarName }}raw := res{{ if $.ViewedResult }}.Projected{{ end }}{{ if .FieldName }}.{{ .FieldName }}{{ end }}
-	{{ template "partial_header_conversion" (headerConversionData .Type .VarName (not .FieldPointer) (printf "%sraw" .VarName)) }}
+	{{ template "partial_header_conversion" (headerConversionData .Type $conv (not .FieldPointer) (printf "%sraw" .VarName)) }}
 			{{- end }}
 		{{- end }}
 
 		{{- if $initDef }}
-	{{ if $checkNil }} } else { {{ else }}if res{{ if $.ViewedResult }}.Projected{{ end }}.{{ .FieldName }} == nil { {{ end }}
-		{{ .VarName }} := "{{ printValue .Type .DefaultValue }}"
+		{{ $val }} = {{ .VarName }}
+	} else {
+		{{ $val }} = "{{ printValue .Type .DefaultValue }}"
+	}
 		{{- end }}
 		http.SetCookie(w, &http.Cookie{
 			Name: {{ printf "%q" .HTTPName }},
-			Value: {{ .VarName }},
+			Value: {{ $val }},
 			{{- if .MaxAge }}
 			MaxAge: {{ .MaxAge }},
 			{{- end }}
@@ -107,9 +118,7 @@
 			SameSite: {{ .SameSite }},
 			{{- end }}
 		})
-		{{- if or $checkNil $initDef }}
 	}
-		{{- end }}
 
 	{{- end }}
 
