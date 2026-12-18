@@ -15,8 +15,8 @@
 # - "all" is the default target, it runs "lint" and "test"
 #
 MAJOR=3
-MINOR=37
-BUILD=1
+MINOR=38
+BUILD=0
 PREVIEW_NUMBER?=
 
 PREVIEW_TAG=v$(MAJOR).$(MINOR).$(BUILD)-preview.$(PREVIEW_NUMBER)
