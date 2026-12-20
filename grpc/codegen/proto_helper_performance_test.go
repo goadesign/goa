@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/transformrules"
 )
 
 func BenchmarkGRPCHelperDefinitionNestedTypes(b *testing.B) {
@@ -27,7 +28,7 @@ func BenchmarkGRPCHelperDefinitionNestedTypes(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for b.Loop() {
-				require.True(b, sameGRPCHelperDefinition(attribute, attribute, other, other))
+				require.True(b, transformrules.Protobuf(true).SameHelperDefinition(attribute, attribute, other, other))
 			}
 		})
 	}
@@ -53,7 +54,7 @@ func TestGRPCHelperDefinitionKeepsMappedRequiredness(t *testing.T) {
 					}
 				}
 				want := expr.NewMappedAttributeExpr(attribute).IsRequired("value") == expr.NewMappedAttributeExpr(other).IsRequired("value")
-				require.Equal(t, want, sameGRPCHelperDefinition(attribute, attribute, other, other), "named=%v required=%v override=%v", named, required, override)
+				require.Equal(t, want, transformrules.Protobuf(true).SameHelperDefinition(attribute, attribute, other, other), "named=%v required=%v override=%v", named, required, override)
 			}
 		}
 	}
@@ -85,9 +86,9 @@ func TestGRPCHelperDefinitionKeepsRecursiveConversionFacts(t *testing.T) {
 			}
 			first := &expr.AttributeExpr{Type: node}
 			next := expr.DupAtt(first)
-			require.True(t, sameGRPCHelperDefinition(first, first, next, next))
+			require.True(t, transformrules.Protobuf(true).SameHelperDefinition(first, first, next, next))
 			test.change(expr.AsObject(next.Type).Attribute("value"))
-			require.False(t, sameGRPCHelperDefinition(first, first, next, next))
+			require.False(t, transformrules.Protobuf(true).SameHelperDefinition(first, first, next, next))
 		})
 	}
 }

@@ -13,6 +13,7 @@ import (
 	ctestdata "goa.design/goa/v3/codegen/testdata"
 	d "goa.design/goa/v3/dsl"
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/transformrules"
 )
 
 func TestProtoBufTransform(t *testing.T) {
@@ -335,4 +336,51 @@ func freezeProtoBufTransformMessages(t *testing.T, sd *ServiceData, attribute *e
 
 func pointerContext(pkg string, scope *codegen.NameScope) *codegen.AttributeContext {
 	return codegen.NewAttributeContext(true, false, true, pkg, scope)
+}
+
+// protoBufTransform writes code that copies source into target. One side is a
+// service value and the other is a protobuf value. proto is true when the
+// target is the protobuf value. newVar chooses between := and =.
+func protoBufTransform(source, target *expr.AttributeExpr, sourceCtx, targetCtx *codegen.AttributeContext, proto, newVar bool) (string, []*codegen.TransformFunctionData, error) {
+	prefix := "protobuf"
+	if proto {
+		original := target
+		target = expr.DupAtt(target)
+		targetCtx.Scope.(*protoBufScope).service.protobuf.plan.bindAttributeCopy(original, target)
+		removeMeta(target)
+		prefix = "svc"
+	} else {
+		original := source
+		source = expr.DupAtt(source)
+		sourceCtx.Scope.(*protoBufScope).service.protobuf.plan.bindAttributeCopy(original, source)
+		removeMeta(source)
+	}
+	ta := &codegen.TransformAttrs{
+		SourceCtx: sourceCtx,
+		TargetCtx: targetCtx,
+		Prefix:    prefix,
+		Hooks:     protoHooks(proto),
+	}
+	return codegen.GoTransformWithAttrs(source, target, "source", "target", ta, newVar)
+}
+
+// protoHooks adapts the built-in rules for tests using the generic callback API.
+func protoHooks(proto bool) *codegen.TransformHooks {
+	rules := transformrules.Protobuf(proto)
+	hooks := protoRenderingHooks(proto)
+	hooks.UnwrapPair = func(source, target *expr.AttributeExpr) (*expr.AttributeExpr, *expr.AttributeExpr, *codegen.WrapDirective) {
+		source, target, wrapper := rules.UnwrapPair(source, target)
+		if wrapper.FieldName == "" {
+			return source, target, nil
+		}
+		return source, target, &codegen.WrapDirective{
+			WrapTarget: wrapper.Target != nil,
+			Target:     wrapper.Target,
+			FieldName:  wrapper.FieldName,
+		}
+	}
+	hooks.FieldPairAttrs = rules.FieldPair
+	hooks.PlanUnionHelpers = rules.PlanUnionHelpers
+	hooks.SameHelperDefinition = rules.SameHelperDefinition
+	return hooks
 }

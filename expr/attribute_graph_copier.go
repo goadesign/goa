@@ -98,6 +98,21 @@ func (c *AttributeGraphCopier) Original(attribute *AttributeExpr) *AttributeExpr
 	return attribute
 }
 
+// HasExtensionTypes reports whether Copy encountered a user-defined type
+// implementation. It checks the original dynamic types even when Dup returns
+// a different type for a copy. Generators use it to retain callback checks
+// when inspecting a type can invoke user code.
+func (c *AttributeGraphCopier) HasExtensionTypes() bool {
+	for dataType := range c.types {
+		switch dataType.(type) {
+		case *Array, *Object, *Map, *Union, *UserTypeExpr, *ResultTypeExpr:
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 // dataTypes copies a list through the same graph so repeated and recursive
 // declarations remain shared.
 func (c *AttributeGraphCopier) dataTypes(dataTypes []DataType) []DataType {

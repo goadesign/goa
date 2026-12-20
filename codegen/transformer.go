@@ -214,12 +214,15 @@ type (
 		Code string
 	}
 
-	// TransformProgram owns one immutable, non-nil set of conversion hooks.
+	// TransformProgram owns one immutable set of conversion rules and hooks.
 	// Plans made by the same program may share a generated helper when their
-	// complete Go types, conversion rules, and child calls match. Built-in
-	// conversion plans do not need a TransformProgram.
+	// complete Go types, conversion rules, and child calls match. The default
+	// Go-to-Go conversion needs no program.
 	TransformProgram struct {
+		// hooks supplies the functions used by every conversion in the program.
 		hooks *TransformHooks
+		// planHooks selects the hooks and, for callbacks, the retained choices for a plan.
+		planHooks func(*TransformPlan) (*TransformHooks, *transformStructuralChoices)
 	}
 
 	// TransformPlan owns copied source and target expressions plus every
