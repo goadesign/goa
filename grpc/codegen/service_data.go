@@ -12,6 +12,7 @@ import (
 	"goa.design/goa/v3/codegen/cli"
 	"goa.design/goa/v3/codegen/service"
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/transformrules"
 )
 
 type (
@@ -1264,8 +1265,8 @@ func protobufCLIExampleValue(attribute *expr.AttributeExpr, value any, plan *pro
 	if value == nil {
 		return nil
 	}
-	if !skipWrapper && isWrappedAttr(attribute) {
-		field := unwrapAttr(attribute)
+	if !skipWrapper && transformrules.IsProtobufWrapper(attribute) {
+		field := transformrules.UnwrapProtobuf(attribute)
 		fieldValue := value
 		if !field.Type.IsCompatible(value) {
 			var ok bool
@@ -2260,26 +2261,6 @@ func (d *ServicesData) resultContext(e *expr.GRPCEndpointExpr, sd *ServiceData, 
 	}
 	result := e.MethodExpr.Result
 	return result, d.serviceTypeContext(sd, side).Enter(result)
-}
-
-// getPrimitive returns the primitive expression if the given expression is an alias to one
-func getPrimitive(att *expr.AttributeExpr) *expr.AttributeExpr {
-	if ut, ok := att.Type.(*expr.UserTypeExpr); ok {
-		if _, ok := ut.Type.(expr.Primitive); ok {
-			return ut.AttributeExpr
-		}
-		return getPrimitive(ut.AttributeExpr)
-	}
-	return nil
-}
-
-// unAlias returns the base attribute of the given attribute when it is an
-// alias to a primitive type, the attribute itself otherwise.
-func unAlias(at *expr.AttributeExpr) *expr.AttributeExpr {
-	if prim := getPrimitive(at); prim != nil {
-		return prim
-	}
-	return at
 }
 
 // isEmpty returns true if given type is empty.

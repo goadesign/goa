@@ -727,6 +727,14 @@ wrapper field at every location, including nested collections. Helper type
 lookup follows those saved fields, so function sharing compares the actual
 parameter and result types used by the generated conversion.
 
+The gRPC planner and renderer share the protobuf wrapper, alias, union, and
+helper rules in `internal/transformrules`. Before rendering, the plan records
+the selected operands and helper calls. Fixed rules on Goa's own expression
+types check the snapshot on the first decision. Custom callbacks and
+user-defined expression types keep the whole-graph check after each operand
+and union-branch selection callback. All programs check the retained
+expressions around rendering.
+
 `Helpers` and `HelperDefinitions` return detached type descriptions with
 plan-owned IDs. A caller
 may inspect or change those descriptions while choosing a function declaration,

@@ -17,6 +17,7 @@ import (
 	"goa.design/goa/v3/codegen/service"
 	"goa.design/goa/v3/dsl"
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/transformrules"
 )
 
 const inlineObjectRuntimeTest = `package server
@@ -296,7 +297,7 @@ func TestInlineObjectMessagePreparation(t *testing.T) {
 			case "union":
 				prepared = expr.AsUnion(prepared.Type).Values[0].Attribute
 			case "nested-array":
-				prepared = expr.AsArray(unwrapAttr(expr.AsArray(prepared.Type).ElemType).Type).ElemType
+				prepared = expr.AsArray(transformrules.UnwrapProtobuf(expr.AsArray(prepared.Type).ElemType).Type).ElemType
 			}
 			generated, ok := prepared.Type.(expr.UserType)
 			require.True(t, ok)

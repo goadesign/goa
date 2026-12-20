@@ -11,6 +11,7 @@ import (
 
 	"goa.design/goa/v3/codegen"
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/transformrules"
 )
 
 type (
@@ -608,9 +609,9 @@ func limitGRPCProtobufValidation(response, selected *expr.AttributeExpr, seen ma
 	}
 	seen[pair] = struct{}{}
 	if responseType, ok := response.Type.(expr.UserType); ok {
-		if isWrappedAttr(response) {
-			selected = unwrapSelectedGRPCView(selected, unwrapAttr(response).Type.Kind())
-			limitGRPCProtobufValidation(unwrapAttr(response), selected, seen)
+		if transformrules.IsProtobufWrapper(response) {
+			selected = unwrapSelectedGRPCView(selected, transformrules.UnwrapProtobuf(response).Type.Kind())
+			limitGRPCProtobufValidation(transformrules.UnwrapProtobuf(response), selected, seen)
 			return
 		}
 		if selectedType, ok := selected.Type.(expr.UserType); ok {
