@@ -75,16 +75,19 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 		{{- end }}
 	{{- end }}
 	{{- range .Payload.Request.Cookies }}
-		{{- if .FieldName }}
-			{{- if .FieldPointer }}
-		if p.{{ .FieldName }} != nil {
+			{{- $target := "p" }}
+			{{- if .FieldName }}
+				{{- $target = printf "p.%s" .FieldName }}
+			{{- end }}
+			{{- if or .FieldPointer (eq .Type.Name "bytes") }}
+		if {{ $target }} != nil {
 			{{- else }}
 			{
 			{{- end }}
-			v{{ if not (eq .Type.Name "string") }}raw{{ end }} := {{ if .FieldPointer }}*{{ end }}p.{{ .FieldName }}
-			{{- if not (eq .Type.Name "string" ) }}
-			{{ template "partial_client_type_conversion" (typeConversionData .Type .FieldType "vraw" "v") }}
+			{{- if .FieldPointer }}
+				{{- $target = printf "*%s" $target }}
 			{{- end }}
+			{{ template "partial_client_type_conversion" (typeConversionData .Type .FieldType "v" $target) }}
 			req.AddCookie(&http.Cookie{
 				Name: {{ printf "%q" .HTTPName }},
 				Value: v,
@@ -108,7 +111,6 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 				{{- end }}
 			})
 		}
-		{{- end }}
 	{{- end }}
 	{{- if or .Payload.Request.QueryParams }}
 		values := req.URL.Query()
