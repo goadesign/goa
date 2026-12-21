@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://github.com/goadesign/goa/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/goadesign/goa"></a>
-  <a href="https://pkg.go.dev/goa.design/goa/v3@v3.37.1/dsl?tab=doc"><img alt="Go reference" src="https://img.shields.io/badge/go-reference-007d9c"></a>
+  <a href="https://pkg.go.dev/goa.design/goa/v3@v3.38.0/dsl?tab=doc"><img alt="Go reference" src="https://img.shields.io/badge/go-reference-007d9c"></a>
   <a href="https://github.com/goadesign/goa/actions/workflows/test.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/goadesign/goa/test.yml?branch=v3"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
@@ -124,7 +124,7 @@ go get goa.design/goa/v3@latest
 mkdir design
 ```
 
-Save the design above as `design/design.go`. For all three transports, install the [Protocol Buffer compiler](https://protobuf.dev/installation/) and the [Go protobuf generators](UPGRADING.md#install-v3371-after-publication). For an HTTP-only first run, omit both `JSONRPC` blocks and the `GRPC` block.
+Save the design above as `design/design.go`. For all three transports, install the [Protocol Buffer compiler](https://protobuf.dev/installation/) and the [Go protobuf generators](UPGRADING.md#protocol-buffer-tools). For an HTTP-only first run, omit both `JSONRPC` blocks and the `GRPC` block.
 
 Generate the code and starter application:
 
@@ -191,11 +191,11 @@ You implement the planner and application behavior; Goa-AI generates contracts, 
 
 **[Explore Goa-AI →](https://github.com/goadesign/goa-ai)** · [Quickstart](https://goa.design/docs/2-goa-ai/quickstart/) · [A service and an agent sharing one design](https://goa.design/docs/ai-development/#one-design-two-entry-points)
 
-## Upgrading to v3.37.1
+## Upgrading to v3.38.0
 
-Goa v3.37.1 uses less CPU time and allocates less memory when generating code for designs that reuse named types. When upgrading from v3.37.0, update the Goa module and `goa` command together and regenerate. The generated output stays byte-for-byte identical.
+When a design example contains an unknown field, Goa v3.38.0 points to the `Example` call that supplied the field. Tools that evaluate designs can also read the field and its location from the error. Update the Goa module and `goa` command together and regenerate.
 
-The **[upgrade guide](UPGRADING.md)** gives installation steps and covers the changes to apply when upgrading from older releases. The [release notes](https://github.com/goadesign/goa/releases/tag/v3.37.1) describe the patch.
+The **[upgrade guide](UPGRADING.md)** gives installation steps, describes the diagnostics change, and covers upgrades from older releases.
 
 ## Keep exploring
 

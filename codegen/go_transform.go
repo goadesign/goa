@@ -156,22 +156,20 @@ func (a *transformCopyAttributor) GoTypeLayout(attribute *expr.AttributeExpr, po
 	return resolver.GoTypeLayout(a.original(attribute), policy)
 }
 
-// captureTransformStructuralHooks copies the hook set and replaces planning
-// callbacks with memoized versions. Planning may add a choice; rendering may
-// only read one that planning already made. unchanged checks that a hook left
-// the plan-owned expression graphs intact.
-func captureTransformStructuralHooks(hooks *TransformHooks, sourceCopier, targetCopier *expr.AttributeGraphCopier, unchanged func() bool) (*TransformHooks, *transformStructuralChoices) {
-	if hooks == nil {
-		return nil, nil
-	}
-	copied := *hooks
+// captureTransformStructuralHooks records the choices made during planning so
+// rendering can reuse them. A callback that can execute user code must also
+// leave the entire retained graph unchanged.
+func captureTransformStructuralHooks(
+	plan *TransformPlan, unchanged func() bool,
+) (*TransformHooks, *transformStructuralChoices) {
+	copied := *plan.program.hooks
 	choices := &transformStructuralChoices{
 		unwrap:           copied.UnwrapPair,
 		fieldPair:        copied.FieldPairAttrs,
 		planUnionHelpers: copied.PlanUnionHelpers,
 		unchanged:        unchanged,
-		sourceCopier:     sourceCopier,
-		targetCopier:     targetCopier,
+		sourceCopier:     plan.sourceCopier,
+		targetCopier:     plan.targetCopier,
 		unwrapPairs:      make(map[transformAttributePair]transformUnwrapChoice),
 		fieldPairs:       make(map[transformAttributePair]transformAttributePair),
 	}
@@ -241,7 +239,7 @@ func (c *transformStructuralChoices) planUnionHelpersForPlan(source, target *exp
 // recordMutation preserves the first planning-hook violation so
 // NewTransformPlan can return it instead of a downstream compatibility error.
 func (c *transformStructuralChoices) recordMutation(name string) {
-	if c.mutationErr == nil && !c.unchanged() {
+	if c.unchanged != nil && c.mutationErr == nil && !c.unchanged() {
 		c.mutationErr = fmt.Errorf("transform planning hook %s changed the retained plan", name)
 	}
 }
@@ -344,7 +342,7 @@ func NewTransformProgram(hooks *TransformHooks) (*TransformProgram, error) {
 		return nil, fmt.Errorf("transform program hooks must not be nil")
 	}
 	copied := *hooks
-	return &TransformProgram{hooks: &copied}, nil
+	return &TransformProgram{hooks: &copied, planHooks: auditedTransformHooks}, nil
 }
 
 // Plan copies source and target and records the conversion selected by the
@@ -406,14 +404,10 @@ func newTransformPlan(source, target *expr.AttributeExpr, prefix string, program
 		operations:     []*transformOperation{{}},
 		renders:        make(map[transformRenderRequest]transformRenderResult),
 	}
-	var hooks *TransformHooks
-	if program != nil {
-		hooks = program.hooks
+	var structuralChoices *transformStructuralChoices
+	if program != nil && program.planHooks != nil {
+		plan.hooks, structuralChoices = program.planHooks(plan)
 	}
-	retainedHooks, structuralChoices := captureTransformStructuralHooks(hooks, sourceCopier, targetCopier, func() bool {
-		return !plan.changed()
-	})
-	plan.hooks = retainedHooks
 	err := planTransformOperationWithHelper(source, target, true, true, false, false, TransformHelperDefinitionLocation{}, plan.operations[0], make(map[transformPair]TransformHelperID), plan)
 	if structuralChoices != nil && structuralChoices.mutationErr != nil {
 		return nil, structuralChoices.mutationErr
@@ -425,6 +419,14 @@ func newTransformPlan(source, target *expr.AttributeExpr, prefix string, program
 		structuralChoices.planned = true
 	}
 	return plan, nil
+}
+
+// auditedTransformHooks records structural decisions and verifies the copied
+// expressions after each planning callback.
+func auditedTransformHooks(plan *TransformPlan) (*TransformHooks, *transformStructuralChoices) {
+	return captureTransformStructuralHooks(plan, func() bool {
+		return !plan.changed()
+	})
 }
 
 // Helpers returns the recursive conversion functions owned by the plan so a

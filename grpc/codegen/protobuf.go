@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"goa.design/goa/v3/expr"
-
 	"goa.design/goa/v3/codegen"
+	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/transformrules"
 )
 
 type (
@@ -26,12 +26,10 @@ const (
 	// wrappedField is the name of the single field of the wrapper messages
 	// synthesized by wrapAttr for non-object protobuf message types
 	// (primitives, arrays and maps).
-	wrappedField = "field"
-	// wrappedAttrMeta is the meta key set by wrapAttr on the attribute of
-	// synthesized wrapper message user types. Its presence is the contract
-	// used by isWrappedAttr and unwrapAttr to identify wrapper messages
-	// deterministically.
-	wrappedAttrMeta = "grpc:wrapped"
+	wrappedField = transformrules.ProtobufWrapperField
+	// wrappedAttrMeta marks a synthesized wrapper message body so conversion
+	// rules can identify it through a named protobuf type.
+	wrappedAttrMeta = transformrules.ProtobufWrapperMeta
 
 	// protoBufReservedNumberMeta and protoBufReservedNameMeta let an owning Goa
 	// type preserve removed protobuf tags and field names across regeneration.
@@ -252,43 +250,6 @@ func protoBufWrapperAttribute(attr *expr.AttributeExpr, req bool) *expr.Attribut
 	return res
 }
 
-// isWrappedAttr reports whether a named value contains a generated protobuf
-// wrapper. The marker distinguishes wrappers from authored one-field objects.
-func isWrappedAttr(att *expr.AttributeExpr) bool {
-	ut, ok := att.Type.(expr.UserType)
-	if !ok {
-		return false
-	}
-	wrapper := ut.Attribute()
-	if len(wrapper.Meta[wrappedAttrMeta]) > 0 {
-		return true
-	}
-	return isWrappedAttr(wrapper)
-}
-
-// unwrapAttr returns the attribute wrapped by the wrapper message referenced
-// by att as synthesized by wrapAttr. att must either carry the
-// wrappedAttrMeta marker directly (it is the wrapper user type attribute
-// itself) or reference a (possibly nested) wrapper user type. unwrapAttr
-// panics when att is not a wrapper or when the wrapper field is missing:
-// both denote a violation of the wrapping contract established at message
-// creation.
-func unwrapAttr(att *expr.AttributeExpr) *expr.AttributeExpr {
-	wrapper := att
-	for len(wrapper.Meta[wrappedAttrMeta]) == 0 {
-		ut, ok := wrapper.Type.(expr.UserType)
-		if !ok {
-			panic(fmt.Sprintf("attribute of type %q is not a protobuf wrapper message", att.Type.Name())) // bug
-		}
-		wrapper = ut.Attribute()
-	}
-	field := expr.AsObject(wrapper.Type).Attribute(wrappedField)
-	if field == nil {
-		panic(fmt.Sprintf("protobuf wrapper message of type %q has no %q attribute", att.Type.Name(), wrappedField)) // bug
-	}
-	return field
-}
-
 // protoBufMessageName returns the protocol buffer message name of the given
 // attribute type.
 func protoBufMessageName(att *expr.AttributeExpr, service *ServiceData) string {
@@ -349,7 +310,7 @@ func protoBufGoFullTypeName(att *expr.AttributeExpr, pkg string, service *Servic
 		}
 		return typ
 	}
-	if primitive := getPrimitive(att); primitive != nil {
+	if primitive := transformrules.PrimitiveAlias(att); primitive != nil {
 		return protoBufGoFullTypeName(primitive, pkg, service)
 	}
 	switch actual := att.Type.(type) {
@@ -472,7 +433,7 @@ func protoBufMessageDef(att *expr.AttributeExpr, sd *ServiceData) string {
 		if actual == expr.Empty {
 			return " {}"
 		}
-		if prim := getPrimitive(att); prim != nil {
+		if prim := transformrules.PrimitiveAlias(att); prim != nil {
 			return protoBufMessageDef(prim, sd)
 		}
 		return protoBufSourceMessageName(att, sd)
@@ -498,12 +459,12 @@ func protoBufMessageDef(att *expr.AttributeExpr, sd *ServiceData) string {
 					fn = sd.protobuf.plan.sourceFieldName(nat.Attribute)
 				}
 				fnum = rpcTag(nat.Attribute)
-				if prim := getPrimitive(nat.Attribute); prim != nil {
+				if prim := transformrules.PrimitiveAlias(nat.Attribute); prim != nil {
 					typ = protoType(prim, sd)
 				} else {
 					typ = protoType(nat.Attribute, sd)
 				}
-				if expr.IsPrimitive(nat.Attribute.Type) && unAlias(nat.Attribute).Type.Kind() != expr.AnyKind {
+				if expr.IsPrimitive(nat.Attribute.Type) && transformrules.UnaliasPrimitive(nat.Attribute).Type.Kind() != expr.AnyKind {
 					opt = "optional "
 				}
 				if nat.Attribute.Description != "" {
@@ -577,7 +538,7 @@ func protoBufUnionDef(name string, attribute *expr.AttributeExpr, union *expr.Un
 		fn := fieldNames[i]
 		fnum := rpcTag(nat.Attribute)
 		var typ string
-		if prim := getPrimitive(nat.Attribute); prim != nil {
+		if prim := transformrules.PrimitiveAlias(nat.Attribute); prim != nil {
 			typ = protoType(prim, sd)
 		} else {
 			typ = protoType(nat.Attribute, sd)

@@ -17,6 +17,7 @@ import (
 	"goa.design/goa/v3/codegen/testdata"
 	"goa.design/goa/v3/codegen/testutil"
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/transformrules"
 )
 
 type (
@@ -1281,22 +1282,36 @@ func TestTransformPlanHelperDescriptionsCannotChangeRenderGraph(t *testing.T) {
 }
 
 func TestTransformPlanRejectsRenderHookMutation(t *testing.T) {
-	source := &expr.AttributeExpr{Type: &expr.Array{ElemType: &expr.AttributeExpr{Type: expr.String}}}
-	target := expr.DupAtt(source)
-	plan, err := NewTransformPlan(source, target, "", &TransformHooks{
-		TransformArray: func(source, _ *expr.Array, _, _ string, _ bool, _ *TransformAttrs) (string, error) {
-			source.ElemType.Type = expr.Int
-			return "", nil
-		},
-	})
-	require.NoError(t, err)
-	require.NoError(t, plan.BindContexts(
-		NewAttributeContext(false, false, true, "", NewNameScope()),
-		NewAttributeContext(false, false, true, "", NewNameScope()),
-	))
+	for _, test := range []struct {
+		name    string
+		program func(*TransformHooks) (*TransformProgram, error)
+	}{
+		{name: "callbacks", program: NewTransformProgram},
+		{name: "fixed rules", program: func(hooks *TransformHooks) (*TransformProgram, error) {
+			return NewTransformProgramWithRules(transformrules.Protobuf(true), hooks)
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := &expr.AttributeExpr{Type: &expr.Array{ElemType: &expr.AttributeExpr{Type: expr.String}}}
+			target := expr.DupAtt(source)
+			program, err := test.program(&TransformHooks{
+				TransformArray: func(source, _ *expr.Array, _, _ string, _ bool, _ *TransformAttrs) (string, error) {
+					source.ElemType.Type = expr.Int
+					return "", nil
+				},
+			})
+			require.NoError(t, err)
+			plan, err := program.Plan(source, target, "")
+			require.NoError(t, err)
+			require.NoError(t, plan.BindContexts(
+				NewAttributeContext(false, false, true, "", NewNameScope()),
+				NewAttributeContext(false, false, true, "", NewNameScope()),
+			))
 
-	_, _, err = plan.Render("source", "target", true)
-	require.EqualError(t, err, "transform render hook changed the retained plan")
+			_, _, err = plan.Render("source", "target", true)
+			require.EqualError(t, err, "transform render hook changed the retained plan")
+		})
+	}
 }
 
 func TestTransformPlanCachesResultAgainstMutationRetainedByRenderHook(t *testing.T) {

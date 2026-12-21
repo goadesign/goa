@@ -1,4 +1,4 @@
-# Upgrading to Goa v3.37.1
+# Upgrading to Goa v3.38.0
 
 Select the exact versions below only after their tags are available. Publication
 of the Goa tag does not itself publish the plugins or examples tags.
@@ -13,9 +13,30 @@ own `go.mod` or build image if needed, and run `govulncheck` to catch
 standard-library vulnerabilities. A declared minimum is not a claim that every
 dependency graph was tested on that version.
 
-The sections for v3.37.0 and earlier describe changes you may need to apply
+The sections for v3.37.1 and earlier describe changes you may need to apply
 when upgrading from an older release. The installation section selects the
 current versions after publication.
+
+## v3.38.0: authored example diagnostics
+
+When an authored `Example` includes an unknown object or union field, Goa
+reports the file and line of the call that supplied it. Correct the named field
+in that example and run `goa gen` again.
+
+If your tooling evaluates the DSL in Go, use `errors.As` to read an
+`*expr.UnknownExampleFieldError`. It contains the field name, its attribute
+path, and the example's call location. Evaluation errors now unwrap to the
+underlying errors. Update tests or tooling that match the previous rendered
+location. Use keyed literals if your plugin constructs `expr.ExampleExpr`
+directly, because that type now includes file and line fields.
+
+## v3.38.0: upgrade order and rollback
+
+Install the module and command at the same version, and update official
+plugins after their matching tag is available. Regenerate and rebuild the
+application. This version adds design diagnostics without changing the
+wire contract. To roll back, restore the previous Goa module, command and
+plugin versions, then regenerate with that command.
 
 ## Already using v3.37.0?
 
@@ -978,7 +999,7 @@ preview.
 | Required gRPC scalar fields | Regenerate protobuf code and update direct message literals. Coordinate peers when required zero or empty values matter. |
 | JSON-RPC errors, selected views, or server streams | Update both generated peers and custom clients for the changed envelopes and stream lifecycle. JSON-RPC WebSocket generation has been removed. |
 | Dynamic gRPC views or optional primitive HTTP SSE data | Regenerate and deploy both peers together for the cases listed under coordinated deployment. |
-| Code-generation plugins | Upgrade `goa.design/plugins/v3` to v3.37.1 and migrate custom plugins that declare names or call removed generator APIs. |
+| Code-generation plugins | Upgrade `goa.design/plugins/v3` to v3.38.0 and migrate custom plugins that declare names or call removed generator APIs. |
 
 There is no persisted-data migration. Keep the previous binaries, dependency
 versions, design, and generated tree available for rollback.
@@ -1036,15 +1057,17 @@ Review the matching migration sections if your project has any of these characte
 Test ordinary HTTP-only services as well. Review the generated diff even when
 none of the specialized migrations below applies.
 
-## Install v3.37.1 after publication
+<a id="install-v3371-after-publication"></a>
+
+## Install v3.38.0 after publication
 
 After the exact tags are published and verified, start from a branch with the
 current generated tree committed. Install both the Goa module and the `goa`
 command from the same release version:
 
 ```bash
-go get goa.design/goa/v3@v3.37.1
-go install goa.design/goa/v3/cmd/goa@v3.37.1
+go get goa.design/goa/v3@v3.38.0
+go install goa.design/goa/v3/cmd/goa@v3.38.0
 goa version
 ```
 
@@ -1052,11 +1075,14 @@ The Go command records the same release version in `go.mod`. The installed
 command reports the same version:
 
 ```text
-Goa version v3.37.1
+Goa version v3.38.0
 ```
 
-Do not use an older `goa` command with the new module. Also install the
-protobuf generators covered by this release if the design uses gRPC:
+Do not use an older `goa` command with the new module.
+
+### Protocol Buffer tools
+
+Install the protobuf generators covered by this release if the design uses gRPC:
 
 ```bash
 go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
@@ -1069,11 +1095,11 @@ If your design imports the official plugins, update that module in the same
 application change:
 
 ```bash
-go get goa.design/plugins/v3@v3.37.1
+go get goa.design/plugins/v3@v3.38.0
 ```
 
 Wait for the matching plugins/examples tags before selecting them; their
-publication is not implied by the Goa tag. Use v3.37.1 when copying examples
+publication is not implied by the Goa tag. Use v3.38.0 when copying examples
 for this target. Custom plugins must complete
 the generator-library migration below before regenerating an application.
 

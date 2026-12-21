@@ -108,6 +108,12 @@ the README badge. The preflight runs `lint`, `test-release` (no coverage artifac
 
 The examples phase updates every example module. The plugins phase updates
 the root module and every nested example module before regenerating and testing.
+Before committing each repository, the release target validates all changes.
+It stages named Goa release files, or the companion's module manifests,
+workspace files, checksums and tracked generated outputs. If a generator adds
+a new path, review and commit it during companion preparation before resuming.
+The release target reports unexpected or already staged changes before adding
+anything to the index.
 
 ### Recovering a partial release
 

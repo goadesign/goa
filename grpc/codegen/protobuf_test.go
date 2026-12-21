@@ -12,6 +12,7 @@ import (
 	"goa.design/goa/v3/codegen"
 	"goa.design/goa/v3/dsl"
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/transformrules"
 )
 
 func TestProtoNativeType(t *testing.T) {
@@ -286,13 +287,13 @@ func TestMakeProtoBufMessageMarksWrappers(t *testing.T) {
 				"Message",
 				testGRPCMessageExampleIdentity(c.Name),
 			)
-			require.True(t, isWrappedAttr(att), "expected message to be marked as a wrapper")
-			field := unwrapAttr(att)
+			require.True(t, transformrules.IsProtobufWrapper(att), "expected message to be marked as a wrapper")
+			field := transformrules.UnwrapProtobuf(att)
 			assert.Equal(t, c.FieldKind, field.Type.Kind(), "unexpected wrapped field kind")
 			if c.ElemWrapped {
 				elem := expr.AsArray(field.Type).ElemType
-				require.True(t, isWrappedAttr(elem), "expected nested array element to be marked as a wrapper")
-				inner := unwrapAttr(elem)
+				require.True(t, transformrules.IsProtobufWrapper(elem), "expected nested array element to be marked as a wrapper")
+				inner := transformrules.UnwrapProtobuf(elem)
 				assert.Equal(t, expr.ArrayKind, inner.Type.Kind(), "unexpected nested wrapped field kind")
 			}
 		})
@@ -354,8 +355,8 @@ func TestMakeProtoBufMessageDistinguishesEqualUIDOrigins(t *testing.T) {
 	object := expr.AsObject(message.Type.(expr.UserType).Attribute().Type)
 	wireFirst := object.Attribute("first").Type.(expr.UserType)
 	wireSecond := object.Attribute("second").Type.(expr.UserType)
-	require.True(t, isWrappedAttr(&expr.AttributeExpr{Type: wireFirst}))
-	require.True(t, isWrappedAttr(&expr.AttributeExpr{Type: wireSecond}))
+	require.True(t, transformrules.IsProtobufWrapper(&expr.AttributeExpr{Type: wireFirst}))
+	require.True(t, transformrules.IsProtobufWrapper(&expr.AttributeExpr{Type: wireSecond}))
 }
 
 func TestMakeProtoBufMessageDistinguishesNormalizedMethodNames(t *testing.T) {
@@ -508,8 +509,8 @@ func TestUnwrapAttrPanicsOnNonWrapper(t *testing.T) {
 	}}
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
-			assert.False(t, isWrappedAttr(c.Att))
-			require.Panics(t, func() { unwrapAttr(c.Att) })
+			assert.False(t, transformrules.IsProtobufWrapper(c.Att))
+			require.Panics(t, func() { transformrules.UnwrapProtobuf(c.Att) })
 		})
 	}
 }
