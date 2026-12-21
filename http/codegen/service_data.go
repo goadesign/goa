@@ -1224,11 +1224,15 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 		{
 			svcctx := sds.serviceTypeContext(sd, "client").Enter(httpEndpoint.MethodExpr.Payload)
 			s := codegen.NewNameScope()
-			s.Unique("rawPath")
-			s.Unique("c") // 'c' is reserved as the client's receiver name.
-			// The base path code names these packages.
-			s.Unique("path")
-			s.Unique("strings")
+			// The request builder declares the path variables in the same
+			// function as its receiver, parameters and locals, and the packages
+			// it names, so the variables must not reuse any of those names.
+			for _, name := range []string{
+				"c", "ctx", "v", "rd", "ok", "p", "body", "scheme", "rawPath", "u", "req", "err",
+				"io", "goahttp", "path", "strings",
+			} {
+				s.Unique(name)
+			}
 			for _, ca := range routes[0].PathInit.ClientArgs {
 				if ca.FieldName != "" {
 					ca.VarName = s.Unique(ca.VarName)
