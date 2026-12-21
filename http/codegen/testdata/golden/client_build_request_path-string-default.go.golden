@@ -3,18 +3,18 @@
 // "MethodPathStringDefault" endpoint
 func (c *Client) BuildMethodPathStringDefaultRequest(ctx context.Context, v any) (*http.Request, error) {
 	var (
-		p string
+		p2 string
 	)
 	{
 		p, ok := v.(*servicepathstringdefault.MethodPathStringDefaultPayload)
 		if !ok {
 			return nil, goahttp.ErrInvalidType("ServicePathStringDefault", "MethodPathStringDefault", "*servicepathstringdefault.MethodPathStringDefaultPayload", v)
 		}
-		p = p.P
+		p2 = p.P
 	}
 
-	rawPath := fmt.Sprintf("/%v", url.PathEscape(fmt.Sprint(p)))
-	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: MethodPathStringDefaultServicePathStringDefaultPath(p), RawPath: rawPath}
+	rawPath := fmt.Sprintf("/%v", url.PathEscape(fmt.Sprint(p2)))
+	u := &url.URL{Scheme: c.scheme, Host: c.host, Path: MethodPathStringDefaultServicePathStringDefaultPath(p2), RawPath: rawPath}
 	if prefix := path.Join("/", c.BasePath); prefix != "/" {
 		u.Path = prefix + u.Path
 		u.RawPath = (&url.URL{Path: prefix}).EscapedPath() + u.RawPath
