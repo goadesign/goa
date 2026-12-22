@@ -31,7 +31,7 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 		{{- end }}
 	{{- range .Payload.Request.Headers }}
 		{{- if .FieldName }}
-			{{- if .FieldPointer }}
+			{{- if or .FieldPointer .OmitNil }}
 		if p.{{ .FieldName }} != nil {
 			{{- else }}
 			{
@@ -79,7 +79,7 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 			{{- if .FieldName }}
 				{{- $target = printf "p.%s" .FieldName }}
 			{{- end }}
-			{{- if or .FieldPointer (eq .Type.Name "bytes") }}
+			{{- if or .FieldPointer (eq .Type.Name "bytes") .OmitNil }}
 		if {{ $target }} != nil {
 			{{- else }}
 			{
@@ -141,7 +141,8 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 		{{- else if .Map }}
 			{{- template "partial_client_map_conversion" (mapConversionData .Type .FieldType .HTTPName "p" .FieldName true) }}
 		{{- else if .FieldName }}
-			{{- if .FieldPointer }}
+			{{- $checkNil := or .FieldPointer .OmitNil }}
+			{{- if $checkNil }}
 		if p.{{ .FieldName }} != nil {
 			{{- end }}
 			{{- $target := printf "p.%s" .FieldName }}
@@ -149,7 +150,7 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 				{{- $target = printf "*p.%s" .FieldName }}
 			{{- end }}
 		values.Add("{{ .HTTPName }}", {{ template "partial_client_type_expression" (typeConversionData .Type .FieldType "" $target) }})
-			{{- if .FieldPointer }}
+			{{- if $checkNil }}
 		}
 			{{- end }}
 		{{- else }}

@@ -7,7 +7,9 @@ func EncodeMethodQueryAnyRequest(encoder func(*http.Request) goahttp.Encoder) fu
 			return goahttp.ErrInvalidType("ServiceQueryAny", "MethodQueryAny", "*servicequeryany.MethodQueryAnyPayload", v)
 		}
 		values := req.URL.Query()
-		values.Add("q", fmt.Sprintf("%v", p.Q))
+		if p.Q != nil {
+			values.Add("q", fmt.Sprintf("%v", p.Q))
+		}
 		req.URL.RawQuery = values.Encode()
 		return nil
 	}
