@@ -2,17 +2,69 @@
 package openapi
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
-func TestToYAMLQuotesDateShapedStrings(t *testing.T) {
-	encoded := toYAML(map[string]any{"example": "3117-95-58"})
-	require.Contains(t, encoded, `example: "3117-95-58"`)
+func TestToYAMLStrings(t *testing.T) {
+	const address = "0xf47261b0000000000000000000000000e41d2489571d322189246dafa5ebde1f4699f498"
+	cases := []struct {
+		Name  string
+		Value string
+		Want  string
+	}{
+		{"invalid date", "3117-95-58", `value: "3117-95-58"`},
+		{"invalid date and time", "3117-95-58T01:02:03Z", `value: "3117-95-58T01:02:03Z"`},
+		{"long hexadecimal", address, `value: "` + address + `"`},
+		{"long signed hexadecimal", "-" + address, `value: "-` + address + `"`},
+		{"long octal", "0o7777777777777777777777777", `value: "0o7777777777777777777777777"`},
+		{"long binary", "0b" + strings.Repeat("1", 65), `value: "0b` + strings.Repeat("1", 65) + `"`},
+		{"exponent too big for a number", "12345e678", `value: "12345e678"`},
+		{"decimal with an exponent too big for a number", "-1.5E+999", `value: "-1.5E+999"`},
+		{"date after a colon", "History: 2024-01-01 first version", `value: 'History: 2024-01-01 first version'`},
+		{"date after a dash", "- 2024-01-01", `value: '- 2024-01-01'`},
+		{"date in several lines", "Changes\nReleased: 2024-01-01\n- 2024-02-01 fixed", "value: |-\n    Changes\n    Released: 2024-01-01\n    - 2024-02-01 fixed"},
+		{"hexadecimal in a sentence", "0xff is the mask", "value: 0xff is the mask"},
+		{"plain text", "text", "value: text"},
+	}
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			encoded := toYAML(map[string]any{"value": c.Value})
+			require.Equal(t, c.Want+"\n", encoded)
 
-	var decoded map[string]any
-	require.NoError(t, yaml.Unmarshal([]byte(encoded), &decoded))
-	require.Equal(t, "3117-95-58", decoded["example"])
+			var decoded map[string]any
+			require.NoError(t, yaml.Unmarshal([]byte(encoded), &decoded))
+			require.Equal(t, c.Value, decoded["value"])
+		})
+	}
+}
+
+func TestToYAMLQuotesNestedStrings(t *testing.T) {
+	encoded := toYAML(map[string]any{
+		"examples": []any{"3117-95-58", map[string]any{"3117-95-59": "3117-95-60"}},
+		"été":      "3117-95-61",
+		"note":     "a\u2028b",
+		"zone":     "3117-95-62",
+	})
+	require.Equal(t, "examples:\n    - \"3117-95-58\"\n    - \"3117-95-59\": \"3117-95-60\"\nnote: 'a\u2028    b'\nzone: \"3117-95-62\"\nété: \"3117-95-61\"\n", encoded)
+}
+
+func TestToYAMLQuotesStringsNextToText(t *testing.T) {
+	encoded := toYAML(map[string]any{"description": "\tcode\ntext", "example": "3117-95-58"})
+	require.Equal(t, "description: |-\n    \tcode\n    text\nexample: \"3117-95-58\"\n", encoded)
+}
+
+func TestToYAMLKeepsNumbers(t *testing.T) {
+	encoded := toYAML(map[string]any{"example": 0xff, "maximum": 1000000.0, "minimum": 0.00001})
+	require.Equal(t, "example: 255\nmaximum: 1e+06\nminimum: 1e-05\n", encoded)
+}
+
+func TestToYAMLKeepsTextItCannotReadBack(t *testing.T) {
+	value := map[string]any{"a": []any{"\n b"}}
+	want, err := yaml.Marshal(value)
+	require.NoError(t, err)
+	require.Equal(t, string(want), toYAML(value))
 }
