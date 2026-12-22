@@ -4088,7 +4088,14 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 		fieldTypeRef := svcCtx.Scope.Ref(fieldAtt, fieldPackage)
 		validationAttribute := att
 		defaultValue := requestElementDefault(svcAtt, name, att)
-		validate := codegen.AttributeValidationCode(att, nil, svcCtx, required, expr.IsAlias(att.Type), varn, name)
+		// The decoder declares a value when the element is required or has a
+		// default, also for a view whose fields are all pointers. Validation
+		// needs the default of the field to agree: the wire copy of a named
+		// type only carries the default of the type.
+		att.DefaultValue = defaultValue
+		decodedCtx := svcCtx.Dup()
+		decodedCtx.Pointer = false
+		validate := codegen.AttributeValidationCode(att, nil, decodedCtx, required, expr.IsAlias(att.Type), varn, name)
 		isText := (kind == pathElement || kind == queryElement) && isStringMetaType(att)
 		if isText {
 			// Build a copy of the attribute with Format cleared so the shared
@@ -4100,7 +4107,7 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 				attNoFmt.Validation = &v
 			}
 			validationAttribute = &attNoFmt
-			validate = codegen.AttributeValidationCode(validationAttribute, nil, svcCtx, required, expr.IsAlias(att.Type), varn+"Raw", name)
+			validate = codegen.AttributeValidationCode(validationAttribute, nil, decodedCtx, required, expr.IsAlias(att.Type), varn+"Raw", name)
 		}
 		add(&Element{
 			HTTPName:    elem,
