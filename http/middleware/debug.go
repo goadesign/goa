@@ -124,12 +124,10 @@ func (r *responseDupper) Unwrap() http.ResponseWriter {
 	return r.ResponseWriter
 }
 
-// Hijack supports the http.Hijacker interface.
+// Hijack supports the http.Hijacker interface, unwrapping nested response
+// writers via http.ResponseController.
 func (r *responseDupper) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	if hijacker, ok := r.ResponseWriter.(http.Hijacker); ok {
-		return hijacker.Hijack()
-	}
-	return nil, nil, fmt.Errorf("debug middleware: inner ResponseWriter cannot be hijacked: %T", r.ResponseWriter)
+	return http.NewResponseController(r.ResponseWriter).Hijack()
 }
 
 // shortID produces a " unique" 6 bytes long string.
