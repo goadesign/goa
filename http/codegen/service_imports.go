@@ -4,6 +4,7 @@ package codegen
 
 import (
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -844,6 +845,15 @@ func httpCodecUsesFmt(service *expr.HTTPServiceExpr, client bool) bool {
 					return true
 				}
 			}
+			if mappedAttributeHasAny(endpoint.QueryParams()) || mappedAttributeHasAny(endpoint.Headers) || mappedAttributeHasAny(endpoint.Cookies) {
+				return true
+			}
+			continue
+		}
+		for _, response := range httpEndpointResponses(endpoint) {
+			if mappedAttributeHasAny(response.Headers) || mappedAttributeHasAny(response.Cookies) {
+				return true
+			}
 		}
 	}
 	return false
@@ -1049,28 +1059,42 @@ func mappedAttributeHasTextConvertedValue(attribute *expr.MappedAttributeExpr) b
 	return dataTypeHasTextConvertedValue(attribute.Attribute().Type)
 }
 
+// mappedAttributeHasAny reports whether one HTTP element contains a value of
+// type Any, which generated encoders write with fmt.
+func mappedAttributeHasAny(attribute *expr.MappedAttributeExpr) bool {
+	if attribute == nil || attribute.IsEmpty() {
+		return false
+	}
+	return dataTypeHasKind(attribute.Attribute().Type, expr.AnyKind)
+}
+
 // dataTypeHasTextConvertedValue reports whether one mapped HTTP value contains
 // a number or boolean that generated code converts with strconv.
 func dataTypeHasTextConvertedValue(dataType expr.DataType) bool {
+	return dataTypeHasKind(dataType,
+		expr.BooleanKind, expr.IntKind, expr.Int32Kind, expr.Int64Kind,
+		expr.UIntKind, expr.UInt32Kind, expr.UInt64Kind, expr.Float32Kind, expr.Float64Kind,
+	)
+}
+
+// dataTypeHasKind reports whether one mapped HTTP value is or contains a
+// primitive value of one of the given kinds.
+func dataTypeHasKind(dataType expr.DataType, kinds ...expr.Kind) bool {
 	dataType = underlyingDataType(dataType)
 	switch actual := dataType.(type) {
 	case *expr.Object:
 		for _, field := range *actual {
-			if dataTypeHasTextConvertedValue(field.Attribute.Type) {
+			if dataTypeHasKind(field.Attribute.Type, kinds...) {
 				return true
 			}
 		}
 	case *expr.Array:
-		return dataTypeHasTextConvertedValue(actual.ElemType.Type)
+		return dataTypeHasKind(actual.ElemType.Type, kinds...)
 	case *expr.Map:
-		return dataTypeHasTextConvertedValue(actual.KeyType.Type) ||
-			dataTypeHasTextConvertedValue(actual.ElemType.Type)
+		return dataTypeHasKind(actual.KeyType.Type, kinds...) ||
+			dataTypeHasKind(actual.ElemType.Type, kinds...)
 	default:
-		switch dataType.Kind() {
-		case expr.BooleanKind, expr.IntKind, expr.Int32Kind, expr.Int64Kind,
-			expr.UIntKind, expr.UInt32Kind, expr.UInt64Kind, expr.Float32Kind, expr.Float64Kind:
-			return true
-		}
+		return slices.Contains(kinds, dataType.Kind())
 	}
 	return false
 }
