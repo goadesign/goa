@@ -881,6 +881,15 @@ func httpCodecUsesStrings(service *expr.HTTPServiceExpr, client bool) bool {
 		if !client && httpEndpointUsesHeaderSecurity(endpoint) {
 			return true
 		}
+		if !client {
+			// The request decoder searches query keys for the map prefix and
+			// brackets.
+			for _, field := range *expr.AsObject(endpoint.QueryParams().Type) {
+				if expr.AsMap(field.Attribute.Type) != nil {
+					return true
+				}
+			}
+		}
 		if mappedAttributeHasArray(endpoint.Headers) || mappedAttributeHasArray(endpoint.Cookies) {
 			return true
 		}
