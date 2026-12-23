@@ -6,10 +6,19 @@ func EncodeMethodHeaderArrayStringDefaultResponse(encoder func(context.Context, 
 		res, _ := v.(*serviceheaderarraystringdefault.MethodHeaderArrayStringDefaultResult)
 		if res.H != nil {
 			val := res.H
-			hs := strings.Join(val, ", ")
-			w.Header().Set("H", hs)
+			if len(val) == 0 {
+				w.Header().Set("H", "")
+			} else {
+				w.Header().Del("H")
+			}
+			for _, e := range val {
+				es := e
+				w.Header().Add("H", es)
+			}
 		} else {
-			w.Header().Set("H", "foo, bar")
+			w.Header().Del("H")
+			w.Header().Add("H", "foo")
+			w.Header().Add("H", "bar")
 		}
 		w.WriteHeader(http.StatusOK)
 		return nil

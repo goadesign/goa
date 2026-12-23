@@ -40,12 +40,23 @@
 {{- end }}
 			{{- if isAliased .FieldType }}
 	val := {{ goTypeRef .Type }}({{ if .FieldPointer }}*{{ end }}res{{ if $.ViewedResult }}.Projected{{ end }}{{ if .FieldName }}.{{ .FieldName }}{{ end }})
-	{{ template "partial_header_conversion" (headerConversionData .Type (printf "%ss" .VarName) true "val") }}
 			{{- else }}
 	val := res{{ if $.ViewedResult }}.Projected{{ end }}{{ if .FieldName }}.{{ .FieldName }}{{ end }}
-	{{ template "partial_header_conversion" (headerConversionData .Type (printf "%ss" .VarName) (not .FieldPointer) "val") }}
 			{{- end }}
+			{{- if eq .Type.Name "array" }}
+	if len(val) == 0 {
+		w.Header().Set("{{ .CanonicalName }}", "")
+	} else {
+		w.Header().Del("{{ .CanonicalName }}")
+	}
+	for _, e := range val {
+		{{ template "partial_header_conversion" (headerConversionData .Type.ElemType.Type "es" true "e") }}
+		w.Header().Add("{{ .CanonicalName }}", es)
+	}
+			{{- else }}
+	{{ template "partial_header_conversion" (headerConversionData .Type (printf "%ss" .VarName) (or (isAliased .FieldType) (not .FieldPointer)) "val") }}
 	w.Header().Set("{{ .CanonicalName }}", {{ .VarName }}s)
+			{{- end }}
 {{- if not $checkNil }}
 }
 {{- end }}
@@ -53,7 +64,16 @@
 
 		{{- if $initDef }}
 	{{ if $checkNil }} } else { {{ else }}if res{{ if $.ViewedResult }}.Projected{{ end }}.{{ .FieldName }} == nil { {{ end }}
+			{{- if and (eq .Type.Name "array") .DefaultValue }}
+		w.Header().Del("{{ .CanonicalName }}")
+				{{- $elem := .Type.ElemType.Type }}
+				{{- $name := .CanonicalName }}
+				{{- range .DefaultValue }}
+		w.Header().Add("{{ $name }}", "{{ printValue $elem . }}")
+				{{- end }}
+			{{- else }}
 		w.Header().Set("{{ .CanonicalName }}", "{{ printValue .Type .DefaultValue }}")
+			{{- end }}
 		{{- end }}
 
 		{{- if or $checkNil $initDef }}

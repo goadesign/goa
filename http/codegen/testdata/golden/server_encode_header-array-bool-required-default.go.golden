@@ -6,15 +6,19 @@ func EncodeMethodHeaderArrayBoolRequiredDefaultResponse(encoder func(context.Con
 		res, _ := v.(*serviceheaderarrayboolrequireddefault.MethodHeaderArrayBoolRequiredDefaultResult)
 		if res.H != nil {
 			val := res.H
-			hsSlice := make([]string, len(val))
-			for i, e := range val {
-				es := strconv.FormatBool(e)
-				hsSlice[i] = es
+			if len(val) == 0 {
+				w.Header().Set("H", "")
+			} else {
+				w.Header().Del("H")
 			}
-			hs := strings.Join(hsSlice, ", ")
-			w.Header().Set("H", hs)
+			for _, e := range val {
+				es := strconv.FormatBool(e)
+				w.Header().Add("H", es)
+			}
 		} else {
-			w.Header().Set("H", "true, false")
+			w.Header().Del("H")
+			w.Header().Add("H", "true")
+			w.Header().Add("H", "false")
 		}
 		w.WriteHeader(http.StatusOK)
 		return nil
