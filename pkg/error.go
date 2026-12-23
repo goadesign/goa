@@ -187,7 +187,7 @@ func InvalidRangeError(name string, target, value any, min bool) error {
 		comp = "lesser or equal"
 	}
 	return withField(name, PermanentError(
-		InvalidRange, "%s must be %s than %d but got value %#v", name, comp, value, target))
+		InvalidRange, "%s must be %s than %v but got value %#v", name, comp, value, target))
 }
 
 // InvalidLengthError is the error produced by the generated code when the value
