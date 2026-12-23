@@ -21,7 +21,7 @@ func {{ .ClientEncodeDeclaration.Name }}(ctx context.Context, v any, md *metadat
 	{{- else }}
 			{{- if (and (eq .Name "Authorization") (isBearer $.MetadataSchemes)) }}
 				if !strings.Contains({{ .WireVarName }}, " ") {
-					(*md).Append(ctx, {{ printf "%q" .Name }}, "Bearer "+{{ .WireVarName }})
+					(*md).Append({{ printf "%q" .Name }}, "Bearer "+{{ .WireVarName }})
 				} else {
 			{{- end }}
 				(*md).Append({{ printf "%q" .Name }}, {{ template "partial_type_to_string_expression" (typeStringExpressionData .Type .WireVarName) }})
