@@ -173,7 +173,7 @@ func TestPathIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := NewClient(address.Scheme, address.Host, ts.Client(), goahttp.RequestEncoder, goahttp.ResponseDecoder, false, nil, nil)
-	for _, name := range []string{"ordinary", "équipe", "operations/shift", "literal%2Fpercent", "literal%percent", "what?now", "fragment#name", ".", ".."} {
+	for _, name := range []string{"ordinary", "équipe", "operations/shift", "literal%2Fpercent", "literal%percent", "what?now", "fragment#name", "a b+c", ".", ".."} {
 		t.Run(name, func(t *testing.T) {
 			for _, call := range []func(context.Context, any) (any, error){client.Single(), client.CatchAll()} {
 				got, err := call(context.Background(), name)
@@ -186,16 +186,16 @@ func TestPathIdentity(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(got, values) {
 				t.Errorf("array got=%q err=%v want=%q", got, err, values)
 			}
-			// This is the previous generated client's array wire representation.
-			legacyURL := &url.URL{Scheme: address.Scheme, Host: address.Host, Path: "/array/" + url.QueryEscape(name) + ",other"}
+			// Each element is path escaped, then the whole segment is escaped again.
+			wantURL := &url.URL{Scheme: address.Scheme, Host: address.Host, Path: "/array/" + url.PathEscape(name) + ",other"}
 			request, err := client.BuildArrayRequest(context.Background(), values)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if request.URL.String() != legacyURL.String() {
-				t.Errorf("array wire changed: %q want %q", request.URL.String(), legacyURL.String())
+			if request.URL.String() != wantURL.String() {
+				t.Errorf("array wire changed: %q want %q", request.URL.String(), wantURL.String())
 			}
-			if got := ArrayPathIdentityPath(values); got != "/array/"+strings.Join([]string{url.QueryEscape(name), "other"}, ",") {
+			if got := ArrayPathIdentityPath(values); got != "/array/"+strings.Join([]string{url.PathEscape(name), "other"}, ",") {
 				t.Errorf("array helper changed: %q", got)
 			}
 			if got := SinglePathIdentityPath(name); got != "/single/"+name {
