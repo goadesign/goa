@@ -5,13 +5,15 @@ func EncodeMethodHeaderArrayFloat64Response(encoder func(context.Context, http.R
 		res, _ := v.(*serviceheaderarrayfloat64.MethodHeaderArrayFloat64Result)
 		if res.H != nil {
 			val := res.H
-			hsSlice := make([]string, len(val))
-			for i, e := range val {
-				es := strconv.FormatFloat(e, 'f', -1, 64)
-				hsSlice[i] = es
+			if len(val) == 0 {
+				w.Header().Set("H", "")
+			} else {
+				w.Header().Del("H")
 			}
-			hs := strings.Join(hsSlice, ", ")
-			w.Header().Set("H", hs)
+			for _, e := range val {
+				es := strconv.FormatFloat(e, 'f', -1, 64)
+				w.Header().Add("H", es)
+			}
 		}
 		w.WriteHeader(http.StatusOK)
 		return nil
