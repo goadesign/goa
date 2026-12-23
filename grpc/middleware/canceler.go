@@ -2,8 +2,6 @@ package middleware
 
 import (
 	"context"
-	"sync"
-	"sync/atomic"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -38,30 +36,17 @@ import (
 //	        return status.Error(codes.Canceled, "canceled")
 //	...
 func StreamCanceler(ctx context.Context) grpc.StreamServerInterceptor {
-	var (
-		cancels   sync.Map
-		canceling uint32
-	)
-
-	go func() {
-		<-ctx.Done()
-		atomic.StoreUint32(&canceling, 1)
-		cancels.Range(func(key any, value any) bool {
-			cancel := key.(*context.CancelFunc)
-			(*cancel)()
-			return true
-		})
-	}()
 	return grpc.StreamServerInterceptor(func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-		if atomic.LoadUint32(&canceling) == 1 {
+		if ctx.Err() != nil {
 			return status.Error(codes.Unavailable, "server is stopping")
 		}
 		cctx, cancel := context.WithCancel(ss.Context())
-		cancels.Store(&cancel, struct{}{})
-		err := handler(srv, NewWrappedServerStream(cctx, ss))
-		cancels.Delete(&cancel)
-		cancel()
+		defer cancel()
+		// AfterFunc also runs when ctx was canceled since the check above, so
+		// a stream that starts during the shutdown is canceled as well.
+		stop := context.AfterFunc(ctx, cancel)
+		defer stop()
 
-		return err
+		return handler(srv, NewWrappedServerStream(cctx, ss))
 	})
 }
