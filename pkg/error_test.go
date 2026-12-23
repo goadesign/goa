@@ -107,3 +107,24 @@ func TestInvalidLengthErrorDoesNotIncludeRejectedValue(t *testing.T) {
 		})
 	}
 }
+
+func TestInvalidRangeErrorFormatsBounds(t *testing.T) {
+	cases := []struct {
+		name   string
+		target any
+		bound  any
+		min    bool
+		want   string
+	}{
+		{"integer minimum", 1, 2, true, "count must be greater or equal than 2 but got value 1"},
+		{"integer maximum", 3, 2, false, "count must be lesser or equal than 2 but got value 3"},
+		{"float minimum", 0.5, 1.5, true, "count must be greater or equal than 1.5 but got value 0.5"},
+		{"float maximum", 2.5, 1.5, false, "count must be lesser or equal than 1.5 but got value 2.5"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := InvalidRangeError("count", tc.target, tc.bound, tc.min)
+			require.EqualError(t, err, tc.want)
+		})
+	}
+}
