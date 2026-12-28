@@ -245,6 +245,43 @@ func TestBearerTokenLocation(t *testing.T) {
 	}
 }
 
+// TestBearerTokenInPathAndQuery checks that a token in the URL path is not
+// described as a query parameter, even when another endpoint reads the same
+// scheme and name from the query string.
+func TestBearerTokenInPathAndQuery(t *testing.T) {
+	root := codegen.RunDSL(t, func() {
+		jwt := dsl.JWTSecurity("jwt")
+		dsl.Service("tokens", func() {
+			for _, route := range []string{"/path/{token}", "/query"} {
+				dsl.Method(route, func() {
+					dsl.Security(jwt)
+					dsl.Payload(func() {
+						dsl.Token("token", dsl.String)
+						dsl.Required("token")
+					})
+					dsl.HTTP(func() {
+						dsl.GET(route)
+						dsl.Param("token")
+					})
+				})
+			}
+		})
+	})
+	spec := New(root, openapi.Version30)
+
+	path := spec.Paths["/path/{token}"].Get
+	require.Len(t, path.Parameters, 1)
+	require.Equal(t, "path", path.Parameters[0].Value.In)
+	require.Equal(t, SecurityRequirements{{"jwt_path_token": {}}}, path.Security)
+	query := spec.Paths["/query"].Get
+	require.Empty(t, query.Parameters)
+	require.Equal(t, SecurityRequirements{{"jwt_query_token": {}}}, query.Security)
+
+	require.Len(t, spec.Components.SecuritySchemes, 2)
+	require.Equal(t, SecurityScheme{Type: "http", Scheme: "bearer", BearerFormat: "JWT"}, *spec.Components.SecuritySchemes["jwt_path_token"].Value)
+	require.Equal(t, apiKeyIn("query", "token"), *spec.Components.SecuritySchemes["jwt_query_token"].Value)
+}
+
 // apiKeyIn returns the scheme that names the header, query parameter or cookie
 // carrying a credential.
 func apiKeyIn(in, name string) SecurityScheme {
