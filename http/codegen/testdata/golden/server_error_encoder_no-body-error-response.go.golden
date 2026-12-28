@@ -10,15 +10,16 @@ func EncodeMethodServiceErrorResponseError(encoder func(context.Context, http.Re
 		switch en.GoaErrorName() {
 		case "bad_request":
 			var res *servicenobodyerrorresponse.StringError
-			errors.As(v, &res)
+			if !errors.As(v, &res) {
+				break
+			}
 			if res.Header != nil {
 				w.Header().Set("Header", *res.Header)
 			}
 			w.Header().Set("goa-error", res.GoaErrorName())
 			w.WriteHeader(http.StatusBadRequest)
 			return nil
-		default:
-			return encodeError(ctx, w, v)
 		}
+		return encodeError(ctx, w, v)
 	}
 }

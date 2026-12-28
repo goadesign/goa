@@ -11,7 +11,9 @@ func EncodeMethodPrimitiveErrorInResponseHeaderError(encoder func(context.Contex
 		switch en.GoaErrorName() {
 		case "bad_request":
 			var res serviceprimitiveerrorinresponseheader.BadRequest
-			errors.As(v, &res)
+			if !errors.As(v, &res) {
+				break
+			}
 			{
 				val := string(res)
 				string_s := val
@@ -22,7 +24,9 @@ func EncodeMethodPrimitiveErrorInResponseHeaderError(encoder func(context.Contex
 			return nil
 		case "internal_error":
 			var res serviceprimitiveerrorinresponseheader.InternalError
-			errors.As(v, &res)
+			if !errors.As(v, &res) {
+				break
+			}
 			{
 				val := int(res)
 				int_s := strconv.Itoa(val)
@@ -31,8 +35,7 @@ func EncodeMethodPrimitiveErrorInResponseHeaderError(encoder func(context.Contex
 			w.Header().Set("goa-error", res.GoaErrorName())
 			w.WriteHeader(http.StatusInternalServerError)
 			return nil
-		default:
-			return encodeError(ctx, w, v)
 		}
+		return encodeError(ctx, w, v)
 	}
 }

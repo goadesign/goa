@@ -11,12 +11,13 @@ func EncodeMethodEmptyCustomErrorResponseBodyError(encoder func(context.Context,
 		switch en.GoaErrorName() {
 		case "internal_error":
 			var res *serviceemptycustomerrorresponsebody.Error
-			errors.As(v, &res)
+			if !errors.As(v, &res) {
+				break
+			}
 			w.Header().Set("goa-error", res.GoaErrorName())
 			w.WriteHeader(http.StatusInternalServerError)
 			return nil
-		default:
-			return encodeError(ctx, w, v)
 		}
+		return encodeError(ctx, w, v)
 	}
 }

@@ -11,14 +11,15 @@ func EncodeMethodErrorBodyAttributeResponseError(encoder func(context.Context, h
 		switch en.GoaErrorName() {
 		case "selected":
 			var res *serviceerrorbodyattributeresponse.SelectedError
-			errors.As(v, &res)
+			if !errors.As(v, &res) {
+				break
+			}
 			enc := encoder(ctx, w)
 			body := res.Detail
 			w.Header().Set("goa-error", res.GoaErrorName())
 			w.WriteHeader(http.StatusBadRequest)
 			return enc.Encode(body)
-		default:
-			return encodeError(ctx, w, v)
 		}
+		return encodeError(ctx, w, v)
 	}
 }

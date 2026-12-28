@@ -163,9 +163,10 @@ func {{ .HandlerInit }}(
 }
 
 {{- define "designed_error_data" }}
+	{{- /* Both callers are switch cases followed by the generic error response. */}}
 	var res {{ .Ref }}
 	if !errors.As(err, &res) {
-		panic("JSON-RPC error name does not match its generated service error type")
+		break
 	}
 	{{- if .Response.ServerBody }}
 		{{- with index .Response.ServerBody 0 }}

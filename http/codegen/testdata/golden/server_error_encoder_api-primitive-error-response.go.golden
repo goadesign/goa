@@ -11,7 +11,9 @@ func EncodeMethodAPIPrimitiveErrorResponseError(encoder func(context.Context, ht
 		switch en.GoaErrorName() {
 		case "internal_error":
 			var res *goa.ServiceError
-			errors.As(v, &res)
+			if !errors.As(v, &res) {
+				break
+			}
 			enc := encoder(ctx, w)
 			var body any
 			if formatter != nil {
@@ -24,14 +26,15 @@ func EncodeMethodAPIPrimitiveErrorResponseError(encoder func(context.Context, ht
 			return enc.Encode(body)
 		case "bad_request":
 			var res serviceapiprimitiveerrorresponse.BadRequest
-			errors.As(v, &res)
+			if !errors.As(v, &res) {
+				break
+			}
 			enc := encoder(ctx, w)
 			body := res
 			w.Header().Set("goa-error", res.GoaErrorName())
 			w.WriteHeader(http.StatusBadRequest)
 			return enc.Encode(body)
-		default:
-			return encodeError(ctx, w, v)
 		}
+		return encodeError(ctx, w, v)
 	}
 }
