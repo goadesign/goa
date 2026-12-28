@@ -235,14 +235,14 @@ func (r *RootExpr) Validate() error {
 		markRootValidatedUserType(resultType)
 	}
 	for _, userType := range r.Types {
-		verr.Merge(userType.Attribute().validateDefaultValues(fmt.Sprintf("type %q", userType.Name()), userType))
+		verr.Merge(userType.Attribute().validateAttributeDeclarations(fmt.Sprintf("type %q", userType.Name()), userType))
 		verr.Merge(userType.Attribute().validateExampleValues(fmt.Sprintf("type %q", userType.Name()), userType))
 	}
 	seenResultOrigins := make(map[UserType]struct{}, len(r.ResultTypes))
 	seenGeneratedCollections := make(map[string]struct{}, len(r.ResultTypes))
 	seenViews := make(map[*ViewExpr]struct{})
 	for _, resultType := range r.ResultTypes {
-		verr.Merge(resultType.Attribute().validateDefaultValues(fmt.Sprintf("result type %q", resultType.Name()), resultType))
+		verr.Merge(resultType.Attribute().validateAttributeDeclarations(fmt.Sprintf("result type %q", resultType.Name()), resultType))
 		origin := resultType.Origin()
 		if _, exists := seenResultOrigins[origin]; exists {
 			continue
@@ -258,7 +258,7 @@ func (r *RootExpr) Validate() error {
 		verr.Merge(resultType.Attribute().validateExampleValues(fmt.Sprintf("result type %q", resultType.Name()), resultType))
 		verr.Merge(validateResultTypeViewExamples(resultType, seenViews))
 	}
-	verr.Merge(r.validateErrorDefaults())
+	verr.Merge(r.validateErrorDeclarations())
 	verr.Merge(r.validateErrorExamples())
 	verr.Merge(ValidateSharedErrorNames(r))
 
@@ -353,10 +353,10 @@ func hasErrorNameAttribute(attribute *AttributeExpr) bool {
 	return found
 }
 
-// validateErrorDefaults checks each declared error once. Services and methods
+// validateErrorDeclarations checks each declared error once. Services and methods
 // may reuse the same error expression, so pointer identity prevents repeated
 // diagnostics for one declaration.
-func (r *RootExpr) validateErrorDefaults() *eval.ValidationErrors {
+func (r *RootExpr) validateErrorDeclarations() *eval.ValidationErrors {
 	errors := new(eval.ValidationErrors)
 	seen := make(map[*ErrorExpr]struct{})
 	validate := func(designError *ErrorExpr) {
@@ -364,7 +364,7 @@ func (r *RootExpr) validateErrorDefaults() *eval.ValidationErrors {
 			return
 		}
 		seen[designError] = struct{}{}
-		errors.Merge(designError.AttributeExpr.validateDefaultValues(
+		errors.Merge(designError.AttributeExpr.validateAttributeDeclarations(
 			fmt.Sprintf("error %q", designError.Name), designError,
 		))
 	}
