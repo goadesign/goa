@@ -164,11 +164,11 @@ func {{ .HandlerInit }}(
 
 {{- define "designed_error_data" }}
 	{{- /* Both callers are switch cases followed by the generic error response. */}}
+	{{- if .Response.ServerBody }}
 	var res {{ .Ref }}
 	if !errors.As(err, &res) {
 		break
 	}
-	{{- if .Response.ServerBody }}
 		{{- with index .Response.ServerBody 0 }}
 			{{- if .Init }}
 	body := {{ .Init.Declaration.Name }}({{ range .Init.ServerArgs }}{{ .Ref }},{{ end }})

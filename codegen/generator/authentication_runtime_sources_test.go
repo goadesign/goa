@@ -312,7 +312,7 @@ func (namedOnlyError) GoaErrorName() string {
 	return "denied"
 }
 
-// TestHTTPDeclaredNameWithoutTypedValue checks that a name match alone uses the generic HTTP response.
+// TestHTTPDeclaredNameWithoutTypedValue checks the fallback when the response needs a typed value.
 func TestHTTPDeclaredNameWithoutTypedValue(t *testing.T) {
 	response := httptest.NewRecorder()
 	failure := fmt.Errorf("wrapped: %w", namedOnlyError{})
@@ -323,6 +323,15 @@ func TestHTTPDeclaredNameWithoutTypedValue(t *testing.T) {
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
 	require.Equal(t, "fault", body.Name)
 	require.Equal(t, failure.Error(), body.Message)
+}
+
+func TestHTTPBodylessErrorUsesDeclaredStatus(t *testing.T) {
+	response := httptest.NewRecorder()
+	failure := goa.PermanentError("missing", "resource missing")
+	require.NoError(t, genhttp.EncodeBasicError(goahttp.ResponseEncoder, nil)(t.Context(), response, failure))
+	require.Equal(t, http.StatusNotFound, response.Code)
+	require.Equal(t, "missing", response.Header().Get("goa-error"))
+	require.Empty(t, response.Body.Bytes())
 }
 
 func TestJSONRPCDeclaredErrorMapping(t *testing.T) {

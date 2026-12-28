@@ -16,7 +16,7 @@ func EncodeMethodPrimitiveErrorResponseError(encoder func(context.Context, http.
 			}
 			enc := encoder(ctx, w)
 			body := res
-			w.Header().Set("goa-error", res.GoaErrorName())
+			w.Header().Set("goa-error", "bad_request")
 			w.WriteHeader(http.StatusBadRequest)
 			return enc.Encode(body)
 		case "internal_error":
@@ -26,7 +26,7 @@ func EncodeMethodPrimitiveErrorResponseError(encoder func(context.Context, http.
 			}
 			enc := encoder(ctx, w)
 			body := res
-			w.Header().Set("goa-error", res.GoaErrorName())
+			w.Header().Set("goa-error", "internal_error")
 			w.WriteHeader(http.StatusInternalServerError)
 			return enc.Encode(body)
 		}

@@ -16,7 +16,7 @@ func EncodeMethodErrorBodyAttributeResponseError(encoder func(context.Context, h
 			}
 			enc := encoder(ctx, w)
 			body := res.Detail
-			w.Header().Set("goa-error", res.GoaErrorName())
+			w.Header().Set("goa-error", "selected")
 			w.WriteHeader(http.StatusBadRequest)
 			return enc.Encode(body)
 		}

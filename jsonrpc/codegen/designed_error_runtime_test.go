@@ -491,19 +491,23 @@ func TestUnaryServerEncodesWrappedDesignedBody(t *testing.T) {
 
 func TestUnaryServerEncodesEmptyDesignedBody(t *testing.T) {
 	detail := "not sent"
-	endpoint := goa.Endpoint(func(context.Context, any) (any, error) {
-		return nil, &service.EmptyProblem{Detail: &detail}
-	})
-	handler := NewRunHandler(endpoint, nil, goahttp.RequestDecoder, goahttp.ResponseEncoder, func(context.Context, http.ResponseWriter, error) {})
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/rpc", nil)
-	raw := &jsonrpc.RawRequest{JSONRPC: "2.0", Method: "run", ID: "request-1", HasID: true, HasMethod: true}
+	for _, failure := range []error{&service.EmptyProblem{Detail: &detail}, goa.PermanentError("empty", "no body needed")} {
+		endpoint := goa.Endpoint(func(context.Context, any) (any, error) {
+			return nil, failure
+		})
+		handler := NewRunHandler(endpoint, nil, goahttp.RequestDecoder, goahttp.ResponseEncoder, func(context.Context, http.ResponseWriter, error) {})
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/rpc", nil)
+		raw := &jsonrpc.RawRequest{JSONRPC: "2.0", Method: "run", ID: "request-1", HasID: true, HasMethod: true}
 
-	require.NoError(t, handler(context.Background(), request, raw, recorder))
-	var response jsonrpc.RawResponse
-	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
-	require.NotNil(t, response.Error)
-	require.JSONEq(t, ` + "`" + `{"name":"empty","body":null}` + "`" + `, string(response.Error.Data))
+		require.NoError(t, handler(t.Context(), request, raw, recorder))
+		var response jsonrpc.RawResponse
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+		require.Equal(t, "request-1", response.ID)
+		require.NotNil(t, response.Error)
+		require.Equal(t, 7002, response.Error.Code)
+		require.JSONEq(t, ` + "`" + `{"name":"empty","body":null}` + "`" + `, string(response.Error.Data))
+	}
 }
 
 func TestUnaryServerEncodesSelectedDesignedBody(t *testing.T) {

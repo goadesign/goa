@@ -16,10 +16,6 @@ func NewRunHandler(
 			if errors.As(err, &en) {
 				switch en.GoaErrorName() {
 				case "empty":
-					var res *errorservice.EmptyProblem
-					if !errors.As(err, &res) {
-						break
-					}
 					var body *struct{}
 					data := struct {
 						Name string    `json:"name"`
