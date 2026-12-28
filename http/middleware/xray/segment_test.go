@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/pkg/errors"
+	"goa.design/goa/v3/middleware"
 	"goa.design/goa/v3/middleware/xray"
 	"goa.design/goa/v3/middleware/xray/xraytest"
 )
@@ -238,4 +240,35 @@ func TestRace(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+// TestFlushThroughMiddleware checks that a handler can flush its response, as
+// server-sent event endpoints do after each event, when the middleware is
+// mounted.
+func TestFlushThroughMiddleware(t *testing.T) {
+	daemon := xraytest.NewDaemon(t)
+	m, err := New("service", daemon.Addr)
+	if err != nil {
+		t.Fatalf("failed to create middleware - %s", err)
+	}
+	var flushErr error
+	h := m(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := w.Write([]byte("data: hello\n\n")); err != nil {
+			t.Errorf("failed to write - %s", err)
+		}
+		flushErr = http.NewResponseController(w).Flush()
+	}))
+	ctx := middleware.WithSpan(context.Background(), "trace", "span", "parent")
+	rec := httptest.NewRecorder()
+
+	daemon.Read(t, 2, func() {
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/events", nil).WithContext(ctx))
+	})
+
+	if flushErr != nil {
+		t.Errorf("flush failed - %s", flushErr)
+	}
+	if !rec.Flushed {
+		t.Error("response was not flushed")
+	}
 }
