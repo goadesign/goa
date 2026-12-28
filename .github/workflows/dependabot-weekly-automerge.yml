@@ -10,15 +10,37 @@ jobs:
   automerge:
     runs-on: ubuntu-latest
     env:
+      GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
       - name: Merge clean Dependabot PRs
+        shell: bash
         run: |
           set -euo pipefail
-          prs=$(gh pr list --state open --search 'author:app/dependabot' --json number,mergeStateStatus -L 200 \
-                | jq -r '.[] | select(.mergeStateStatus=="CLEAN") | .number')
-          for n in $prs; do
-            echo "Enabling auto-merge for #$n"
-            gh pr merge "$n" --squash --auto --delete-branch || true
-          done
+          prs=$(gh pr list --base v3 --state open --search 'author:app/dependabot' --limit 200 \
+            --json number,mergeStateStatus --jq '.[] | select(.mergeStateStatus == "CLEAN") | .number' </dev/null)
+          if [[ -z "$prs" ]]; then
+            echo "No clean Dependabot pull requests to merge."
+            exit 0
+          fi
+
+          merge_status=0
+          while IFS= read -r number; do
+            # Merging a pull request can put the next one behind v3.
+            if ! head=$(gh pr view "$number" --json state,baseRefName,mergeStateStatus,headRefOid \
+              --jq 'select(.state == "OPEN" and .baseRefName == "v3" and .mergeStateStatus == "CLEAN") | .headRefOid' </dev/null); then
+              echo "Could not check #$number." >&2
+              merge_status=1
+              continue
+            fi
+            if [[ -z "$head" ]]; then
+              echo "Skipping #$number because it is no longer clean and open against v3."
+              continue
+            fi
+            echo "Merging #$number at $head."
+            if ! gh pr merge "$number" --squash --match-head-commit "$head" </dev/null; then
+              echo "Could not merge #$number at $head." >&2
+              merge_status=1
+            fi
+          done <<< "$prs"
+          exit "$merge_status"

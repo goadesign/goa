@@ -38,3 +38,19 @@ jobs:
         with:
           name: coverage
           path: cover.out
+
+  required-ci:
+    needs: ci
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all CI jobs to pass
+        shell: bash
+        env:
+          CI_RESULT: ${{ needs.ci.result }}
+        run: |
+          if [[ "$CI_RESULT" != success ]]; then
+            echo "CI matrix result: $CI_RESULT" >&2
+            exit 1
+          fi
