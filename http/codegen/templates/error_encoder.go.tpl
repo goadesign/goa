@@ -10,9 +10,13 @@ func {{ .ErrorEncoderDeclaration.Name }}(encoder func(context.Context, http.Resp
 	{{- range $gerr := .Errors }}
 	{{- range $err := .Errors }}
 		case {{ printf "%q" .Name }}:
-			var res {{ $err.Ref }}
-			errors.As(v, &res)
 			{{- with .Response}}
+				{{- if or .ServerBody .Headers .Cookies }}
+			var res {{ $err.Ref }}
+			if !errors.As(v, &res) {
+				break
+			}
+				{{- end }}
 				{{- if .ContentType }}
 					ctx = context.WithValue(ctx, goahttp.ContentTypeKey, "{{ .ContentType }}")
 				{{- end }}
@@ -25,8 +29,7 @@ func {{ .ErrorEncoderDeclaration.Name }}(encoder func(context.Context, http.Resp
 			{{- end }}
 	{{- end }}
 	{{- end }}
-		default:
-			return encodeError(ctx, w, v)
 		}
+		return encodeError(ctx, w, v)
 	}
 }

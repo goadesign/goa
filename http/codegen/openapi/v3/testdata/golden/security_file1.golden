@@ -51,10 +51,10 @@ components:
             description: Basic authentication used to authenticate security principal during signin
             scheme: basic
         jwt_header_X-Authorization:
-            type: http
+            type: apiKey
             description: Secures endpoint by requiring a valid JWT token retrieved via the signin endpoint. Supports scopes "api:read" and "api:write".
-            scheme: bearer
-            bearerFormat: JWT
+            name: X-Authorization
+            in: header
         oauth2_header_Token:
             type: oauth2
             description: Secures endpoint by requiring a valid OAuth2 token retrieved via the signin endpoint. Supports scopes "api:read" and "api:write".
