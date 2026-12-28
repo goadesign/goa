@@ -425,11 +425,17 @@ func (e *HTTPEndpointExpr) Validate() error {
 		verr.Add(e, "Endpoint name cannot be empty")
 	}
 
-	// SkipRequestBodyEncodeDecode is not compatible with gRPC or WebSocket
+	// SkipRequestBodyEncodeDecode is not compatible with gRPC, JSON-RPC, or
+	// WebSocket: none of them gives the method a raw HTTP request body.
 	if e.SkipRequestBodyEncodeDecode {
 		if s := e.MethodExpr.Service.design.API.GRPC.Service(e.Service.Name()); s != nil {
 			if s.Endpoint(e.Name()) != nil {
 				verr.Add(e, "Endpoint cannot use SkipRequestBodyEncodeDecode and define a gRPC transport.")
+			}
+		}
+		if s := e.MethodExpr.Service.design.API.JSONRPC.Service(e.Service.Name()); s != nil {
+			if s.Endpoint(e.Name()) != nil {
+				verr.Add(e, "Endpoint cannot use SkipRequestBodyEncodeDecode and define a JSON-RPC transport.")
 			}
 		}
 		if e.MethodExpr.IsPayloadStreaming() {
@@ -440,11 +446,17 @@ func (e *HTTPEndpointExpr) Validate() error {
 		}
 	}
 
-	// SkipResponseBodyEncodeDecode is not compatible with gRPC or WebSocket.
+	// SkipResponseBodyEncodeDecode is not compatible with gRPC, JSON-RPC, or
+	// WebSocket: none of them returns a raw HTTP response body.
 	if e.SkipResponseBodyEncodeDecode {
 		if s := e.MethodExpr.Service.design.API.GRPC.Service(e.Service.Name()); s != nil {
 			if s.Endpoint(e.Name()) != nil {
 				verr.Add(e, "Endpoint response cannot use SkipResponseBodyEncodeDecode and define a gRPC transport.")
+			}
+		}
+		if s := e.MethodExpr.Service.design.API.JSONRPC.Service(e.Service.Name()); s != nil {
+			if s.Endpoint(e.Name()) != nil {
+				verr.Add(e, "Endpoint response cannot use SkipResponseBodyEncodeDecode and define a JSON-RPC transport.")
 			}
 		}
 		if e.MethodExpr.IsPayloadStreaming() {
