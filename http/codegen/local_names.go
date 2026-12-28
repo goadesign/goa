@@ -171,7 +171,7 @@ func (n *requestNames) element(kind httpElementKind, name string) string {
 // authentication credential. The decoder reads credentials into fixed
 // variables, so the name must be available only in the constructor.
 func (n *requestNames) credential(name string) string {
-	return uniqueLocalName(name, localNameUse{scope: n.constructor})
+	return uniqueLocalName(codegen.Goify(name, false), localNameUse{scope: n.constructor})
 }
 
 // walkRequestElements calls add for each request value in the order the

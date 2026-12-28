@@ -2584,10 +2584,10 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 						uref = ulayout.RefWithPointer(true)
 					}
 					uarg := &InitArgData{
-						Ref: sc.UsernameAttr,
+						Ref: codegen.Goify(sc.UsernameAttr, false),
 						AttributeData: &AttributeData{
 							Name:         sc.UsernameAttr,
-							VarName:      sc.UsernameAttr,
+							VarName:      codegen.Goify(sc.UsernameAttr, false),
 							FieldName:    sc.UsernameField,
 							FieldPointer: sc.UsernamePointer,
 							FieldType:    uatt.Type,
@@ -2621,10 +2621,10 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 						pref = playout.RefWithPointer(true)
 					}
 					parg := &InitArgData{
-						Ref: sc.PasswordAttr,
+						Ref: codegen.Goify(sc.PasswordAttr, false),
 						AttributeData: &AttributeData{
 							Name:         sc.PasswordAttr,
-							VarName:      sc.PasswordAttr,
+							VarName:      codegen.Goify(sc.PasswordAttr, false),
 							FieldName:    sc.PasswordField,
 							FieldPointer: sc.PasswordPointer,
 							FieldType:    patt.Type,

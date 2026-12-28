@@ -43,15 +43,20 @@ func TestHTTPRequestLocalNamesCompile(t *testing.T) {
 	runGeneratedMixedSSECompile(t, localNamesServerFiles(t, names), "./gen/http/names/server")
 }
 
-// TestHTTPRequestLocalNamesKeepCommandFlags checks that renaming a server
-// variable does not rename the command-line flag of the same attribute.
+// TestHTTPRequestLocalNamesKeepCommandFlags checks that neither a renamed server
+// variable nor a credential called like a Go keyword changes the name of its
+// command-line flag.
 func TestHTTPRequestLocalNamesKeepCommandFlags(t *testing.T) {
 	root := expr.RunDSL(t, func() {
+		basic := dsl.BasicAuthSecurity("basic")
 		dsl.Service("names", func() {
 			dsl.Method("find", func() {
+				dsl.Security(basic)
 				dsl.Payload(func() {
 					dsl.Attribute("params", dsl.String)
-					dsl.Required("params")
+					dsl.Username("type", dsl.String)
+					dsl.Password("func", dsl.String)
+					dsl.Required("params", "type", "func")
 				})
 				dsl.HTTP(func() {
 					dsl.GET("/{params}")
@@ -64,8 +69,17 @@ func TestHTTPRequestLocalNamesKeepCommandFlags(t *testing.T) {
 	init := endpoint.Payload.Request.PayloadInit
 	assert.Equal(t, "params2", init.ServerArgs[0].VarName)
 	assert.Equal(t, "params", init.ClientArgs[0].VarName)
-	flags, _ := buildFlags(data, endpoint)
-	assert.Equal(t, "params", flags[0].Name)
+	flags, build := buildFlags(data, endpoint)
+	flagNames := make([]string, 0, len(flags))
+	variables := make([]string, 0, len(build.Fields))
+	for _, flag := range flags {
+		flagNames = append(flagNames, flag.Name)
+	}
+	for _, field := range build.Fields {
+		variables = append(variables, field.VarName)
+	}
+	assert.Equal(t, []string{"params", "type", "func"}, flagNames)
+	assert.Equal(t, []string{"params", "type_", "func_"}, variables)
 }
 
 // localNamesServerFiles generates a service whose methods together use every
@@ -129,8 +143,8 @@ func localNamesServerFiles(t *testing.T, extra []string) []*codegen.File {
 			method("path", extra, dsl.Int, nil, path, none)
 			method("mixed", extra, dsl.Int, param, func() {
 				path()
-				dsl.Username("base_login", dsl.String)
-				dsl.Password("base_secret", dsl.String)
+				dsl.Username("base-login", dsl.String)
+				dsl.Password("base-secret", dsl.String)
 				dsl.Attribute("base_text", dsl.String, func() {
 					dsl.Meta("struct:field:type", "uuid.UUID", "github.com/google/uuid")
 				})
