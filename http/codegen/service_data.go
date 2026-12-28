@@ -1756,19 +1756,6 @@ func collectPlannedTransforms(
 				})
 			}
 		}
-		if body.Type == expr.Empty && (expr.IsArray(result.Type) || expr.IsMap(result.Type)) {
-			if params := expr.AsObject(endpoint.QueryParams().Type); len(*params) > 0 {
-				responseTransforms := planned.transforms.response(endpoint, response, "")
-				responseTransforms.clientDecode = client.collectTransform((*params)[0].Attribute, result, "unmarshal", transformResponseOwner(methodName, response, nil, "client parameters"), wireTransformLayout{
-					servicePlan: servicePlan, method: endpoint.MethodExpr,
-					wireSide:       wireTransformSource,
-					wirePolicy:     wireTypePolicy{pointer: true},
-					wireUse:        wireUnionUse{role: wireResponseBody},
-					servicePointer: viewed,
-					servicePackage: resultPackage,
-				})
-			}
-		}
 	}
 
 	for _, transportError := range endpoint.HTTPErrors {
@@ -1795,17 +1782,6 @@ func collectPlannedTransforms(
 				wireUse:        wireUnionUse{role: wireResponseBody},
 				servicePackage: *servicePackage,
 			})
-		} else if body.Type == expr.Empty && (expr.IsArray(transportError.Type) || expr.IsMap(transportError.Type)) {
-			if params := expr.AsObject(endpoint.QueryParams().Type); len(*params) > 0 {
-				errorTransforms := planned.transforms.transportError(transportError)
-				errorTransforms.clientDecode = client.collectTransform((*params)[0].Attribute, endpoint.MethodExpr.Error(transportError.Name).AttributeExpr, "unmarshal", methodName+" client error parameters "+transportError.Name, wireTransformLayout{
-					servicePlan: servicePlan, method: endpoint.MethodExpr,
-					wireSide:       wireTransformSource,
-					wirePolicy:     wireTypePolicy{pointer: true},
-					wireUse:        wireUnionUse{role: wireResponseBody},
-					servicePackage: *servicePackage,
-				})
-			}
 		}
 	}
 
@@ -3260,17 +3236,6 @@ func (sds *ServicesData) buildResponseResultInit(e *expr.HTTPEndpointExpr, resp 
 		}
 		code = converted
 		sd.ClientTransformHelpers = codegen.AppendHelpers(sd.ClientTransformHelpers, helpers)
-	} else if expr.IsArray(result.Type) || expr.IsMap(result.Type) {
-		if params := expr.AsObject(e.QueryParams().Type); len(*params) > 0 {
-			queryctx := wireHTTPContext(sd.clientWireTypes, sd.clientWireTypes.scope, false, false)
-			transforms := sd.transforms.responses[viewedConstructorKey{endpoint: e, response: resp, view: view}]
-			converted, helpers, err := sd.clientWireTypes.renderTransform(transforms.clientDecode, (*params)[0].Attribute, codegen.Goify((*params)[0].Name, false), "v", queryctx, svcctx)
-			if err != nil {
-				sds.recordLinkError(err)
-			}
-			code = converted
-			sd.ClientTransformHelpers = codegen.AppendHelpers(sd.ClientTransformHelpers, helpers)
-		}
 	}
 	for _, header := range headers {
 		clientArgs = append(clientArgs, resultInitArg(header.Element))
@@ -3383,16 +3348,6 @@ func (sds *ServicesData) buildErrorsData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 				code, helpers, err = sd.clientWireTypes.renderTransform(transforms.clientDecode, respBody, "body", "v", transformctx, errctx)
 				if err == nil {
 					sd.ClientTransformHelpers = codegen.AppendHelpers(sd.ClientTransformHelpers, helpers)
-				}
-			} else if expr.IsArray(v.Type) || expr.IsMap(v.Type) {
-				if params := expr.AsObject(e.QueryParams().Type); len(*params) > 0 {
-					var helpers []*codegen.TransformFunctionData
-					queryctx := wireHTTPContext(sd.clientWireTypes, sd.clientWireTypes.scope, false, false)
-					transforms := sd.transforms.errors[v]
-					code, helpers, err = sd.clientWireTypes.renderTransform(transforms.clientDecode, (*params)[0].Attribute, codegen.Goify((*params)[0].Name, false), "v", queryctx, errctx)
-					if err == nil {
-						sd.ClientTransformHelpers = codegen.AppendHelpers(sd.ClientTransformHelpers, helpers)
-					}
 				}
 			}
 			if err != nil {
