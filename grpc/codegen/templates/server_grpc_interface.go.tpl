@@ -75,10 +75,10 @@ func (s *{{ .ServerStructDeclaration.Name }}) {{ .GRPCMethodName }}(
 							}
 						}
 						if !found {
-							return {{ if not $.ServerStream }}nil, {{ end }}goagrpc.EncodeError(err)
+							break
 						}
-					} else {
-						errors.As(err, &er)
+					} else if !errors.As(err, &er) {
+						break
 					}
 				{{- end }}
 				return {{ if not $.ServerStream }}nil, {{ end }}goagrpc.NewStatusError({{ .Response.StatusCode }}, err, {{ if .Response.ServerConvert }}{{ .Response.ServerConvert.Init.Declaration.Name }}({{ range .Response.ServerConvert.Init.Args }}{{ .Name }}, {{ end }}){{ else }}goagrpc.NewErrorResponse(err){{ end }})

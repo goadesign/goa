@@ -16,10 +16,6 @@ func NewRunHandler(
 			if errors.As(err, &en) {
 				switch en.GoaErrorName() {
 				case "empty":
-					var res *errorservice.EmptyProblem
-					if !errors.As(err, &res) {
-						panic("JSON-RPC error name does not match its generated service error type")
-					}
 					var body *struct{}
 					data := struct {
 						Name string    `json:"name"`
@@ -33,7 +29,7 @@ func NewRunHandler(
 				case "first":
 					var res *errorservice.FirstProblem
 					if !errors.As(err, &res) {
-						panic("JSON-RPC error name does not match its generated service error type")
+						break
 					}
 					body := NewErrorServicerunResponseBody(res)
 					data := struct {
@@ -48,7 +44,7 @@ func NewRunHandler(
 				case "second":
 					var res *errorservice.SecondProblem
 					if !errors.As(err, &res) {
-						panic("JSON-RPC error name does not match its generated service error type")
+						break
 					}
 					body := NewRunSecondResponseBody(res)
 					data := struct {
@@ -63,7 +59,7 @@ func NewRunHandler(
 				case "internal":
 					var res *errorservice.InternalProblem
 					if !errors.As(err, &res) {
-						panic("JSON-RPC error name does not match its generated service error type")
+						break
 					}
 					body := NewRunInternalResponseBody(res)
 					data := struct {
@@ -78,7 +74,7 @@ func NewRunHandler(
 				case "invalid":
 					var res *errorservice.InvalidProblem
 					if !errors.As(err, &res) {
-						panic("JSON-RPC error name does not match its generated service error type")
+						break
 					}
 					body := NewRunInvalidResponseBody(res)
 					data := struct {
@@ -93,7 +89,7 @@ func NewRunHandler(
 				case "parse":
 					var res *errorservice.ParseProblem
 					if !errors.As(err, &res) {
-						panic("JSON-RPC error name does not match its generated service error type")
+						break
 					}
 					body := NewRunParseResponseBody(res)
 					data := struct {
@@ -108,7 +104,7 @@ func NewRunHandler(
 				case "selected":
 					var res *errorservice.SelectedProblem
 					if !errors.As(err, &res) {
-						panic("JSON-RPC error name does not match its generated service error type")
+						break
 					}
 					body := res.Detail
 					data := struct {
