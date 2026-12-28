@@ -49,6 +49,36 @@ func TestInitStructFieldsRequiresFinalFieldTypeRef(t *testing.T) {
 	require.EqualError(t, err, `initialize field "Token": missing final field type reference`)
 }
 
+// TestInitStructFieldsDeclaresWholeValue verifies that an argument without a
+// field name declares the target variable instead of assigning a field.
+func TestInitStructFieldsDeclaresWholeValue(t *testing.T) {
+	array := &expr.Array{ElemType: &expr.AttributeExpr{Type: expr.Int}}
+	named := &expr.UserTypeExpr{
+		TypeName:      "Lines",
+		AttributeExpr: &expr.AttributeExpr{Type: array},
+	}
+	copied := "v := make([]int, len(lines))\nfor i, val := range lines {\nv[i] = val\n}\n"
+	cases := []struct {
+		name      string
+		fieldType expr.DataType
+		expected  string
+	}{
+		{"same type", array, "v := lines\n"},
+		{"named array", named, copied},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, _, err := InitStructFields([]*InitArgData{{
+				Name:      "lines",
+				Type:      array,
+				FieldType: tc.fieldType,
+			}}, "v", "", "service")
+			require.NoError(t, err)
+			require.Equal(t, tc.expected, code)
+		})
+	}
+}
+
 func TestSnakeCase(t *testing.T) {
 	cases := map[string]struct {
 		str      string

@@ -1,0 +1,11 @@
+// NewMethodErrorPrimitiveArrayHeaderInvalidLines builds a
+// ServiceErrorPrimitiveArrayHeader service MethodErrorPrimitiveArrayHeader
+// endpoint invalid_lines error.
+func NewMethodErrorPrimitiveArrayHeaderInvalidLines(lines []int) serviceerrorprimitivearrayheader.InvalidLines {
+	v := make([]int, len(lines))
+	for i, val := range lines {
+		v[i] = val
+	}
+
+	return v
+}
