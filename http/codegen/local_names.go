@@ -31,6 +31,13 @@ type (
 	// elementNamer returns the variable that holds an HTTP element.
 	elementNamer func(kind httpElementKind, name string) string
 
+	// cliElementArgument identifies an authored HTTP element and its separate
+	// client payload-constructor argument.
+	cliElementArgument struct {
+		kind httpElementKind
+		arg  *InitArgData
+	}
+
 	// requestNames holds the variables shared by a server request decoder and
 	// the payload constructor it calls.
 	requestNames struct {
@@ -82,6 +89,39 @@ func localNameAvailable(name string, uses []localNameUse) bool {
 func scopedElementNames(scope *codegen.NameScope) elementNamer {
 	return func(_ httpElementKind, name string) string {
 		return scope.Name(codegen.Goify(name, false))
+	}
+}
+
+// planCLIElementNames keeps automatic flags intact and qualifies an authored
+// element only when its flag would collide with an automatic one. Reserve all
+// existing flag names before choosing alternatives so an otherwise unchanged
+// authored flag never loses its name to a qualified one.
+func planCLIElementNames(elements []cliElementArgument, args, extraArgs []*InitArgData, automatic []string) {
+	reserved := make(map[string]bool, len(automatic))
+	occupied := make(map[string]bool, len(args)+len(extraArgs)+len(automatic))
+	for _, name := range automatic {
+		label := codegen.KebabCase(name)
+		reserved[label] = true
+		occupied[label] = true
+	}
+	for _, group := range [][]*InitArgData{args, extraArgs} {
+		for _, arg := range group {
+			occupied[codegen.KebabCase(arg.VarName)] = true
+		}
+	}
+	for _, element := range elements {
+		arg := element.arg
+		if !reserved[codegen.KebabCase(arg.VarName)] {
+			continue
+		}
+		preferred := codegen.Goify(string(element.kind)+"_"+arg.VarName, false)
+		name := preferred
+		for i := 2; occupied[codegen.KebabCase(name)]; i++ {
+			name = fmt.Sprintf("%s%d", preferred, i)
+		}
+		occupied[codegen.KebabCase(name)] = true
+		arg.VarName = name
+		arg.Ref = name
 	}
 }
 

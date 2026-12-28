@@ -2423,6 +2423,13 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 		isObject = expr.IsObject(payload.Type)
 		serverArgs = make([]*InitArgData, 0, argsCap+1)
 		clientArgs = make([]*InitArgData, 0, argsCap+1)
+		var (
+			cliElements       []cliElementArgument
+			automaticCLIFlags []string
+		)
+		if e.SkipRequestBodyEncodeDecode {
+			automaticCLIFlags = append(automaticCLIFlags, "stream")
+		}
 		if body != expr.Empty {
 			var (
 				svcode            string
@@ -2481,6 +2488,7 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 			if request.OptionalBody {
 				clientBodyArgRef = "body"
 			}
+			automaticCLIFlags = append(automaticCLIFlags, "body")
 			clientArgs = append(clientArgs, &InitArgData{
 				Ref: clientBodyArgRef,
 				AttributeData: &AttributeData{
@@ -2516,7 +2524,9 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 
 			attribute := *arg.AttributeData
 			attribute.VarName = commandName
-			clientArgs = append(clientArgs, &InitArgData{Ref: commandName, AttributeData: &attribute})
+			clientArg := &InitArgData{Ref: commandName, AttributeData: &attribute}
+			clientArgs = append(clientArgs, clientArg)
+			cliElements = append(cliElements, cliElementArgument{kind: kind, arg: clientArg})
 		}
 		for _, p := range request.PathParams {
 			addElement(pathElement, p.Element, commandNames(pathElement, p.Name))
@@ -2536,7 +2546,9 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 		}
 		if idPolicy != nil && idPolicy.attribute != nil {
 			serverArgs = append(serverArgs, sds.jsonRPCRequestIDInitArg(idPolicy, idData.Variable, payload, svcsvrctx, payloadOwner, false))
-			clientArgs = append(clientArgs, sds.jsonRPCRequestIDInitArg(idPolicy, sd.Scope.Name("requestID"), payload, svcclictx, payloadOwner, true))
+			requestIDName := sd.Scope.Name("requestID")
+			automaticCLIFlags = append(automaticCLIFlags, requestIDName)
+			clientArgs = append(clientArgs, sds.jsonRPCRequestIDInitArg(idPolicy, requestIDName, payload, svcclictx, payloadOwner, true))
 		}
 
 		var (
@@ -2665,6 +2677,8 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 				})
 			}
 		}
+
+		planCLIElementNames(cliElements, clientArgs, cliArgs, automaticCLIFlags)
 
 		var (
 			serverCode string
