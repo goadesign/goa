@@ -314,6 +314,16 @@ service data exposes the final directory as `PathName`. HTTP, gRPC, JSON-RPC,
 MCP, examples, and command-line generators read that retained path and its
 saved import; they never rebuild a package path from the service name.
 
+Generated HTTP functions choose local names the same way. Before rendering an
+endpoint, `http/codegen/local_names.go` reserves the packages imported by the
+file and the variables its templates declare, then assigns one name to each
+path, query, header, and cookie value. A request decoder and the payload
+constructor it calls share these names, so a name must be free in both. Server
+request decoders, payload constructors, and path helpers use this today. Client
+request builders and response functions still use a scope shared by the service.
+Command-line flags keep the attribute name even when a server variable needs a
+number.
+
 Generated command-line parsers also plan names at the scope that Go checks:
 the complete `ParseEndpoint` function. The parser reserves imported package
 names first, then parameters and fixed local variables, then each command's
