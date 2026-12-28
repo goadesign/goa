@@ -1051,6 +1051,41 @@ var ExtensionWithAliasDSL = func() {
 	})
 }
 
+// ResultPrimitiveArrayHeaderDSL defines a result whose whole value is an array
+// carried by one response header. No type in the service has a name, so the
+// generated client codec does not import the service package.
+var ResultPrimitiveArrayHeaderDSL = func() {
+	Service("ServiceResultPrimitiveArrayHeader", func() {
+		Method("MethodResultPrimitiveArrayHeader", func() {
+			Result(ArrayOf(Int))
+			HTTP(func() {
+				GET("/")
+				Response(StatusNoContent, func() {
+					Header("sizes:X-Sizes")
+					Body(Empty)
+				})
+			})
+		})
+	})
+}
+
+// ErrorPrimitiveArrayHeaderDSL defines an error whose whole value is an array
+// carried by one response header.
+var ErrorPrimitiveArrayHeaderDSL = func() {
+	Service("ServiceErrorPrimitiveArrayHeader", func() {
+		Method("MethodErrorPrimitiveArrayHeader", func() {
+			Error("invalid_lines", ArrayOf(Int))
+			HTTP(func() {
+				GET("/")
+				Response("invalid_lines", StatusBadRequest, func() {
+					Header("lines:X-Lines")
+					Body(Empty)
+				})
+			})
+		})
+	})
+}
+
 var EmptyErrorResponseBodyDSL = func() {
 	Service("ServiceEmptyErrorResponseBody", func() {
 		Method("MethodEmptyErrorResponseBody", func() {

@@ -4057,7 +4057,13 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 		)
 		if arr := expr.AsArray(att.Type); arr != nil {
 			elemCtx := svcCtx.Enter(arr.ElemType)
-			elemTypeRef = elemCtx.Scope.Ref(arr.ElemType, elemCtx.Pkg(arr.ElemType))
+			// Only a named element needs its package. The file may not import it
+			// otherwise.
+			elemPackage := ""
+			if _, userType := arr.ElemType.Type.(expr.UserType); userType {
+				elemPackage = elemCtx.Pkg(arr.ElemType)
+			}
+			elemTypeRef = elemCtx.Scope.Ref(arr.ElemType, elemPackage)
 		}
 		if kind != cookieElement {
 			slice = expr.AsArray(att.Type) != nil
