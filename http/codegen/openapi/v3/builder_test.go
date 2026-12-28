@@ -210,6 +210,84 @@ func TestNoSecurityOverridesServiceSecurity(t *testing.T) {
 	}
 }
 
+// TestBearerTokenLocation checks that the document tells clients to send a
+// bearer token where the server reads it.
+func TestBearerTokenLocation(t *testing.T) {
+	bearer := SecurityScheme{Type: "http", Scheme: "bearer"}
+	jwt := SecurityScheme{Type: "http", Scheme: "bearer", BearerFormat: "JWT"}
+	cases := map[string]struct {
+		mapping func()
+		bearer  SecurityScheme
+		jwt     SecurityScheme
+	}{
+		"default":                  {func() {}, bearer, jwt},
+		"authorization header":     {func() { dsl.Header("token:authorization") }, bearer, jwt},
+		"other header":             {func() { dsl.Header("token:X-Token") }, apiKeyIn("header", "X-Token"), apiKeyIn("header", "X-Token")},
+		"query":                    {func() { dsl.Param("token:access") }, apiKeyIn("query", "access"), apiKeyIn("query", "access")},
+		"cookie":                   {func() { dsl.Cookie("token:session") }, apiKeyIn("cookie", "session"), apiKeyIn("cookie", "session")},
+		"cookie not authorization": {func() { dsl.Cookie("token:Authorization") }, apiKeyIn("cookie", "Authorization"), apiKeyIn("cookie", "Authorization")},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := codegen.RunDSL(t, bearerTokenLocationDSL(tc.mapping))
+			spec := New(root, openapi.Version30)
+			for path, expected := range map[string]SecurityScheme{"/bearer": tc.bearer, "/jwt": tc.jwt} {
+				operation := spec.Paths[path].Get
+				require.Empty(t, operation.Parameters, "%s repeats the token as a parameter", path)
+				require.Len(t, operation.Security, 1)
+				require.Len(t, operation.Security[0], 1)
+				for scheme, scopes := range operation.Security[0] {
+					require.Empty(t, scopes)
+					require.Equal(t, expected, *spec.Components.SecuritySchemes[scheme].Value, path)
+				}
+			}
+		})
+	}
+}
+
+// apiKeyIn returns the scheme that names the header, query parameter or cookie
+// carrying a credential.
+func apiKeyIn(in, name string) SecurityScheme {
+	return SecurityScheme{Type: "apiKey", In: in, Name: name}
+}
+
+// bearerTokenLocationDSL returns a design with a bearer method and a JWT method
+// that both read their token as mapping says.
+func bearerTokenLocationDSL(mapping func()) func() {
+	return func() {
+		bearer := dsl.BearerSecurity("bearer")
+		jwt := dsl.JWTSecurity("jwt", func() {
+			dsl.Scope("read")
+		})
+		dsl.Service("tokens", func() {
+			dsl.Method("bearer", func() {
+				dsl.Security(bearer)
+				dsl.Payload(func() {
+					dsl.BearerToken("token", dsl.String)
+					dsl.Required("token")
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/bearer")
+					mapping()
+				})
+			})
+			dsl.Method("jwt", func() {
+				dsl.Security(jwt, func() {
+					dsl.Scope("read")
+				})
+				dsl.Payload(func() {
+					dsl.Token("token", dsl.String)
+					dsl.Required("token")
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/jwt")
+					mapping()
+				})
+			})
+		})
+	}
+}
+
 func TestStreamingResponseStatusCodes(t *testing.T) {
 	root := codegen.RunDSL(t, streamingResponseStatusDSL)
 	spec := New(root, openapi.Version30)

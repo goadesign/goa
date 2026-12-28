@@ -670,12 +670,16 @@ func buildSecurityRequirements(reqs []*expr.SecurityExpr) SecurityRequirements {
 	return srs
 }
 
-// buildSecurityScheme builds the OpenAPI SecurityScheme object from the
-// top-level security scheme definition.
+// buildSecurityScheme builds the OpenAPI SecurityScheme object for a scheme used
+// by an endpoint. The scheme records where that endpoint reads its credential.
 func buildSecurityScheme(se *expr.SchemeExpr, values openapi.Values) *SecurityScheme {
 	description := values.Description(se.AuthoredScheme(), se.Description)
+	kind := se.Kind
+	if (kind == expr.BearerKind || kind == expr.JWTKind) && !isBearerHeader(se) {
+		kind = expr.APIKeyKind
+	}
 	var scheme *SecurityScheme
-	switch se.Kind {
+	switch kind {
 	case expr.BasicAuthKind:
 		scheme = &SecurityScheme{
 			Type:        "http",
@@ -746,6 +750,21 @@ func buildSecurityScheme(se *expr.SchemeExpr, values openapi.Values) *SecuritySc
 		}
 	}
 	return scheme
+}
+
+// isBearerHeader reports whether to describe a bearer or JWT token with the
+// OpenAPI "bearer" scheme, which always means the Authorization header. Only an
+// API key scheme can name another header, a query parameter or a cookie. OpenAPI
+// has no scheme for a token in the request body, so that case stays "bearer".
+func isBearerHeader(se *expr.SchemeExpr) bool {
+	switch se.In {
+	case "header":
+		return strings.EqualFold(se.Name, "Authorization")
+	case "query", "cookie":
+		return false
+	default:
+		return true
+	}
 }
 
 // buildTags builds the OpenAPI Tag object from the API expression.
