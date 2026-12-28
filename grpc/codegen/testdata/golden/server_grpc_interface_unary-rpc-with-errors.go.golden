@@ -23,10 +23,10 @@ func (s *Server) MethodUnaryRPCWithErrors(ctx context.Context, message *service_
 						}
 					}
 					if !found {
-						return nil, goagrpc.EncodeError(err)
+						break
 					}
-				} else {
-					errors.As(err, &er)
+				} else if !errors.As(err, &er) {
+					break
 				}
 				return nil, goagrpc.NewStatusError(codes.Unknown, err, NewMethodUnaryRPCWithErrorsInternalError(er))
 			case "bad_request":
@@ -42,10 +42,10 @@ func (s *Server) MethodUnaryRPCWithErrors(ctx context.Context, message *service_
 						}
 					}
 					if !found {
-						return nil, goagrpc.EncodeError(err)
+						break
 					}
-				} else {
-					errors.As(err, &er)
+				} else if !errors.As(err, &er) {
+					break
 				}
 				return nil, goagrpc.NewStatusError(codes.InvalidArgument, err, NewMethodUnaryRPCWithErrorsBadRequestError(er))
 			case "custom_error":
@@ -61,10 +61,10 @@ func (s *Server) MethodUnaryRPCWithErrors(ctx context.Context, message *service_
 						}
 					}
 					if !found {
-						return nil, goagrpc.EncodeError(err)
+						break
 					}
-				} else {
-					errors.As(err, &er)
+				} else if !errors.As(err, &er) {
+					break
 				}
 				return nil, goagrpc.NewStatusError(codes.Unknown, err, NewMethodUnaryRPCWithErrorsCustomErrorError(er))
 			}

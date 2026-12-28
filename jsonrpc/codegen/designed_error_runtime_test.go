@@ -491,19 +491,23 @@ func TestUnaryServerEncodesWrappedDesignedBody(t *testing.T) {
 
 func TestUnaryServerEncodesEmptyDesignedBody(t *testing.T) {
 	detail := "not sent"
-	endpoint := goa.Endpoint(func(context.Context, any) (any, error) {
-		return nil, &service.EmptyProblem{Detail: &detail}
-	})
-	handler := NewRunHandler(endpoint, nil, goahttp.RequestDecoder, goahttp.ResponseEncoder, func(context.Context, http.ResponseWriter, error) {})
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/rpc", nil)
-	raw := &jsonrpc.RawRequest{JSONRPC: "2.0", Method: "run", ID: "request-1", HasID: true, HasMethod: true}
+	for _, failure := range []error{&service.EmptyProblem{Detail: &detail}, goa.PermanentError("empty", "no body needed")} {
+		endpoint := goa.Endpoint(func(context.Context, any) (any, error) {
+			return nil, failure
+		})
+		handler := NewRunHandler(endpoint, nil, goahttp.RequestDecoder, goahttp.ResponseEncoder, func(context.Context, http.ResponseWriter, error) {})
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/rpc", nil)
+		raw := &jsonrpc.RawRequest{JSONRPC: "2.0", Method: "run", ID: "request-1", HasID: true, HasMethod: true}
 
-	require.NoError(t, handler(context.Background(), request, raw, recorder))
-	var response jsonrpc.RawResponse
-	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
-	require.NotNil(t, response.Error)
-	require.JSONEq(t, ` + "`" + `{"name":"empty","body":null}` + "`" + `, string(response.Error.Data))
+		require.NoError(t, handler(t.Context(), request, raw, recorder))
+		var response jsonrpc.RawResponse
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+		require.Equal(t, "request-1", response.ID)
+		require.NotNil(t, response.Error)
+		require.Equal(t, 7002, response.Error.Code)
+		require.JSONEq(t, ` + "`" + `{"name":"empty","body":null}` + "`" + `, string(response.Error.Data))
+	}
 }
 
 func TestUnaryServerEncodesSelectedDesignedBody(t *testing.T) {
@@ -538,5 +542,48 @@ func TestSSEServerEncodesWrappedDesignedBody(t *testing.T) {
 	require.NotNil(t, response.Error)
 	require.Equal(t, 7003, response.Error.Code)
 	require.JSONEq(t, ` + "`" + `{"name":"selected","body":"stream"}` + "`" + `, string(response.Error.Data))
+}
+
+// TestServerEncodesGenericErrorForUnmatchedDesignedType checks that both JSON-RPC
+// handlers send one generic error and preserve the request ID.
+func TestServerEncodesGenericErrorForUnmatchedDesignedType(t *testing.T) {
+	failure := goa.PermanentError("selected", "missing the designed type")
+	endpoint := goa.Endpoint(func(context.Context, any) (any, error) {
+		return nil, failure
+	})
+	errhandler := func(_ context.Context, _ http.ResponseWriter, err error) {
+		t.Error(err)
+	}
+	for _, test := range []struct {
+		method string
+		handle func(context.Context, *http.Request, *jsonrpc.RawRequest, http.ResponseWriter) error
+		stream bool
+	}{
+		{"run", NewRunHandler(endpoint, nil, goahttp.RequestDecoder, goahttp.ResponseEncoder, errhandler), false},
+		{"watch", NewWatchHandler(endpoint, nil, goahttp.RequestDecoder, goahttp.ResponseEncoder, errhandler), true},
+	} {
+		t.Run(test.method, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/rpc", nil)
+			raw := &jsonrpc.RawRequest{JSONRPC: "2.0", Method: test.method, ID: "request-1", HasID: true, HasMethod: true}
+			var err error
+			require.NotPanics(t, func() {
+				err = test.handle(t.Context(), request, raw, recorder)
+			})
+			require.NoError(t, err)
+			body := recorder.Body.String()
+			if test.stream {
+				require.True(t, strings.HasPrefix(body, "data: "))
+				body = strings.TrimSpace(strings.TrimPrefix(body, "data: "))
+			}
+			var response jsonrpc.RawResponse
+			require.NoError(t, json.Unmarshal([]byte(body), &response))
+			require.Equal(t, "request-1", response.ID)
+			require.NotNil(t, response.Error)
+			require.Equal(t, int(jsonrpc.InternalError), response.Error.Code)
+			require.Equal(t, failure.Error(), response.Error.Message)
+			require.Empty(t, response.Error.Data)
+		})
+	}
 }
 `
