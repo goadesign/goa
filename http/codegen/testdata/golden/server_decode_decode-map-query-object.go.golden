@@ -24,35 +24,35 @@ func DecodeMethodMapQueryObjectRequest(mux goahttp.Muxer, decoder func(*http.Req
 		}
 
 		var (
-			a string
-			c map[int][]string
+			a  string
+			c2 map[int][]string
 
 			params = mux.Vars(r)
 		)
 		a = params["a"]
 		err = goa.MergeErrors(err, goa.ValidatePattern("a", a, "patterna"))
 		{
-			cRaw := r.URL.Query()
-			if len(cRaw) == 0 {
+			c2Raw := r.URL.Query()
+			if len(c2Raw) == 0 {
 				err = goa.MergeErrors(err, goa.MissingFieldError("c", "query string"))
 			}
-			if c == nil {
-				c = make(map[int][]string)
+			if c2 == nil {
+				c2 = make(map[int][]string)
 			}
-			for keyRaw, valRaw := range cRaw {
+			for keyRaw, valRaw := range c2Raw {
 				var key int
 				v, err2 := strconv.ParseInt(keyRaw, 10, strconv.IntSize)
 				if err2 != nil {
 					err = goa.MergeErrors(err, goa.InvalidFieldTypeError("query", keyRaw, "integer"))
 				}
 				key = int(v)
-				c[key] = valRaw
+				c2[key] = valRaw
 			}
 		}
 		if err != nil {
 			return payload, err
 		}
-		payload = NewMethodMapQueryObjectPayloadType(&body, a, c)
+		payload = NewMethodMapQueryObjectPayloadType(&body, a, c2)
 
 		return payload, nil
 	}
