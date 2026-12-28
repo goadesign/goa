@@ -717,6 +717,8 @@ type (
 		Example any
 		// IsAliased is true when the field uses a user-defined type.
 		IsAliased bool
+		// ElemIsAliased is true when an array field has a user-defined element type.
+		ElemIsAliased bool
 		// ServiceTypeRef is the Go type used when the field comes from another service.
 		ServiceTypeRef string
 		// IsTextUnmarshaler is true if the attribute has a struct:field:type meta
@@ -1235,6 +1237,16 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			s.Unique("strings")
 			for _, ca := range routes[0].PathInit.ClientArgs {
 				if ca.FieldName != "" {
+					if !expr.IsObject(httpEndpoint.MethodExpr.Payload.Type) {
+						if arr := expr.AsArray(ca.FieldType); arr != nil {
+							if _, elemAliased := arr.ElemType.Type.(expr.UserType); elemAliased {
+								ca.ElemIsAliased = true
+								ca.ElemTypeRef = strings.TrimPrefix(ca.TypeRef, "[]")
+								s.Unique("i")
+								s.Unique("val")
+							}
+						}
+					}
 					ca.VarName = s.Unique(ca.VarName)
 					ca.Ref = ca.VarName
 					// Populate service-aware type resolution fields
@@ -1636,16 +1648,16 @@ func collectPlannedTransforms(
 				servicePackage: *servicePackage,
 			})
 		} else if expr.IsArray(payload.Type) || expr.IsMap(payload.Type) {
-			if params := expr.AsObject(endpoint.Params.Type); len(*params) > 0 {
+			if source := nonBodyCollectionSource(endpoint); source != nil {
 				requestTransforms := planned.transforms.request(endpoint, wireRequestBody)
-				requestTransforms.serverDecode = server.collectTransform((*params)[0].Attribute, payload, "unmarshal", methodName+" server parameters", wireTransformLayout{
+				requestTransforms.serverDecode = server.collectTransform(source, payload, "unmarshal", methodName+" server parameters", wireTransformLayout{
 					servicePlan: servicePlan, method: endpoint.MethodExpr,
 					wireSide:       wireTransformSource,
 					wirePolicy:     wireTypePolicy{request: true, pointer: true},
 					wireUse:        wireUnionUse{role: wireRequestBody},
 					servicePackage: *servicePackage,
 				})
-				requestTransforms.clientDecode = client.collectTransform((*params)[0].Attribute, payload, "marshal", methodName+" command parameters", wireTransformLayout{
+				requestTransforms.clientDecode = client.collectTransform(source, payload, "marshal", methodName+" command parameters", wireTransformLayout{
 					servicePlan: servicePlan, method: endpoint.MethodExpr,
 					wireSide:       wireTransformSource,
 					wirePolicy:     wireTypePolicy{request: true, useDefault: true},
@@ -2190,6 +2202,23 @@ func (b *shapedBodies) errorResponse(v *expr.HTTPErrorExpr) *expr.AttributeExpr 
 	return att
 }
 
+// nonBodyCollectionSource returns the wire attribute for an array or map
+// payload carried in a path parameter, query parameter, or header when the
+// request has no body.
+func nonBodyCollectionSource(e *expr.HTTPEndpointExpr) *expr.AttributeExpr {
+	if params := expr.AsObject(e.Params.Type); params != nil && len(*params) > 0 {
+		return WireAttribute((*params)[0].Attribute)
+	}
+	if headers := expr.AsObject(e.Headers.Type); headers != nil && len(*headers) > 0 {
+		attr := (*headers)[0].Attribute
+		if attr == nil || attr.Type == expr.Empty {
+			attr = e.MethodExpr.Payload
+		}
+		return WireAttribute(attr)
+	}
+	return nil
+}
+
 // buildPayloadData returns the data structure used to describe the endpoint
 // payload including the HTTP request details. It also returns the user types
 // used by the request body type recursively if any.
@@ -2728,17 +2757,17 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 				sds.recordLinkError(err)
 			}
 		} else if expr.IsArray(payload.Type) || expr.IsMap(payload.Type) {
-			if params := expr.AsObject(e.Params.Type); len(*params) > 0 {
+			if source := nonBodyCollectionSource(e); source != nil && len(serverArgs) > 0 && len(clientArgs) > 0 {
 				var helpers []*codegen.TransformFunctionData
 				transformctx := wireHTTPContext(sd.serverWireTypes, sd.serverWireTypes.scope, true, true)
-				serverCode, helpers, err = sd.serverWireTypes.renderTransform(requestTransforms.serverDecode, (*params)[0].Attribute, serverArgs[0].Ref, "v", transformctx, svcsvrctx)
+				serverCode, helpers, err = sd.serverWireTypes.renderTransform(requestTransforms.serverDecode, source, serverArgs[0].Ref, "v", transformctx, svcsvrctx)
 				if err == nil {
 					sd.ServerTransformHelpers = codegen.AppendHelpers(sd.ServerTransformHelpers, helpers)
 				} else {
 					sds.recordLinkError(err)
 				}
 				transformctx = wireHTTPContext(sd.clientWireTypes, sd.clientWireTypes.scope, true, false)
-				clientCode, helpers, err = sd.clientWireTypes.renderTransform(requestTransforms.clientDecode, (*params)[0].Attribute, clientArgs[0].Ref, "v", transformctx, svcclictx)
+				clientCode, helpers, err = sd.clientWireTypes.renderTransform(requestTransforms.clientDecode, source, clientArgs[0].Ref, "v", transformctx, svcclictx)
 				if err == nil {
 					sd.ClientTransformHelpers = codegen.AppendHelpers(sd.ClientTransformHelpers, helpers)
 				} else {

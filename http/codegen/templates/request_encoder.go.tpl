@@ -30,13 +30,16 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 		}
 		{{- end }}
 	{{- range .Payload.Request.Headers }}
+		{{- $target := "p" }}
 		{{- if .FieldName }}
-			{{- if .FieldPointer }}
-		if p.{{ .FieldName }} != nil {
-			{{- else }}
+			{{- $target = printf "p.%s" .FieldName }}
+		{{- end }}
+		{{- if .FieldPointer }}
+		if {{ $target }} != nil {
+		{{- else }}
 			{
-			{{- end }}
-			head := {{ if .FieldPointer }}*{{ end }}p.{{ .FieldName }}
+		{{- end }}
+			head := {{ if .FieldPointer }}*{{ end }}{{ $target }}
 			{{- if .PreserveEmpty }}
 			for _, character := range head {
 				if character == 0 || character == '\r' || character == '\n' {
@@ -51,7 +54,7 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 			{{- end }}
 			{{- if eq .Type.Name "array" }}
 			for _, val := range head {
-				{{- if eq .Type.ElemType.Type.Name "string" }}
+				{{- if .StringSlice }}
 				req.Header.Add({{ printf "%q" .HTTPName }}, val)
 				{{- else if (and (isAlias .Type.ElemType.Type) (eq (underlyingType .Type.ElemType.Type).Name "string")) }}
 				req.Header.Set({{ printf "%q" .HTTPName }}, string(val))
@@ -72,7 +75,6 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 		}
 			{{- end }}
 		}
-		{{- end }}
 	{{- end }}
 	{{- range .Payload.Request.Cookies }}
 			{{- $target := "p" }}
