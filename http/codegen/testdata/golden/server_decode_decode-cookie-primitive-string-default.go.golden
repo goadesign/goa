@@ -18,7 +18,7 @@ func DecodeMethodCookiePrimitiveStringDefaultRequest(mux goahttp.Muxer, decoder 
 		if err != nil {
 			return payload, err
 		}
-		payload = c
+		payload = c2
 
 		return payload, nil
 	}

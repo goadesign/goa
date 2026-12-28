@@ -11,7 +11,9 @@ func EncodeMethodEmptyErrorResponseBodyError(encoder func(context.Context, http.
 		switch en.GoaErrorName() {
 		case "internal_error":
 			var res *goa.ServiceError
-			errors.As(v, &res)
+			if !errors.As(v, &res) {
+				break
+			}
 			w.Header().Set("Error-Name", res.Name)
 			w.Header().Set("Goa-Attribute-Id", res.ID)
 			w.Header().Set("Goa-Attribute-Message", res.Message)
@@ -30,22 +32,23 @@ func EncodeMethodEmptyErrorResponseBodyError(encoder func(context.Context, http.
 				faults := strconv.FormatBool(val)
 				w.Header().Set("Goa-Attribute-Fault", faults)
 			}
-			w.Header().Set("goa-error", res.GoaErrorName())
+			w.Header().Set("goa-error", "internal_error")
 			w.WriteHeader(http.StatusInternalServerError)
 			return nil
 		case "not_found":
 			var res serviceemptyerrorresponsebody.NotFound
-			errors.As(v, &res)
+			if !errors.As(v, &res) {
+				break
+			}
 			{
 				val := string(res)
 				inHeaders := val
 				w.Header().Set("In-Header", inHeaders)
 			}
-			w.Header().Set("goa-error", res.GoaErrorName())
+			w.Header().Set("goa-error", "not_found")
 			w.WriteHeader(http.StatusNotFound)
 			return nil
-		default:
-			return encodeError(ctx, w, v)
 		}
+		return encodeError(ctx, w, v)
 	}
 }

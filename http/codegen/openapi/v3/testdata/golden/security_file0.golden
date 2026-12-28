@@ -19,10 +19,10 @@
         "type": "http"
       },
       "jwt_header_X-Authorization": {
-        "bearerFormat": "JWT",
         "description": "Secures endpoint by requiring a valid JWT token retrieved via the signin endpoint. Supports scopes \"api:read\" and \"api:write\".",
-        "scheme": "bearer",
-        "type": "http"
+        "in": "header",
+        "name": "X-Authorization",
+        "type": "apiKey"
       },
       "oauth2_header_Token": {
         "description": "Secures endpoint by requiring a valid OAuth2 token retrieved via the signin endpoint. Supports scopes \"api:read\" and \"api:write\".",

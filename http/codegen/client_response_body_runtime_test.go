@@ -51,7 +51,8 @@ func TestGeneratedClientResponseBodyLifecycle(t *testing.T) {
 }
 
 // responseBodyLifecycleDSL defines an ordinary response, a response whose
-// bytes are returned to the caller, and a server-sent event stream.
+// bytes are returned to the caller, and a server-sent event stream. A second
+// service declares a result and errors whose responses carry no value.
 func responseBodyLifecycleDSL() {
 	dsl.Service("body_lifecycle", func() {
 		dsl.Method("read", func() {
@@ -80,6 +81,31 @@ func responseBodyLifecycleDSL() {
 			dsl.HTTP(func() {
 				dsl.GET("/watch")
 				dsl.ServerSentEvents()
+			})
+		})
+	})
+	labels := dsl.Type("Labels", dsl.ArrayOf(dsl.String))
+	dsl.Service("empty_body", func() {
+		dsl.Method("find", func() {
+			// The result and errors must not be built from the request.
+			dsl.Payload(func() {
+				dsl.Attribute("query", dsl.ArrayOf(dsl.String))
+			})
+			dsl.Result(labels)
+			dsl.Error("missing", dsl.String)
+			dsl.Error("gone", dsl.ArrayOf(dsl.String))
+			dsl.HTTP(func() {
+				dsl.GET("/find")
+				dsl.Param("query")
+				dsl.Response(dsl.StatusNoContent, func() {
+					dsl.Body(dsl.Empty)
+				})
+				dsl.Response("missing", dsl.StatusNotFound, func() {
+					dsl.Body(dsl.Empty)
+				})
+				dsl.Response("gone", dsl.StatusGone, func() {
+					dsl.Body(dsl.Empty)
+				})
 			})
 		})
 	})
@@ -123,6 +149,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"generated.local/gen/empty_body"
+	emptyclient "generated.local/gen/http/empty_body/client"
 	goahttp "goa.design/goa/v3/http"
 )
 
@@ -334,6 +362,23 @@ func TestRawEndpointReturnsDecoderAndCloseFailures(t *testing.T) {
 	require.ErrorIs(t, err, closeErr)
 	assertDecodingError(t, err)
 	require.Equal(t, 1, body.closeCalls)
+}
+
+func TestResponseWithoutValueReturnsDeclaredType(t *testing.T) {
+	decode := func(status int) (any, error) {
+		return emptyclient.DecodeFindResponse(goahttp.ResponseDecoder, false)(response(status, http.NoBody))
+	}
+
+	result, err := decode(http.StatusNoContent)
+	require.NoError(t, err)
+	require.Equal(t, emptybody.Labels(nil), result)
+
+	_, err = decode(http.StatusNotFound)
+	require.Equal(t, emptybody.Missing(""), err)
+	require.Equal(t, "missing", err.(emptybody.Missing).GoaErrorName())
+
+	_, err = decode(http.StatusGone)
+	require.Equal(t, emptybody.Gone(nil), err)
 }
 
 func response(status int, body io.ReadCloser) *http.Response {
