@@ -284,6 +284,10 @@ type (
 		// VarName is the name of the Go variable used to read or
 		// convert the metadata value.
 		VarName string
+		// DisplayName is the attribute name in Go form. Command-line flags and
+		// conversion errors show it to users, so it stays the same when
+		// VarName needs a number to avoid another variable.
+		DisplayName string
 		// WireVarName is the local variable produced before metadata encoding.
 		WireVarName string
 		// EncodeCode converts the service field to WireVarName.
@@ -894,7 +898,8 @@ func (d *ServicesData) analyze(servicePlan *grpcServicePlan) *ServiceData {
 		// build request data
 		payloadIdentity := expr.MethodPayloadExampleIdentity(e.MethodExpr)
 		resultIdentity := expr.MethodResultExampleIdentity(e.MethodExpr)
-		reqMD := d.extractMetadata(e.Metadata, e.MethodExpr.Payload, sd, "server", "v", payloadIdentity)
+		reqMDNames := d.requestMetadataScope(sd, e.Metadata, hasRequestMessage)
+		reqMD := d.extractMetadata(e.Metadata, e.MethodExpr.Payload, sd, "server", "v", payloadIdentity, reqMDNames)
 		request := &RequestData{
 			Description:   requestMessage.Description,
 			Metadata:      reqMD,
@@ -908,12 +913,13 @@ func (d *ServicesData) analyze(servicePlan *grpcServicePlan) *ServiceData {
 			request.PayloadMessage = collect(requestMessage).data
 			request.ServerPayloadMessageRef = protoBufGoFullTypeRef(requestMessage, sd.ServerProtobufPkgName, sd)
 		}
-		if protobufCLIRequestNeedsMessage(requestMessage) {
+		hasMessageFlag := protobufCLIRequestNeedsMessage(requestMessage)
+		if hasMessageFlag {
 			// add the request message as the first argument to the CLI
 			typeName := protoBufGoFullTypeName(requestMessage, sd.PkgName, sd)
 			request.CLIArgs = append(request.CLIArgs, &InitArgData{
-				Name:     "message",
-				Ref:      "message",
+				Name:     requestMessageVar,
+				Ref:      requestMessageVar,
 				TypeName: typeName,
 				TypeRef:  protoBufGoFullTypeRef(requestMessage, sd.PkgName, sd),
 				CLIPlan:  cli.NewProtobufFlagPlan(requestMessage, typeName),
@@ -921,7 +927,7 @@ func (d *ServicesData) analyze(servicePlan *grpcServicePlan) *ServiceData {
 			})
 		}
 		// pass the metadata as arguments to client CLI args
-		request.CLIArgs = append(request.CLIArgs, argsFromMetadata(reqMD)...)
+		request.CLIArgs = append(request.CLIArgs, metadataCLIArgs(reqMD, hasMessageFlag)...)
 		transportRequest := requestMessage
 		switch {
 		case requestEnvelope != nil:
@@ -949,8 +955,8 @@ func (d *ServicesData) analyze(servicePlan *grpcServicePlan) *ServiceData {
 		// build response data
 		serverResult, serverCtx := d.resultContext(e, sd, "server")
 		clientResult, clientCtx := d.resultContext(e, sd, "client")
-		hdrs := d.extractMetadata(e.Response.Headers, clientResult, sd, "client", "result", resultIdentity)
-		trlrs := d.extractMetadata(e.Response.Trailers, clientResult, sd, "client", "result", resultIdentity)
+		hdrs := d.extractMetadata(e.Response.Headers, clientResult, sd, "client", "result", resultIdentity, codegen.NewNameScope())
+		trlrs := d.extractMetadata(e.Response.Trailers, clientResult, sd, "client", "result", resultIdentity, codegen.NewNameScope())
 		serverConverts := d.buildServerResponseConverts(responseMessage, serverResult, serverCtx, e, sd)
 		clientConverts := d.buildClientResponseConverts(responseMessage, messages.responseValidations, clientResult, clientCtx, hdrs, trlrs, e, sd)
 		var viewedServerConverts, viewedClientConverts []*ViewConvertData
@@ -1437,7 +1443,8 @@ func (d *ServicesData) buildLegacyDecodeData(e *expr.GRPCEndpointExpr, sd *Servi
 		panic(fmt.Sprintf("saved legacy metadata is missing for gRPC endpoint %q", e.Name()))
 	}
 	owner := expr.MethodPayloadExampleIdentity(e.MethodExpr)
-	md := d.extractMetadata(endpointPlan.legacyMetadata, payload, sd, "server", "v", owner)
+	names := d.requestMetadataScope(sd, endpointPlan.legacyMetadata, false)
+	md := d.extractMetadata(endpointPlan.legacyMetadata, payload, sd, "server", "v", owner, names)
 	declaration := d.symbols[e.Service].endpoints[e].legacyDecode
 	data := &LegacyDecodeData{
 		FuncName:        declaration.Name(),
@@ -1934,7 +1941,7 @@ func primaryViewConvert(converts []*ViewConvertData) *ConvertData {
 
 // extractMetadata collects the request/response metadata from the given
 // metadata attribute and service type (payload/result).
-func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *expr.AttributeExpr, sd *ServiceData, side, decodeTarget string, owner expr.ExampleIdentity) []*MetadataData {
+func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *expr.AttributeExpr, sd *ServiceData, side, decodeTarget string, owner expr.ExampleIdentity, names *codegen.NameScope) []*MetadataData {
 	plans, ok := d.metadataPlans[a]
 	if !ok {
 		panic("saved gRPC metadata fields are missing")
@@ -1945,11 +1952,16 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 		arr := expr.AsArray(wire.Type)
 		mp := expr.AsMap(wire.Type)
 		wireCtx := codegen.NewAttributeContext(false, false, true, "", plan.scope).Enter(wire)
-		var cliValidation func(string) string
-		if plan.validation != "" {
+		displayName := codegen.Goify(plan.name, false)
+		varn := names.Unique(displayName)
+		var (
+			validation    string
+			cliValidation func(string) string
+		)
+		if plan.validated {
+			validation = codegen.AttributeValidationCode(wire, nil, wireCtx, plan.required, false, varn, plan.name)
 			cliValidation = grpcCLIValidationRenderer(wire, wireCtx, plan.name)
 		}
-		varn := codegen.Goify(plan.name, false)
 		fieldName := plan.fieldName
 		typeName := wireCtx.Scope.Name(wire, wireCtx.Pkg(wire), false, true)
 		typeRef := wireCtx.Scope.Ref(wire, wireCtx.Pkg(wire))
@@ -1983,6 +1995,7 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 			ServiceAttribute: plan.serviceField,
 			WireAttribute:    wire,
 			VarName:          varn,
+			DisplayName:      displayName,
 			WireVarName:      wireVar,
 			EncodeCode:       encodeCode,
 			DecodeCode:       decodeCode,
@@ -1998,7 +2011,7 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 				mp.KeyType.Type.Kind() == expr.StringKind &&
 				mp.ElemType.Type.Kind() == expr.ArrayKind &&
 				expr.AsArray(mp.ElemType.Type).ElemType.Type.Kind() == expr.StringKind,
-			Validate:     plan.validation,
+			Validate:     validation,
 			CLIPlan:      cli.NewFlagPlan(wire, typeName, valueTypeRef, cliValidation),
 			DefaultValue: wire.DefaultValue,
 			Example:      d.FieldExample(wire, service, plan.name, owner),
