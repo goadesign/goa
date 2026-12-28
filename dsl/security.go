@@ -256,6 +256,11 @@ func JWTSecurity(name string, fn ...func()) *expr.SchemeExpr {
 // documentation hint only and does not change generated token extraction or
 // validation behavior.
 //
+// OpenAPI allows bearerFormat only for a token sent in the Authorization header.
+// An endpoint that maps the token to another header, a query parameter or a
+// cookie is documented as an apiKey scheme naming that location, without the
+// hint.
+//
 // BearerFormat must appear in BearerSecurity or JWTSecurity.
 func BearerFormat(format string) {
 	current, ok := eval.Current().(*expr.SchemeExpr)

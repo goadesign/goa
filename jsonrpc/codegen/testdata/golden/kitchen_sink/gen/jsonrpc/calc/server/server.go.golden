@@ -340,7 +340,7 @@ func NewAddHandler(
 				case "overflow":
 					var res *goa.ServiceError
 					if !errors.As(err, &res) {
-						panic("JSON-RPC error name does not match its generated service error type")
+						break
 					}
 					body := NewAddOverflowResponseBody(res)
 					data := struct {

@@ -123,6 +123,6 @@
 	{{- end }}
 
 	{{- if .ErrorHeader }}
-	w.Header().Set("goa-error", res.GoaErrorName())
+	w.Header().Set("goa-error", {{ printf "%q" .ErrorHeader }})
 	{{- end }}
 	w.WriteHeader({{ .StatusCode }})

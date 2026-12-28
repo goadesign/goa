@@ -46,6 +46,7 @@ type (
 		authProbe
 		inner *authProbe
 	}
+	namedOnlyError struct{}
 )
 
 func (s *authProbe) authenticate(ctx context.Context, name, credential string, scopes []string) (context.Context, error) {
@@ -291,7 +292,7 @@ func TestHTTPDeclaredErrorMapping(t *testing.T) {
 		_, err := genprobe.NewEndpoints(s).Basic(t.Context(), &genprobe.BasicPayload{AuthUser: "user", AuthPass: "pass"})
 		require.ErrorIs(t, err, failure)
 		response := httptest.NewRecorder()
-		require.NoError(t, genhttp.EncodeBasicError(goahttp.ResponseEncoder, nil)(t.Context(), response, err))
+		require.NoError(t, genhttp.EncodeBasicError(goahttp.ResponseEncoder, nil)(t.Context(), response, fmt.Errorf("wrapped: %w", err)))
 		require.Equal(t, http.StatusUnauthorized, response.Code)
 		var body goahttp.ErrorResponse
 		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
@@ -299,6 +300,38 @@ func TestHTTPDeclaredErrorMapping(t *testing.T) {
 		require.Equal(t, failure.ID, body.ID)
 		require.Equal(t, failure.Message, body.Message)
 	}
+}
+
+// Error supplies the message for the generic response.
+func (namedOnlyError) Error() string {
+	return "credential rejected without a designed error"
+}
+
+// GoaErrorName matches the error declared by Basic.
+func (namedOnlyError) GoaErrorName() string {
+	return "denied"
+}
+
+// TestHTTPDeclaredNameWithoutTypedValue checks the fallback when the response needs a typed value.
+func TestHTTPDeclaredNameWithoutTypedValue(t *testing.T) {
+	response := httptest.NewRecorder()
+	failure := fmt.Errorf("wrapped: %w", namedOnlyError{})
+	require.NoError(t, genhttp.EncodeBasicError(goahttp.ResponseEncoder, nil)(t.Context(), response, failure))
+	require.Equal(t, http.StatusInternalServerError, response.Code)
+	require.Empty(t, response.Header().Get("goa-error"))
+	var body goahttp.ErrorResponse
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Equal(t, "fault", body.Name)
+	require.Equal(t, failure.Error(), body.Message)
+}
+
+func TestHTTPBodylessErrorUsesDeclaredStatus(t *testing.T) {
+	response := httptest.NewRecorder()
+	failure := goa.PermanentError("missing", "resource missing")
+	require.NoError(t, genhttp.EncodeBasicError(goahttp.ResponseEncoder, nil)(t.Context(), response, failure))
+	require.Equal(t, http.StatusNotFound, response.Code)
+	require.Equal(t, "missing", response.Header().Get("goa-error"))
+	require.Empty(t, response.Body.Bytes())
 }
 
 func TestJSONRPCDeclaredErrorMapping(t *testing.T) {
