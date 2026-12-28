@@ -31,11 +31,13 @@ type (
 	// elementNamer returns the variable that holds an HTTP element.
 	elementNamer func(kind httpElementKind, name string) string
 
-	// cliElementArgument identifies an authored HTTP element and its separate
-	// client payload-constructor argument.
-	cliElementArgument struct {
-		kind httpElementKind
-		arg  *InitArgData
+	// cliArgument is a client payload constructor argument whose flag is named
+	// after a payload attribute.
+	cliArgument struct {
+		// source is the prefix that qualifies the flag when it collides, for
+		// example "query".
+		source string
+		arg    *InitArgData
 	}
 
 	// requestNames holds the variables shared by a server request decoder and
@@ -92,29 +94,27 @@ func scopedElementNames(scope *codegen.NameScope) elementNamer {
 	}
 }
 
-// planCLIElementNames keeps automatic flags intact and qualifies an authored
-// element only when its flag would collide with an automatic one. Reserve all
+// planCLIArgumentNames keeps automatic flags intact and qualifies an authored
+// argument only when its flag would collide with an automatic one. Reserve all
 // existing flag names before choosing alternatives so an otherwise unchanged
 // authored flag never loses its name to a qualified one.
-func planCLIElementNames(elements []cliElementArgument, args, extraArgs []*InitArgData, automatic []string) {
+func planCLIArgumentNames(authored []cliArgument, automatic []string) {
 	reserved := make(map[string]bool, len(automatic))
-	occupied := make(map[string]bool, len(args)+len(extraArgs)+len(automatic))
+	occupied := make(map[string]bool, len(authored)+len(automatic))
 	for _, name := range automatic {
 		label := codegen.KebabCase(name)
 		reserved[label] = true
 		occupied[label] = true
 	}
-	for _, group := range [][]*InitArgData{args, extraArgs} {
-		for _, arg := range group {
-			occupied[codegen.KebabCase(arg.VarName)] = true
-		}
+	for _, argument := range authored {
+		occupied[codegen.KebabCase(argument.arg.VarName)] = true
 	}
-	for _, element := range elements {
-		arg := element.arg
+	for _, argument := range authored {
+		arg := argument.arg
 		if !reserved[codegen.KebabCase(arg.VarName)] {
 			continue
 		}
-		preferred := codegen.Goify(string(element.kind)+"_"+arg.VarName, false)
+		preferred := codegen.Goify(argument.source+"_"+arg.VarName, false)
 		name := preferred
 		for i := 2; occupied[codegen.KebabCase(name)]; i++ {
 			name = fmt.Sprintf("%s%d", preferred, i)

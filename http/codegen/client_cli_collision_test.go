@@ -11,28 +11,44 @@ import (
 
 func TestClientCLIReservedFlagCollision(t *testing.T) {
 	for _, tc := range []struct {
-		name, query           string
+		name, attribute       string
+		source                string
 		jsonrpc, raw, reserve bool
 		want                  []string
 	}{
-		{name: "body", query: "body", want: []string{"body", "query-body"}},
-		{name: "reserved alternative", query: "body", reserve: true, want: []string{"body", "query-body2", "query-body"}},
-		{name: "request id", query: "request_id", jsonrpc: true, want: []string{"query-request-id", "request-id"}},
-		{name: "stream", query: "stream", raw: true, want: []string{"query-stream", "stream"}},
-		{name: "ordinary query", query: "value", raw: true, want: []string{"value", "stream"}},
-		{name: "no automatic body", query: "body", raw: true, want: []string{"body", "stream"}},
-		{name: "no automatic stream", query: "stream", want: []string{"body", "stream"}},
+		{name: "body", attribute: "body", want: []string{"body", "query-body"}},
+		{name: "reserved alternative", attribute: "body", reserve: true, want: []string{"body", "query-body2", "query-body"}},
+		{name: "request id", attribute: "request_id", jsonrpc: true, want: []string{"query-request-id", "request-id"}},
+		{name: "stream", attribute: "stream", raw: true, want: []string{"query-stream", "stream"}},
+		{name: "ordinary query", attribute: "value", raw: true, want: []string{"value", "stream"}},
+		{name: "no automatic body", attribute: "body", raw: true, want: []string{"body", "stream"}},
+		{name: "no automatic stream", attribute: "stream", want: []string{"body", "stream"}},
+		{name: "path body", attribute: "body", source: "path", want: []string{"body", "path-body"}},
+		{name: "header body", attribute: "body", source: "header", want: []string{"body", "header-body"}},
+		{name: "username body", attribute: "body", source: "username", want: []string{"body", "auth-body", "pass"}},
+		{name: "username stream", attribute: "stream", source: "username", raw: true, want: []string{"auth-stream", "pass", "stream"}},
+		{name: "ordinary username", attribute: "user", source: "username", want: []string{"body", "user", "pass"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := expr.RunDSL(t, func() {
+				basic := dsl.BasicAuthSecurity("basic")
 				dsl.Service("Collision", func() {
 					if tc.jsonrpc {
 						dsl.JSONRPC(func() { dsl.POST("/rpc") })
 					}
 					dsl.Method("send", func() {
+						if tc.source == "username" {
+							dsl.Security(basic)
+						}
 						dsl.Payload(func() {
-							dsl.Attribute(tc.query, dsl.String)
-							dsl.Required(tc.query)
+							if tc.source == "username" {
+								dsl.Username(tc.attribute, dsl.String)
+								dsl.Password("pass", dsl.String)
+								dsl.Required("pass")
+							} else {
+								dsl.Attribute(tc.attribute, dsl.String)
+							}
+							dsl.Required(tc.attribute)
 							if tc.reserve {
 								dsl.Attribute("query_body", dsl.String)
 								dsl.Required("query_body")
@@ -46,9 +62,18 @@ func TestClientCLIReservedFlagCollision(t *testing.T) {
 						})
 						transport := func() {
 							if !tc.jsonrpc {
-								dsl.POST("/send")
+								path := "/send"
+								if tc.source == "path" {
+									path += "/{" + tc.attribute + "}"
+								}
+								dsl.POST(path)
 							}
-							dsl.Param(tc.query)
+							switch tc.source {
+							case "":
+								dsl.Param(tc.attribute)
+							case "header":
+								dsl.Header(tc.attribute + ":X-Value")
+							}
 							if tc.reserve {
 								dsl.Param("query_body")
 							}

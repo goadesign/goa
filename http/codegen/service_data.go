@@ -886,7 +886,7 @@ type (
 	// httpElementKind identifies the kind of HTTP request or response
 	// element extracted from a mapped attribute expression: path parameter,
 	// query string parameter, header or cookie. Its value is used in bug
-	// report messages.
+	// report messages and to qualify a colliding command-line flag.
 	httpElementKind string
 
 	// shapedBodies stores each HTTP body after it is copied from the design.
@@ -2224,7 +2224,9 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 		bodyDefault     any
 
 		// names holds the server variables. The command line derives flag names
-		// from the client arguments, so those keep the names in commandNames.
+		// from the client arguments, so those keep the names in commandNames
+		// unless planCLIArgumentNames qualifies one that matches an automatic
+		// flag.
 		names        = sds.requestNames(e, sd, body != expr.Empty)
 		commandNames = scopedElementNames(sd.Scope)
 	)
@@ -2424,7 +2426,7 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 		serverArgs = make([]*InitArgData, 0, argsCap+1)
 		clientArgs = make([]*InitArgData, 0, argsCap+1)
 		var (
-			cliElements       []cliElementArgument
+			authoredCLIArgs   []cliArgument
 			automaticCLIFlags []string
 		)
 		if e.SkipRequestBodyEncodeDecode {
@@ -2526,7 +2528,7 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 			attribute.VarName = commandName
 			clientArg := &InitArgData{Ref: commandName, AttributeData: &attribute}
 			clientArgs = append(clientArgs, clientArg)
-			cliElements = append(cliElements, cliElementArgument{kind: kind, arg: clientArg})
+			authoredCLIArgs = append(authoredCLIArgs, cliArgument{source: string(kind), arg: clientArg})
 		}
 		for _, p := range request.PathParams {
 			addElement(pathElement, p.Element, commandNames(pathElement, p.Name))
@@ -2633,6 +2635,10 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 						},
 					}
 					cliArgs = []*InitArgData{uarg, parg}
+					authoredCLIArgs = append(authoredCLIArgs,
+						cliArgument{source: "auth", arg: uarg},
+						cliArgument{source: "auth", arg: parg},
+					)
 					done = true
 					break
 				}
@@ -2678,7 +2684,7 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 			}
 		}
 
-		planCLIElementNames(cliElements, clientArgs, cliArgs, automaticCLIFlags)
+		planCLIArgumentNames(authoredCLIArgs, automaticCLIFlags)
 
 		var (
 			serverCode string
