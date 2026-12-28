@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"bufio"
 	"context"
 	"net"
 	"net/http"
@@ -11,10 +12,63 @@ import (
 	"testing"
 
 	"github.com/pkg/errors"
+	"github.com/stretchr/testify/require"
+
 	"goa.design/goa/v3/middleware"
 	"goa.design/goa/v3/middleware/xray"
 	"goa.design/goa/v3/middleware/xray/xraytest"
 )
+
+type (
+	unwrapOnlyWriter struct {
+		http.ResponseWriter
+	}
+
+	hijackingWriter struct {
+		http.ResponseWriter
+		conn net.Conn
+		io   *bufio.ReadWriter
+	}
+)
+
+func (w *unwrapOnlyWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func (w *hijackingWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return w.conn, w.io, nil
+}
+
+func TestHTTPSegmentHijack(t *testing.T) {
+	t.Run("nested writers", func(t *testing.T) {
+		conn, peer := net.Pipe()
+		t.Cleanup(func() {
+			require.NoError(t, conn.Close())
+			require.NoError(t, peer.Close())
+		})
+		buffer := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
+		inner := &hijackingWriter{ResponseWriter: httptest.NewRecorder(), conn: conn, io: buffer}
+		segment := &HTTPSegment{
+			Segment: &xray.Segment{Mutex: &sync.Mutex{}},
+			ResponseWriter: &unwrapOnlyWriter{
+				ResponseWriter: &unwrapOnlyWriter{ResponseWriter: inner},
+			},
+		}
+		segment.WriteHeader(http.StatusAccepted)
+		require.Equal(t, http.StatusAccepted, segment.HTTP.Response.Status)
+		gotConn, gotBuffer, err := http.NewResponseController(segment).Hijack()
+		require.NoError(t, err)
+		require.Same(t, conn, gotConn)
+		require.Same(t, buffer, gotBuffer)
+	})
+	t.Run("unsupported writer", func(t *testing.T) {
+		segment := &HTTPSegment{ResponseWriter: httptest.NewRecorder()}
+		conn, buffer, err := http.NewResponseController(segment).Hijack()
+		require.ErrorIs(t, err, http.ErrNotSupported)
+		require.Nil(t, conn)
+		require.Nil(t, buffer)
+	})
+}
 
 func TestRecordError(t *testing.T) {
 	var (

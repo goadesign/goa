@@ -95,12 +95,9 @@ func (s *HTTPSegment) Unwrap() http.ResponseWriter {
 	return s.ResponseWriter
 }
 
-// Hijack supports the http.Hijacker interface.
+// Hijack supports the http.Hijacker interface through nested response writers.
 func (s *HTTPSegment) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	if hijacker, ok := s.ResponseWriter.(http.Hijacker); ok {
-		return hijacker.Hijack()
-	}
-	return nil, nil, fmt.Errorf("xray: inner ResponseWriter cannot be hijacked: %T", s.ResponseWriter)
+	return http.NewResponseController(s.ResponseWriter).Hijack()
 }
 
 // recordStatusCode sets Throttle, Fault, Error
