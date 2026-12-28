@@ -322,7 +322,12 @@ constructor it calls share these names, so a name must be free in both. Server
 request decoders, payload constructors, and path helpers use this today. Client
 request builders and response functions still use a scope shared by the service.
 Command-line flags keep the attribute name even when a server variable needs a
-number.
+number. The one exception is a value whose flag would match an automatic
+`--body`, `--request-id`, or `--stream` flag on the same command. The automatic
+flag keeps its name and the other flag is prefixed with the source of its value:
+`path`, `query`, `header`, or `cookie`, or `auth` for a basic authentication
+credential. For example, a query parameter named `body` becomes `--query-body`
+when the command also has `--body`.
 
 Generated command-line parsers also plan names at the scope that Go checks:
 the complete `ParseEndpoint` function. The parser reserves imported package
