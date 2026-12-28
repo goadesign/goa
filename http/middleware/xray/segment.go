@@ -88,6 +88,13 @@ func (s *HTTPSegment) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// Unwrap returns the wrapped response writer so that http.ResponseController
+// can reach optional interfaces such as http.Flusher, which streaming
+// responses (e.g. server-sent events) rely on.
+func (s *HTTPSegment) Unwrap() http.ResponseWriter {
+	return s.ResponseWriter
+}
+
 // Hijack supports the http.Hijacker interface.
 func (s *HTTPSegment) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if hijacker, ok := s.ResponseWriter.(http.Hijacker); ok {
