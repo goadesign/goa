@@ -1,9 +1,13 @@
 package middleware
 
 import (
+	"bytes"
+	"log"
 	"math"
 	"regexp"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewTraceOptions(t *testing.T) {
@@ -110,5 +114,24 @@ func TestNewTraceOptions(t *testing.T) {
 				NewTraceOptions(DiscardFromTrace(c.Discard))
 			}()
 		}
+	}
+}
+
+func TestWrapLogger(t *testing.T) {
+	cases := []struct {
+		name    string
+		traceID string
+		want    string
+	}{
+		{"with trace ID", "abc", "trace=abc method=GET status=200\n"},
+		{"without trace ID", "", "method=GET status=200\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			logger := WrapLogger(NewLogger(log.New(&buf, "", 0)), c.traceID)
+			require.NoError(t, logger.Log("method", "GET", "status", 200))
+			require.Equal(t, c.want, buf.String())
+		})
 	}
 }
