@@ -17,7 +17,9 @@ func (s *{{ .VarDeclaration.Name }}) {{ .RecvName }}() ({{ .RecvTypeRef }}, erro
 		err error
 	)
 {{- if eq .Type "server" }}
-	{{- template "partial_websocket_upgrade" (upgradeParams .Endpoint .RecvName) }}
+	if err = s.Prepare(); err != nil {
+		return rv, err
+	}
 	{{- if .RecvTypeIsPointer }}
 	if err = s.conn.ReadJSON(&body); err != nil {
 	{{- else }}

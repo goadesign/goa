@@ -193,24 +193,8 @@ func (s *discardCreateServerStream) Close() error {
 var StreamingResultServerStreamSendCode = `// Send streams instances of "streamingresultservice.UserType" to the
 // "StreamingResultMethod" endpoint websocket connection.
 func (s *StreamingResultMethodServerStream) Send(v *streamingresultservice.UserType) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	body := NewStreamingResultMethodResponseBody(res)
@@ -235,26 +219,10 @@ func (s *StreamingResultMethodServerStream) Close() error {
 // close opens the websocket connection when needed, sends its normal close
 // message, and closes it.
 func (s *StreamingResultMethodServerStream) close() error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Close().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
-	if err = s.conn.WriteControl(
+	if err := s.conn.WriteControl(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "server closing connection"),
 		time.Now().Add(time.Second),
@@ -268,52 +236,17 @@ func (s *StreamingResultMethodServerStream) close() error {
 var StreamingResultWithViewsServerStreamSendCode = `// Send streams instances of "streamingresultwithviewsservice.Usertype" to the
 // "StreamingResultWithViewsMethod" endpoint websocket connection.
 func (s *StreamingResultWithViewsMethodServerStream) Send(v *streamingresultwithviewsservice.Usertype) error {
-	view := s.view
-	if view == "" {
-		view = "default"
+	if err := s.Prepare(); err != nil {
+		return err
 	}
-	if s.sentView != "" && view != s.sentView {
-		return goa.InvalidEnumValueError("view", view, []any{s.sentView})
-	}
-	switch view {
-	case "tiny":
-	case "extended":
-	case "default":
-	default:
-		return goa.InvalidEnumValueError("view", view, []any{"tiny", "extended", "default"})
-	}
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		respHdr := make(http.Header)
-		respHdr.Add("goa-view", view)
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, respHdr)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
-	}
-	if s.sentView == "" {
-		s.sentView = view
-	}
-	switch view {
+	switch view := s.sentView; view {
 	case "tiny":
 		res := streamingresultwithviewsservice.NewViewedUsertype(v, "tiny")
 		return s.conn.WriteJSON(NewStreamingResultWithViewsMethodResponseBodyTiny(res.Projected))
 	case "extended":
 		res := streamingresultwithviewsservice.NewViewedUsertype(v, "extended")
 		return s.conn.WriteJSON(NewStreamingResultWithViewsMethodResponseBodyExtended(res.Projected))
-	case "default", "":
+	case "default":
 		res := streamingresultwithviewsservice.NewViewedUsertype(v, "default")
 		return s.conn.WriteJSON(NewStreamingResultWithViewsMethodResponseBody(res.Projected))
 	default:
@@ -443,39 +376,11 @@ func (s *StreamingResultWithViewsMethodServerStream) Close() error {
 // close opens the websocket connection when needed, sends its normal close
 // message, and closes it.
 func (s *StreamingResultWithViewsMethodServerStream) close() error {
-	var err error
-	view := s.view
-	if view == "" {
-		view = "default"
+	// A later view change must not prevent closing an established connection.
+	if err := s.Prepare(); err != nil && s.conn == nil {
+		return err
 	}
-	switch view {
-	case "tiny":
-	case "extended":
-	case "default":
-	default:
-		return goa.InvalidEnumValueError("view", view, []any{"tiny", "extended", "default"})
-	}
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Close().
-	s.once.Do(func() {
-		respHdr := make(http.Header)
-		respHdr.Add("goa-view", view)
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, respHdr)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
-	}
-	if err = s.conn.WriteControl(
+	if err := s.conn.WriteControl(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "server closing connection"),
 		time.Now().Add(time.Second),
@@ -630,24 +535,8 @@ func (s *StreamingResultWithExplicitViewMethodClientStream) RecvWithContext(ctx 
 var StreamingResultWithExplicitViewServerStreamSendCode = `// Send streams instances of "streamingresultwithexplicitviewservice.Usertype"
 // to the "StreamingResultWithExplicitViewMethod" endpoint websocket connection.
 func (s *StreamingResultWithExplicitViewMethodServerStream) Send(v *streamingresultwithexplicitviewservice.Usertype) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := streamingresultwithexplicitviewservice.NewViewedUsertype(v, "extended")
 	body := NewStreamingResultWithExplicitViewMethodResponseBodyExtended(res.Projected)
@@ -667,52 +556,17 @@ var StreamingResultCollectionWithViewsServerStreamSendCode = `// Send streams in
 // "streamingresultcollectionwithviewsservice.UsertypeCollection" to the
 // "StreamingResultCollectionWithViewsMethod" endpoint websocket connection.
 func (s *StreamingResultCollectionWithViewsMethodServerStream) Send(v streamingresultcollectionwithviewsservice.UsertypeCollection) error {
-	view := s.view
-	if view == "" {
-		view = "default"
+	if err := s.Prepare(); err != nil {
+		return err
 	}
-	if s.sentView != "" && view != s.sentView {
-		return goa.InvalidEnumValueError("view", view, []any{s.sentView})
-	}
-	switch view {
-	case "tiny":
-	case "extended":
-	case "default":
-	default:
-		return goa.InvalidEnumValueError("view", view, []any{"tiny", "extended", "default"})
-	}
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		respHdr := make(http.Header)
-		respHdr.Add("goa-view", view)
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, respHdr)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
-	}
-	if s.sentView == "" {
-		s.sentView = view
-	}
-	switch view {
+	switch view := s.sentView; view {
 	case "tiny":
 		res := streamingresultcollectionwithviewsservice.NewViewedUsertypeCollection(v, "tiny")
 		return s.conn.WriteJSON(NewUsertypeResponseTinyCollection(res.Projected))
 	case "extended":
 		res := streamingresultcollectionwithviewsservice.NewViewedUsertypeCollection(v, "extended")
 		return s.conn.WriteJSON(NewUsertypeResponseExtendedCollection(res.Projected))
-	case "default", "":
+	case "default":
 		res := streamingresultcollectionwithviewsservice.NewViewedUsertypeCollection(v, "default")
 		return s.conn.WriteJSON(NewUsertypeResponseCollection(res.Projected))
 	default:
@@ -743,24 +597,8 @@ var StreamingResultCollectionWithExplicitViewServerStreamSendCode = `// Send str
 // "StreamingResultCollectionWithExplicitViewMethod" endpoint websocket
 // connection.
 func (s *StreamingResultCollectionWithExplicitViewMethodServerStream) Send(v streamingresultcollectionwithexplicitviewservice.UsertypeCollection) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := streamingresultcollectionwithexplicitviewservice.NewViewedUsertypeCollection(v, "tiny")
 	body := NewUsertypeResponseTinyCollection(res.Projected)
@@ -852,24 +690,8 @@ func (s *StreamingResultCollectionWithExplicitViewMethodClientStream) RecvWithCo
 var StreamingResultPrimitiveServerStreamSendCode = `// Send streams instances of "string" to the "StreamingResultPrimitiveMethod"
 // endpoint websocket connection.
 func (s *StreamingResultPrimitiveMethodServerStream) Send(v string) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	return s.conn.WriteJSON(res)
@@ -911,24 +733,8 @@ func (s *StreamingResultPrimitiveMethodClientStream) RecvWithContext(ctx context
 var StreamingResultPrimitiveArrayServerStreamSendCode = `// Send streams instances of "[]int32" to the
 // "StreamingResultPrimitiveArrayMethod" endpoint websocket connection.
 func (s *StreamingResultPrimitiveArrayMethodServerStream) Send(v []int32) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	return s.conn.WriteJSON(res)
@@ -972,24 +778,8 @@ func (s *StreamingResultPrimitiveArrayMethodClientStream) RecvWithContext(ctx co
 var StreamingResultPrimitiveMapServerStreamSendCode = `// Send streams instances of "map[int32]string" to the
 // "StreamingResultPrimitiveMapMethod" endpoint websocket connection.
 func (s *StreamingResultPrimitiveMapMethodServerStream) Send(v map[int32]string) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	return s.conn.WriteJSON(res)
@@ -1033,24 +823,8 @@ func (s *StreamingResultPrimitiveMapMethodClientStream) RecvWithContext(ctx cont
 var StreamingResultUserTypeArrayServerStreamSendCode = `// Send streams instances of "[]*streamingresultusertypearrayservice.UserType"
 // to the "StreamingResultUserTypeArrayMethod" endpoint websocket connection.
 func (s *StreamingResultUserTypeArrayMethodServerStream) Send(v []*streamingresultusertypearrayservice.UserType) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	body := NewStreamingResultUserTypeArrayMethodResponseBody(res)
@@ -1099,24 +873,8 @@ var StreamingResultUserTypeMapServerStreamSendCode = `// Send streams instances 
 // "map[string]*streamingresultusertypemapservice.UserType" to the
 // "StreamingResultUserTypeMapMethod" endpoint websocket connection.
 func (s *StreamingResultUserTypeMapMethodServerStream) Send(v map[string]*streamingresultusertypemapservice.UserType) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	body := NewStreamingResultUserTypeMapMethodResponseBody(res)
@@ -1269,6 +1027,9 @@ var StreamingPayloadServerStreamSendCode = `// SendAndClose streams instances of
 // "StreamingPayloadMethod" endpoint websocket connection and closes the
 // connection.
 func (s *StreamingPayloadMethodServerStream) SendAndClose(v *streamingpayloadservice.UserType) error {
+	if err := s.Prepare(); err != nil {
+		return err
+	}
 	defer s.conn.Close()
 	res := v
 	body := NewStreamingPayloadMethodResponseBody(res)
@@ -1291,23 +1052,8 @@ func (s *StreamingPayloadMethodServerStream) Recv() (*streamingpayloadservice.Re
 		msg *StreamingPayloadMethodStreamingBody
 		err error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&msg); err != nil {
 		return rv, err
@@ -1547,23 +1293,8 @@ func (s *StreamingPayloadNoResultMethodServerStream) Recv() (string, error) {
 		msg *string
 		err error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&msg); err != nil {
 		return rv, err
@@ -1593,26 +1324,10 @@ func (s *StreamingPayloadNoResultMethodServerStream) Close() error {
 // close opens the websocket connection when needed, sends its normal close
 // message, and closes it.
 func (s *StreamingPayloadNoResultMethodServerStream) close() error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Close().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
-	if err = s.conn.WriteControl(
+	if err := s.conn.WriteControl(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "server closing connection"),
 		time.Now().Add(time.Second),
@@ -1653,6 +1368,9 @@ var StreamingPayloadResultWithExplicitViewServerStreamSendCode = `// SendAndClos
 // "StreamingPayloadResultWithExplicitViewMethod" endpoint websocket connection
 // and closes the connection.
 func (s *StreamingPayloadResultWithExplicitViewMethodServerStream) SendAndClose(v *streamingpayloadresultwithexplicitviewservice.Usertype) error {
+	if err := s.Prepare(); err != nil {
+		return err
+	}
 	defer s.conn.Close()
 	res := streamingpayloadresultwithexplicitviewservice.NewViewedUsertype(v, "extended")
 	body := NewStreamingPayloadResultWithExplicitViewMethodResponseBodyExtended(res.Projected)
@@ -1676,23 +1394,8 @@ func (s *StreamingPayloadResultWithExplicitViewMethodServerStream) Recv() (float
 		msg *float32
 		err error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&msg); err != nil {
 		return rv, err
@@ -1771,6 +1474,9 @@ var StreamingPayloadResultCollectionWithExplicitViewServerStreamSendCode = `// S
 // to the "StreamingPayloadResultCollectionWithExplicitViewMethod" endpoint
 // websocket connection and closes the connection.
 func (s *StreamingPayloadResultCollectionWithExplicitViewMethodServerStream) SendAndClose(v streamingpayloadresultcollectionwithexplicitviewservice.UsertypeCollection) error {
+	if err := s.Prepare(); err != nil {
+		return err
+	}
 	defer s.conn.Close()
 	res := streamingpayloadresultcollectionwithexplicitviewservice.NewViewedUsertypeCollection(v, "tiny")
 	body := NewUsertypeResponseTinyCollection(res.Projected)
@@ -1795,23 +1501,8 @@ func (s *StreamingPayloadResultCollectionWithExplicitViewMethodServerStream) Rec
 		msg *any
 		err error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&msg); err != nil {
 		return rv, err
@@ -1891,6 +1582,9 @@ var StreamingPayloadPrimitiveServerStreamSendCode = `// SendAndClose streams ins
 // "StreamingPayloadPrimitiveMethod" endpoint websocket connection and closes
 // the connection.
 func (s *StreamingPayloadPrimitiveMethodServerStream) SendAndClose(v string) error {
+	if err := s.Prepare(); err != nil {
+		return err
+	}
 	defer s.conn.Close()
 	res := v
 	return s.conn.WriteJSON(res)
@@ -1912,23 +1606,8 @@ func (s *StreamingPayloadPrimitiveMethodServerStream) Recv() (string, error) {
 		msg *string
 		err error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&msg); err != nil {
 		return rv, err
@@ -1996,6 +1675,9 @@ var StreamingPayloadPrimitiveArrayServerStreamSendCode = `// SendAndClose stream
 // "StreamingPayloadPrimitiveArrayMethod" endpoint websocket connection and
 // closes the connection.
 func (s *StreamingPayloadPrimitiveArrayMethodServerStream) SendAndClose(v []string) error {
+	if err := s.Prepare(); err != nil {
+		return err
+	}
 	defer s.conn.Close()
 	res := v
 	return s.conn.WriteJSON(res)
@@ -2017,23 +1699,8 @@ func (s *StreamingPayloadPrimitiveArrayMethodServerStream) Recv() ([]int32, erro
 		body []int32
 		err  error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&body); err != nil {
 		return rv, err
@@ -2103,6 +1770,9 @@ var StreamingPayloadPrimitiveMapServerStreamSendCode = `// SendAndClose streams 
 // "StreamingPayloadPrimitiveMapMethod" endpoint websocket connection and
 // closes the connection.
 func (s *StreamingPayloadPrimitiveMapMethodServerStream) SendAndClose(v map[int]int) error {
+	if err := s.Prepare(); err != nil {
+		return err
+	}
 	defer s.conn.Close()
 	res := v
 	return s.conn.WriteJSON(res)
@@ -2124,23 +1794,8 @@ func (s *StreamingPayloadPrimitiveMapMethodServerStream) Recv() (map[string]int3
 		body map[string]int32
 		err  error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&body); err != nil {
 		return rv, err
@@ -2210,6 +1865,9 @@ var StreamingPayloadUserTypeArrayServerStreamSendCode = `// SendAndClose streams
 // "StreamingPayloadUserTypeArrayMethod" endpoint websocket connection and
 // closes the connection.
 func (s *StreamingPayloadUserTypeArrayMethodServerStream) SendAndClose(v string) error {
+	if err := s.Prepare(); err != nil {
+		return err
+	}
 	defer s.conn.Close()
 	res := v
 	return s.conn.WriteJSON(res)
@@ -2232,23 +1890,8 @@ func (s *StreamingPayloadUserTypeArrayMethodServerStream) Recv() ([]*streamingpa
 		body []*RequestType
 		err  error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&body); err != nil {
 		return rv, err
@@ -2322,6 +1965,9 @@ var StreamingPayloadUserTypeMapServerStreamSendCode = `// SendAndClose streams i
 // "StreamingPayloadUserTypeMapMethod" endpoint websocket connection and closes
 // the connection.
 func (s *StreamingPayloadUserTypeMapMethodServerStream) SendAndClose(v []string) error {
+	if err := s.Prepare(); err != nil {
+		return err
+	}
 	defer s.conn.Close()
 	res := v
 	return s.conn.WriteJSON(res)
@@ -2344,23 +1990,8 @@ func (s *StreamingPayloadUserTypeMapMethodServerStream) Recv() (map[string]*stre
 		body map[string]*RequestType
 		err  error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&body); err != nil {
 		return rv, err
@@ -2497,24 +2128,8 @@ func NewBidirectionalStreamingMethodHandler(
 var BidirectionalStreamingServerStreamSendCode = `// Send streams instances of "bidirectionalstreamingservice.UserType" to the
 // "BidirectionalStreamingMethod" endpoint websocket connection.
 func (s *BidirectionalStreamingMethodServerStream) Send(v *bidirectionalstreamingservice.UserType) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	body := NewBidirectionalStreamingMethodResponseBody(res)
@@ -2537,23 +2152,8 @@ func (s *BidirectionalStreamingMethodServerStream) Recv() (*bidirectionalstreami
 		msg *BidirectionalStreamingMethodStreamingBody
 		err error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&msg); err != nil {
 		return rv, err
@@ -2584,26 +2184,10 @@ func (s *BidirectionalStreamingMethodServerStream) Close() error {
 // close opens the websocket connection when needed, sends its normal close
 // message, and closes it.
 func (s *BidirectionalStreamingMethodServerStream) close() error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Close().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
-	if err = s.conn.WriteControl(
+	if err := s.conn.WriteControl(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "server closing connection"),
 		time.Now().Add(time.Second),
@@ -2770,26 +2354,10 @@ func (s *BidirectionalStreamingNoPayloadMethodServerStream) Close() error {
 // close opens the websocket connection when needed, sends its normal close
 // message, and closes it.
 func (s *BidirectionalStreamingNoPayloadMethodServerStream) close() error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Close().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
-	if err = s.conn.WriteControl(
+	if err := s.conn.WriteControl(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "server closing connection"),
 		time.Now().Add(time.Second),
@@ -2890,24 +2458,8 @@ var BidirectionalStreamingResultWithExplicitViewServerStreamSendCode = `// Send 
 // "BidirectionalStreamingResultWithExplicitViewMethod" endpoint websocket
 // connection.
 func (s *BidirectionalStreamingResultWithExplicitViewMethodServerStream) Send(v *bidirectionalstreamingresultwithexplicitviewservice.Usertype) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := bidirectionalstreamingresultwithexplicitviewservice.NewViewedUsertype(v, "extended")
 	body := NewBidirectionalStreamingResultWithExplicitViewMethodResponseBodyExtended(res.Projected)
@@ -2932,23 +2484,8 @@ func (s *BidirectionalStreamingResultWithExplicitViewMethodServerStream) Recv() 
 		msg *float32
 		err error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&msg); err != nil {
 		return rv, err
@@ -3021,24 +2558,8 @@ var BidirectionalStreamingResultCollectionWithExplicitViewServerStreamSendCode =
 // to the "BidirectionalStreamingResultCollectionWithExplicitViewMethod"
 // endpoint websocket connection.
 func (s *BidirectionalStreamingResultCollectionWithExplicitViewMethodServerStream) Send(v bidirectionalstreamingresultcollectionwithexplicitviewservice.UsertypeCollection) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := bidirectionalstreamingresultcollectionwithexplicitviewservice.NewViewedUsertypeCollection(v, "tiny")
 	body := NewUsertypeResponseTinyCollection(res.Projected)
@@ -3063,23 +2584,8 @@ func (s *BidirectionalStreamingResultCollectionWithExplicitViewMethodServerStrea
 		msg *any
 		err error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&msg); err != nil {
 		return rv, err
@@ -3150,24 +2656,8 @@ func (s *BidirectionalStreamingResultCollectionWithExplicitViewMethodClientStrea
 var BidirectionalStreamingPrimitiveServerStreamSendCode = `// Send streams instances of "string" to the
 // "BidirectionalStreamingPrimitiveMethod" endpoint websocket connection.
 func (s *BidirectionalStreamingPrimitiveMethodServerStream) Send(v string) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	return s.conn.WriteJSON(res)
@@ -3189,23 +2679,8 @@ func (s *BidirectionalStreamingPrimitiveMethodServerStream) Recv() (string, erro
 		msg *string
 		err error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&msg); err != nil {
 		return rv, err
@@ -3267,24 +2742,8 @@ func (s *BidirectionalStreamingPrimitiveMethodClientStream) RecvWithContext(ctx 
 var BidirectionalStreamingPrimitiveArrayServerStreamSendCode = `// Send streams instances of "[]string" to the
 // "BidirectionalStreamingPrimitiveArrayMethod" endpoint websocket connection.
 func (s *BidirectionalStreamingPrimitiveArrayMethodServerStream) Send(v []string) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	return s.conn.WriteJSON(res)
@@ -3306,23 +2765,8 @@ func (s *BidirectionalStreamingPrimitiveArrayMethodServerStream) Recv() ([]int32
 		body []int32
 		err  error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&body); err != nil {
 		return rv, err
@@ -3384,24 +2828,8 @@ func (s *BidirectionalStreamingPrimitiveArrayMethodClientStream) RecvWithContext
 var BidirectionalStreamingPrimitiveMapServerStreamSendCode = `// Send streams instances of "map[int]int" to the
 // "BidirectionalStreamingPrimitiveMapMethod" endpoint websocket connection.
 func (s *BidirectionalStreamingPrimitiveMapMethodServerStream) Send(v map[int]int) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	return s.conn.WriteJSON(res)
@@ -3423,23 +2851,8 @@ func (s *BidirectionalStreamingPrimitiveMapMethodServerStream) Recv() (map[strin
 		body map[string]int32
 		err  error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&body); err != nil {
 		return rv, err
@@ -3502,24 +2915,8 @@ var BidirectionalStreamingUserTypeArrayServerStreamSendCode = `// Send streams i
 // "[]*bidirectionalstreamingusertypearrayservice.ResultType" to the
 // "BidirectionalStreamingUserTypeArrayMethod" endpoint websocket connection.
 func (s *BidirectionalStreamingUserTypeArrayMethodServerStream) Send(v []*bidirectionalstreamingusertypearrayservice.ResultType) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	body := NewBidirectionalStreamingUserTypeArrayMethodResponseBody(res)
@@ -3544,23 +2941,8 @@ func (s *BidirectionalStreamingUserTypeArrayMethodServerStream) Recv() ([]*bidir
 		body []*RequestType
 		err  error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&body); err != nil {
 		return rv, err
@@ -3630,24 +3012,8 @@ var BidirectionalStreamingUserTypeMapServerStreamSendCode = `// Send streams ins
 // "map[string]*bidirectionalstreamingusertypemapservice.ResultType" to the
 // "BidirectionalStreamingUserTypeMapMethod" endpoint websocket connection.
 func (s *BidirectionalStreamingUserTypeMapMethodServerStream) Send(v map[string]*bidirectionalstreamingusertypemapservice.ResultType) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	body := NewBidirectionalStreamingUserTypeMapMethodResponseBody(res)
@@ -3672,23 +3038,8 @@ func (s *BidirectionalStreamingUserTypeMapMethodServerStream) Recv() (map[string
 		body map[string]*RequestType
 		err  error
 	)
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Recv().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return rv, s.upgradeErr
+	if err = s.Prepare(); err != nil {
+		return rv, err
 	}
 	if err = s.conn.ReadJSON(&body); err != nil {
 		return rv, err

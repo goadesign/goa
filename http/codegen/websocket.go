@@ -334,13 +334,17 @@ func serverWSSections(data *ServiceData) []*codegen.SectionTemplate {
 	})
 	for _, e := range data.Endpoints {
 		if e.ServerWebSocket != nil {
+			sections = append(sections, &codegen.SectionTemplate{
+				Name:   "server-websocket-prepare",
+				Source: httpTemplates.Read(websocketPrepareT),
+				Data:   e.ServerWebSocket,
+			})
 			if e.ServerWebSocket.SendTypeRef != "" {
 				sections = append(sections, &codegen.SectionTemplate{
 					Name:   "server-websocket-send",
-					Source: httpTemplates.Read(websocketSendT, websocketUpgradeP),
+					Source: httpTemplates.Read(websocketSendT),
 					Data:   e.ServerWebSocket,
 					FuncMap: map[string]any{
-						"upgradeParams":      upgradeParams,
 						"viewedServerBody":   viewedServerBody,
 						"isClientStreamKind": isClientStreamKind,
 					},
@@ -350,10 +354,9 @@ func serverWSSections(data *ServiceData) []*codegen.SectionTemplate {
 			case expr.ClientStreamKind, expr.BidirectionalStreamKind:
 				sections = append(sections, &codegen.SectionTemplate{
 					Name:   "server-websocket-recv",
-					Source: httpTemplates.Read(websocketRecvT, websocketUpgradeP),
+					Source: httpTemplates.Read(websocketRecvT),
 					Data:   e.ServerWebSocket,
 					FuncMap: map[string]any{
-						"upgradeParams":      upgradeParams,
 						"isClientStreamKind": isClientStreamKind,
 					},
 				})
@@ -361,12 +364,8 @@ func serverWSSections(data *ServiceData) []*codegen.SectionTemplate {
 			if e.ServerWebSocket.MustClose {
 				sections = append(sections, &codegen.SectionTemplate{
 					Name:   "server-websocket-close",
-					Source: httpTemplates.Read(websocketCloseT, websocketUpgradeP),
+					Source: httpTemplates.Read(websocketCloseT),
 					Data:   e.ServerWebSocket,
-					FuncMap: map[string]any{
-						"upgradeParams":      upgradeParams,
-						"isClientStreamKind": isClientStreamKind,
-					},
 				})
 			}
 			if e.Method.ViewedResult != nil && e.Method.ViewedResult.ViewName == "" {
@@ -420,10 +419,9 @@ func clientWSSections(data *ServiceData) []*codegen.SectionTemplate {
 			if e.ClientWebSocket.RecvTypeRef != "" {
 				sections = append(sections, &codegen.SectionTemplate{
 					Name:   "client-websocket-recv",
-					Source: httpTemplates.Read(websocketRecvT, websocketUpgradeP),
+					Source: httpTemplates.Read(websocketRecvT),
 					Data:   e.ClientWebSocket,
 					FuncMap: map[string]any{
-						"upgradeParams":      upgradeParams,
 						"isClientStreamKind": isClientStreamKind,
 					},
 				})
@@ -432,10 +430,9 @@ func clientWSSections(data *ServiceData) []*codegen.SectionTemplate {
 			case expr.ClientStreamKind, expr.BidirectionalStreamKind:
 				sections = append(sections, &codegen.SectionTemplate{
 					Name:   "client-websocket-send",
-					Source: httpTemplates.Read(websocketSendT, websocketUpgradeP),
+					Source: httpTemplates.Read(websocketSendT),
 					Data:   e.ClientWebSocket,
 					FuncMap: map[string]any{
-						"upgradeParams":      upgradeParams,
 						"viewedServerBody":   viewedServerBody,
 						"isClientStreamKind": isClientStreamKind,
 					},
@@ -443,10 +440,9 @@ func clientWSSections(data *ServiceData) []*codegen.SectionTemplate {
 			}
 			if e.ClientWebSocket.MustClose {
 				sections = append(sections, &codegen.SectionTemplate{
-					Name:    "client-websocket-close",
-					Source:  httpTemplates.Read(websocketCloseT),
-					Data:    e.ClientWebSocket,
-					FuncMap: map[string]any{"upgradeParams": upgradeParams},
+					Name:   "client-websocket-close",
+					Source: httpTemplates.Read(websocketCloseT),
+					Data:   e.ClientWebSocket,
 				})
 			}
 			if e.Method.ViewedResult != nil && e.Method.ViewedResult.ViewName == "" {

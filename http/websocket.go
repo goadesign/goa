@@ -8,6 +8,23 @@ import (
 )
 
 type (
+	// WebSocketPreparer is implemented by generated HTTP server streams.
+	// A handler can use a type assertion to start connection hooks such as
+	// heartbeats while it waits for the first message. Call Prepare after
+	// application checks and any SetView call: a successful upgrade commits
+	// the response and fixes the result view.
+	//
+	//	if p, ok := stream.(goahttp.WebSocketPreparer); ok {
+	//		if err := p.Prepare(); err != nil {
+	//			return err
+	//		}
+	//	}
+	WebSocketPreparer interface {
+		// Prepare upgrades and configures the connection without sending a
+		// message. Repeated calls reuse the result of the first upgrade.
+		Prepare() error
+	}
+
 	// Upgrader is an HTTP connection that is able to upgrade to websocket.
 	Upgrader interface {
 		// Upgrade upgrades the HTTP connection to the websocket protocol.
