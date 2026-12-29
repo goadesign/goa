@@ -87,6 +87,17 @@ func (r *GRPCResponseExpr) Validate(e *GRPCEndpointExpr) *eval.ValidationErrors 
 		verr.Merge(validateMetadata(r.Trailers, e.MethodExpr.Result, e, false))
 	}
 
+	// Stream sends, including SendAndClose on a client stream, bypass the
+	// unary response encoder that writes headers and trailers.
+	if e.MethodExpr.IsStreaming() {
+		if hasHeaders {
+			verr.Add(e, "streaming method cannot map result attributes to gRPC headers. Use Field to include them in the response message instead.")
+		}
+		if hasTrailers {
+			verr.Add(e, "streaming method cannot map result attributes to gRPC trailers. Use Field to include them in the response message instead.")
+		}
+	}
+
 	if robj := AsObject(e.MethodExpr.Result.Type); robj != nil {
 		switch {
 		case hasMessage && hasHeaders:
