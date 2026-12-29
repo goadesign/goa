@@ -29,11 +29,21 @@ import (
 // client, which name one variable for each metadata value too. Only the Go
 // compiler can prove that no declaration is repeated or hidden.
 func TestRequestMetadataLocalNamesCompile(t *testing.T) {
-	names := generatedServerNames(t, renderMetadataNamesModule(t, nil))
+	names := generatedNames(t, renderRequestNamesModule(t, nil), "server")
 	for _, name := range []string{"ctx", "v", "md", "message", "ok", "err", "err2", "vals", "payload", "i", "rv", "pv", "goa", "goagrpc", "metadata", "namespb", "strconv", "utf8", "shared", "envelope", "body"} {
 		require.Contains(t, names, name, "the first service must exercise every template branch")
 	}
-	compileProtobufDescriptorModule(t, renderMetadataNamesModule(t, names))
+	compileProtobufDescriptorModule(t, renderRequestNamesModule(t, names))
+}
+
+// TestResponseMetadataLocalNamesCompile does the same for response headers and
+// trailers, which client response decoders read and pass to result constructors.
+func TestResponseMetadataLocalNamesCompile(t *testing.T) {
+	names := generatedNames(t, renderResponseNamesModule(t, nil), "client")
+	for _, name := range []string{"ctx", "v", "hdr", "trlr", "message", "ok", "err", "err2", "vals", "view", "res", "vres", "result", "i", "rv", "pv", "goa", "goagrpc", "metadata", "namespb", "namesviews", "strconv", "utf8", "shared"} {
+		require.Contains(t, names, name, "the first service must exercise every template branch")
+	}
+	compileProtobufDescriptorModule(t, renderResponseNamesModule(t, names))
 }
 
 // TestRequestMetadataFlags checks the flag of each metadata attribute. A renamed
@@ -116,36 +126,18 @@ func TestRequestMetadataConversionErrorKeepsAttributeName(t *testing.T) {
 	assert.Contains(t, code, `goa.InvalidFieldTypeError("vals", vals2Raw, "array of integers")`)
 }
 
-// renderMetadataNamesModule writes a service whose methods together use every
+// renderRequestNamesModule writes a service whose methods together use every
 // variable that a request decoder template can declare, and returns its module
 // directory. Each method also reads one more metadata value for each extra name.
-func renderMetadataNamesModule(t *testing.T, extra []string) string {
+func renderRequestNamesModule(t *testing.T, extra []string) string {
 	t.Helper()
-	root := expr.RunDSL(t, func() {
+	return renderNamesModule(t, expr.RunDSL(t, func() {
 		// Only the payload constructor imports the package of this type.
 		shared := dsl.Type("BaseShared", dsl.String, func() {
 			dsl.Meta("struct:pkg:path", "shared")
 		})
-		notEmpty := func() {
-			dsl.MinLength(1)
-		}
-		positive := func() {
-			dsl.Minimum(1)
-		}
 		dsl.Service("names", func() {
-			for _, kind := range []struct {
-				name       string
-				dataType   any
-				validation func()
-				required   bool
-			}{
-				{"text", dsl.String, notEmpty, true},
-				{"optional_text", dsl.String, notEmpty, false},
-				{"number", dsl.Int, positive, true},
-				{"optional_number", dsl.Int, positive, false},
-				{"numbers", dsl.ArrayOf(dsl.Int), notEmpty, true},
-				{"texts", dsl.ArrayOf(dsl.String), notEmpty, false},
-			} {
+			for _, kind := range metadataNameKinds() {
 				for _, request := range []string{"message", "metadata", "stream"} {
 					dsl.Method(kind.name+"_"+request, func() {
 						attributes := append([]string{"base_value"}, extra...)
@@ -158,7 +150,9 @@ func renderMetadataNamesModule(t *testing.T, extra []string) string {
 								dsl.Required(attributes...)
 							}
 							if request != "metadata" {
-								dsl.Field(1, "base_text", dsl.String, notEmpty)
+								dsl.Field(1, "base_text", dsl.String, func() {
+									dsl.MinLength(1)
+								})
 							}
 						})
 						if request == "stream" {
@@ -177,7 +171,135 @@ func renderMetadataNamesModule(t *testing.T, extra []string) string {
 				}
 			}
 		})
-	})
+	}))
+}
+
+// renderResponseNamesModule writes a service whose methods together use every
+// variable that a response decoder template can declare, and returns its module
+// directory. Each method also returns one more header or trailer for each extra
+// name.
+func renderResponseNamesModule(t *testing.T, extra []string) string {
+	t.Helper()
+	attribute := func(name string) {
+		dsl.Attribute(name)
+	}
+	each := func(names []string, declare func(string)) func() {
+		return func() {
+			for _, name := range names {
+				declare(name)
+			}
+		}
+	}
+	return renderNamesModule(t, expr.RunDSL(t, func() {
+		type method struct {
+			name              string
+			result            any
+			headers, trailers []string
+		}
+		var methods []method
+		shared := dsl.Type("BaseShared", dsl.String, func() {
+			dsl.Meta("struct:pkg:path", "shared")
+		})
+		text := func() {
+			dsl.Field(1, "base_text", dsl.String, func() {
+				dsl.MinLength(1)
+			})
+		}
+		for _, kind := range metadataNameKinds() {
+			names := append([]string{"base_value"}, extra...)
+			values := each(names, func(name string) {
+				dsl.Attribute(name, kind.dataType, kind.validation)
+				if kind.required {
+					dsl.Required(name)
+				}
+			})
+			all := append([]string{"base_shared"}, names...)
+			methods = append(methods,
+				method{name: kind.name + "_header", headers: all, result: func() {
+					values()
+					text()
+					dsl.Attribute("base_shared", shared)
+				}},
+				method{name: kind.name + "_trailer", trailers: all, result: func() {
+					values()
+					dsl.Attribute("base_shared", shared)
+				}},
+			)
+			if kind.required {
+				continue // Views do not support required headers.
+			}
+			// Headers and trailers are variables of the same function. Splitting
+			// the sorted names checks that neighbors such as err and err2 do not
+			// clash when one is a header and the other is a trailer.
+			viewed := method{name: kind.name + "_viewed"}
+			for index, name := range names {
+				if index%2 == 0 {
+					viewed.headers = append(viewed.headers, name)
+				} else {
+					viewed.trailers = append(viewed.trailers, name)
+				}
+			}
+			viewed.result = dsl.ResultType("application/vnd.names."+kind.name, func() {
+				dsl.Attributes(func() {
+					values()
+					text()
+				})
+				dsl.View("default", each(append([]string{"base_text"}, names...), attribute))
+				dsl.View("tiny", each(names, attribute))
+			})
+			methods = append(methods, viewed)
+		}
+		dsl.Service("names", func() {
+			for _, method := range methods {
+				dsl.Method(method.name, func() {
+					dsl.Result(method.result)
+					dsl.GRPC(func() {
+						dsl.Response(dsl.CodeOK, func() {
+							if len(method.headers) > 0 {
+								dsl.Headers(each(method.headers, attribute))
+							}
+							if len(method.trailers) > 0 {
+								dsl.Trailers(each(method.trailers, attribute))
+							}
+						})
+					})
+				})
+			}
+		})
+	}))
+}
+
+// metadataNameKind describes one way that generated code reads a metadata value.
+type metadataNameKind struct {
+	name       string
+	dataType   any
+	validation func()
+	required   bool
+}
+
+// metadataNameKinds returns the kinds that together select every branch of the
+// templates that read a metadata value.
+func metadataNameKinds() []metadataNameKind {
+	notEmpty := func() {
+		dsl.MinLength(1)
+	}
+	positive := func() {
+		dsl.Minimum(1)
+	}
+	return []metadataNameKind{
+		{"text", dsl.String, notEmpty, true},
+		{"optional_text", dsl.String, notEmpty, false},
+		{"number", dsl.Int, positive, true},
+		{"optional_number", dsl.Int, positive, false},
+		{"numbers", dsl.ArrayOf(dsl.Int), notEmpty, true},
+		{"texts", dsl.ArrayOf(dsl.String), notEmpty, false},
+	}
+}
+
+// renderNamesModule writes every file generated for the only service of root and
+// returns the module directory.
+func renderNamesModule(t *testing.T, root *expr.RootExpr) string {
+	t.Helper()
 	generation, servicePlans := grpcServicePlans(t, []*expr.RootExpr{root})
 	plans, err := NewPlans(generation, PlanInput{Root: root, Service: servicePlans[0]})
 	require.NoError(t, err)
@@ -192,14 +314,14 @@ func renderMetadataNamesModule(t *testing.T, extra []string) string {
 	return directory
 }
 
-// generatedServerNames returns the sorted names that a design attribute can
-// produce and that the request decoders and payload constructors in directory
-// use for a variable, parameter, or package.
-func generatedServerNames(t *testing.T, directory string) []string {
+// generatedNames returns the sorted names that a design attribute can produce and
+// that the decoders and constructors of the given side, client or server, use for
+// a variable, parameter, or package.
+func generatedNames(t *testing.T, directory, side string) []string {
 	t.Helper()
 	names := make(map[string]struct{})
 	for _, file := range []string{"encode_decode.go", "types.go"} {
-		path := filepath.Join(directory, codegen.Gendir, "grpc", "names", "server", file)
+		path := filepath.Join(directory, codegen.Gendir, "grpc", "names", side, file)
 		parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 		require.NoError(t, err)
 		ast.Inspect(parsed, func(node ast.Node) bool {

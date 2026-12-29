@@ -1,10 +1,12 @@
-// This file chooses the names of variables that hold request metadata inside
-// generated gRPC functions. Goa selects every name before it renders
-// validation code, constructor arguments, or templates, so each use reads the
-// same final name.
+// This file chooses the names of variables that hold request metadata, response
+// headers, and response trailers inside generated gRPC functions. Goa selects
+// every name before it renders validation code, constructor arguments, or
+// templates, so each use reads the same final name.
 package codegen
 
 import (
+	"slices"
+
 	"goa.design/goa/v3/codegen"
 	"goa.design/goa/v3/expr"
 	"goa.design/goa/v3/internal/cliflag"
@@ -35,10 +37,40 @@ func (d *ServicesData) requestMetadataScope(sd *ServiceData, metadata *expr.Mapp
 // TestRequestMetadataLocalNamesCompile reads the generated functions and fails
 // if a template declares a variable that is missing here.
 func requestMetadataLocals(metadata []*grpcMetadataPlan, hasMessage bool) []string {
-	locals := []string{"ctx", "v", "md", "err", "vals", "payload"}
+	locals := append([]string{"ctx", "v", "md", "err", "vals", "payload"}, metadataConversionLocals(metadata)...)
 	if hasMessage {
 		locals = append(locals, requestMessageVar, "ok")
 	}
+	return locals
+}
+
+// responseMetadataScope returns a scope holding the names that header and
+// trailer variables must avoid in a client response decoder. The result
+// constructor called by the decoder takes the same variables as parameters, so
+// the scope covers both functions, and headers and trailers share it. viewed
+// reports whether the method returns a result type.
+func (d *ServicesData) responseMetadataScope(sd *ServiceData, response *expr.GRPCResponseExpr, viewed bool) *codegen.NameScope {
+	metadata := slices.Concat(d.metadataPlans[response.Headers], d.metadataPlans[response.Trailers])
+	reserved := responseMetadataLocals(metadata, viewed)
+	return localname.Scope(append(reserved, d.importNames(sd, "client/encode_decode.go")...)...)
+}
+
+// responseMetadataLocals returns the variables that the templates of a client
+// response decoder and its result constructor declare next to the header and
+// trailer variables. It follows the same rules as requestMetadataLocals, and
+// TestResponseMetadataLocalNamesCompile checks it the same way.
+func responseMetadataLocals(metadata []*grpcMetadataPlan, viewed bool) []string {
+	locals := append([]string{"ctx", "v", "hdr", "trlr", "err", "vals", "message", "ok", "res", "result"}, metadataConversionLocals(metadata)...)
+	if viewed {
+		locals = append(locals, "view", "vres")
+	}
+	return locals
+}
+
+// metadataConversionLocals returns the variables declared by the templates that
+// convert metadata text to the types of the given fields.
+func metadataConversionLocals(metadata []*grpcMetadataPlan) []string {
+	var locals []string
 	for _, field := range metadata {
 		switch {
 		case expr.IsArray(field.wire.Type):
