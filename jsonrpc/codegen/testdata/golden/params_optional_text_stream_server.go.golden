@@ -1,17 +1,17 @@
 // StreamOptionalTextServerStream implements the
-// params.StreamOptionalTextServerStream interface using Server-Sent Events.
+// params2.StreamOptionalTextServerStream interface using Server-Sent Events.
 type StreamOptionalTextServerStream struct {
 	// sseServerStream writes JSON-RPC messages as server-sent events.
 	sseServerStream
 }
 
 // Send streams instances of "OptionalTextEvent".
-func (s *StreamOptionalTextServerStream) Send(event *params.OptionalTextEvent) error {
+func (s *StreamOptionalTextServerStream) Send(event *params2.OptionalTextEvent) error {
 	return s.SendWithContext(context.Background(), event)
 }
 
 // SendWithContext streams instances of "OptionalTextEvent" with context.
-func (s *StreamOptionalTextServerStream) SendWithContext(ctx context.Context, event *params.OptionalTextEvent) error {
+func (s *StreamOptionalTextServerStream) SendWithContext(ctx context.Context, event *params2.OptionalTextEvent) error {
 	result := event
 
 	message := jsonrpc.MakeNotification(

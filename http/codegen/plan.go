@@ -1378,6 +1378,17 @@ func planImports(generation *codegen.Generation, transport transportKind, plans 
 				generation.Package(clientPath),
 				generation.Package(serverPath),
 			} {
+				// These names are declared by the shared HTTP and JSON-RPC
+				// templates in functions that refer to generated imports.
+				if err := outputPackage.ReserveImportLocals(
+					"acceptHeader", "body", "c", "cancel", "configurer", "ctx",
+					"decodeRequest", "decoder", "encodeError", "encodeResponse", "encoder", "endpoint",
+					"err", "err2", "errhandler", "formatter", "h", "mux", "ok", "p",
+					"payload", "r", "req", "res", "resp", "result", "s", "stream",
+					"upgrader", "v", "view", "vres", "w",
+				); err != nil {
+					return err
+				}
 				side := "server"
 				if index == 0 {
 					side = "client"

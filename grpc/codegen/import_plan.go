@@ -142,6 +142,17 @@ func planGRPCImports(generation *codegen.Generation, plan *Plan) error {
 		protobufPath := path.Join(generation.GenPkg(), "grpc", pathName, pbPkgName)
 		client := generation.Package(clientPath)
 		server := generation.Package(serverPath)
+		for _, output := range []*codegen.GeneratedPackage{client, server} {
+			// The codecs and transport templates use these fixed names
+			// in the same functions as generated package qualifiers.
+			if err := output.ReserveImportLocals(
+				"body", "c", "ctx", "err", "err2", "hdr", "md", requestMessageVar,
+				"ok", "payload", "proj", "req", "res", "resp", "result", "s", "stream",
+				"trlr", "v", "vals", "view", "vres",
+			); err != nil {
+				return err
+			}
+		}
 		protobufImport := codegen.NewImport(pathName+"pb", protobufPath)
 		allReferences := grpcEndpointAttributes(service.GRPCEndpoints...)
 		errorReferences := grpcErrorAttributes(service.GRPCEndpoints...)

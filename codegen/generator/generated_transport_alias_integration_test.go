@@ -76,6 +76,126 @@ func TestGeneratedTransportPackagesCompileWithServiceAliasCollisions(t *testing.
 	runGeneratedTests(t, dir)
 }
 
+// TestGeneratedTransportServiceQualifiersAvoidLocals compiles each transport's
+// client and server when a service name matches a fixed local in its code.
+func TestGeneratedTransportServiceQualifiersAvoidLocals(t *testing.T) {
+	cases := []struct {
+		transport string
+		services  []string
+		configure func(string)
+	}{
+		{"HTTP", []string{"encoder", "body", "ordinary"}, func(name string) {
+			dsl.HTTP(func() {
+				dsl.POST("/" + name)
+			})
+		}},
+		{"JSON-RPC", []string{"endpoint", "params", "ordinary"}, func(string) {
+			dsl.JSONRPC(func() {
+				dsl.Param("text")
+			})
+		}},
+		{"gRPC", []string{"message", "md", "ordinary"}, func(string) {
+			dsl.GRPC(func() {
+				dsl.Metadata(func() {
+					dsl.Attribute("text")
+				})
+			})
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.transport, func(t *testing.T) {
+			root := codegen.RunDSL(t, func() {
+				for _, name := range c.services {
+					dsl.Service(name, func() {
+						dsl.Method("Read", func() {
+							dsl.Payload(func() {
+								dsl.Field(1, "text", dsl.String)
+								dsl.Field(2, "other", dsl.String)
+							})
+							dsl.Result(func() {
+								dsl.Field(1, "value", dsl.String)
+							})
+							c.configure(name)
+						})
+					})
+				}
+			})
+			plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planServiceData, planTransportData)
+			files, err := testServiceFiles(plan)
+			require.NoError(t, err)
+			transport, err := testTransportFiles(plan)
+			require.NoError(t, err)
+			dir := t.TempDir()
+			writeGeneratedModule(t, dir, "generated.local")
+			renderGeneratedFiles(t, dir, append(files, transport...))
+			runGeneratedTests(t, dir)
+		})
+	}
+}
+
+// TestGeneratedStreamingAndRawServiceQualifiersAvoidLocals compiles
+// generated handlers and viewed clients with colliding service names.
+func TestGeneratedStreamingAndRawServiceQualifiersAvoidLocals(t *testing.T) {
+	root := codegen.RunDSL(t, func() {
+		for _, name := range []string{"endpoint", "upgrader", "configurer", "cancel"} {
+			dsl.Service(name, func() {
+				dsl.Method("Socket", func() {
+					dsl.StreamingPayload(dsl.String)
+					dsl.StreamingResult(dsl.String)
+					dsl.HTTP(func() {
+						dsl.GET("/" + name + "/socket")
+					})
+				})
+				if name == "endpoint" {
+					dsl.Method("Events", func() {
+						dsl.StreamingResult(dsl.String)
+						dsl.HTTP(func() {
+							dsl.GET("/" + name + "/events")
+							dsl.ServerSentEvents()
+						})
+					})
+					dsl.Method("Raw", func() {
+						dsl.HTTP(func() {
+							dsl.POST("/" + name + "/raw")
+							dsl.SkipRequestBodyEncodeDecode()
+						})
+					})
+				}
+			})
+		}
+		result := dsl.ResultType("application/vnd.qualifier", func() {
+			dsl.Attributes(func() {
+				dsl.Field(1, "value", dsl.String)
+				dsl.Field(2, "label", dsl.String)
+			})
+			dsl.View("default", func() {
+				dsl.Attribute("value")
+				dsl.Attribute("label")
+			})
+			dsl.View("tiny", func() {
+				dsl.Attribute("value")
+			})
+		})
+		dsl.Service("proj", func() {
+			dsl.Method("Watch", func() {
+				dsl.StreamingResult(result)
+				dsl.GRPC(func() {
+					dsl.Response(dsl.CodeOK)
+				})
+			})
+		})
+	})
+	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planServiceData, planTransportData)
+	files, err := testServiceFiles(plan)
+	require.NoError(t, err)
+	transport, err := testTransportFiles(plan)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	writeGeneratedModule(t, dir, "generated.local")
+	renderGeneratedFiles(t, dir, append(files, transport...))
+	runGeneratedTests(t, dir)
+}
+
 // TestGeneratedCLICompilesWhenImportsMatchLocalNames verifies that endpoint
 // parsers keep using package imports when a generated local prefers the same name.
 func TestGeneratedCLICompilesWhenImportsMatchLocalNames(t *testing.T) {

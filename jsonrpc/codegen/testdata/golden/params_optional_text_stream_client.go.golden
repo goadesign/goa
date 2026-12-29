@@ -1,8 +1,8 @@
 type (
 	// StreamOptionalTextClientStream reads results sent as server-sent events.
 	StreamOptionalTextClientStream interface {
-		Recv() (*params.OptionalTextEvent, error)
-		RecvWithContext(context.Context) (*params.OptionalTextEvent, error)
+		Recv() (*params2.OptionalTextEvent, error)
+		RecvWithContext(context.Context) (*params2.OptionalTextEvent, error)
 		Close() error
 	}
 
@@ -170,17 +170,17 @@ func (s *StreamOptionalTextStreamImpl) finishSSELine(line string) string {
 }
 
 // Recv reads instances of "OptionalTextEvent" from the stream.
-func (s *StreamOptionalTextStreamImpl) Recv() (*params.OptionalTextEvent, error) {
+func (s *StreamOptionalTextStreamImpl) Recv() (*params2.OptionalTextEvent, error) {
 	return s.RecvWithContext(context.Background())
 }
 
 // RecvWithContext reads instances of "OptionalTextEvent" from the stream with
 // context.
-func (s *StreamOptionalTextStreamImpl) RecvWithContext(ctx context.Context) (*params.OptionalTextEvent, error) {
+func (s *StreamOptionalTextStreamImpl) RecvWithContext(ctx context.Context) (*params2.OptionalTextEvent, error) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
-	var zero *params.OptionalTextEvent
+	var zero *params2.OptionalTextEvent
 
 	if s.closed {
 		return zero, io.EOF
@@ -292,7 +292,7 @@ func (s *StreamOptionalTextStreamImpl) endStream(err error) error {
 }
 
 // decodeResult passes one successful stream item to the decoder configured by NewClient.
-func (s *StreamOptionalTextStreamImpl) decodeResult(data json.RawMessage) (*params.OptionalTextEvent, error) {
+func (s *StreamOptionalTextStreamImpl) decodeResult(data json.RawMessage) (*params2.OptionalTextEvent, error) {
 	resp := &http.Response{
 		StatusCode: http.StatusOK,
 		Body:       io.NopCloser(bytes.NewReader(data)),
@@ -304,13 +304,13 @@ func (s *StreamOptionalTextStreamImpl) decodeResult(data json.RawMessage) (*para
 	)
 	if len(data) > 0 {
 		if err = decoder.Decode(&body.Data); err != nil {
-			var zero *params.OptionalTextEvent
+			var zero *params2.OptionalTextEvent
 			return zero, goahttp.ErrDecodingError("params", "stream_optional_text", err)
 		}
 	}
 	err = ValidateStreamOptionalTextResponseBody(&body)
 	if err != nil {
-		var zero *params.OptionalTextEvent
+		var zero *params2.OptionalTextEvent
 		return zero, goahttp.ErrValidationError("params", "stream_optional_text", err)
 	}
 	result := NewStreamOptionalTextOptionalTextEventOK(&body)

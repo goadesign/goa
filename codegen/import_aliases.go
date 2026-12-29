@@ -21,6 +21,7 @@ type (
 	// path before Generation.Freeze chooses the result.
 	importAliasPlan struct {
 		candidates map[string]*importAliasCandidate
+		locals     map[string]struct{}
 	}
 
 	// importAliasCandidate groups requested Go names by their reason so the
@@ -55,6 +56,21 @@ func (p *GeneratedPackage) RequireImport(spec *ImportSpec) error {
 // receive a number at the end.
 func (p *GeneratedPackage) ReserveGeneratedImport(spec *ImportSpec) error {
 	return p.declareImport(spec, generatedImportPriority)
+}
+
+// ReserveImportLocals keeps flexible import qualifiers distinct from names
+// declared by the templates in this output package.
+func (p *GeneratedPackage) ReserveImportLocals(names ...string) error {
+	if p.frozen {
+		return fmt.Errorf("generated package %q is frozen", p.path)
+	}
+	if p.importPlan.locals == nil {
+		p.importPlan.locals = make(map[string]struct{}, len(names))
+	}
+	for _, name := range names {
+		p.importPlan.locals[name] = struct{}{}
+	}
+	return nil
 }
 
 // DeclareImport requests the Go name supplied by design metadata. Repeated
@@ -158,12 +174,27 @@ func (p *GeneratedPackage) freezeImports() error {
 		fixedPaths[name] = importPath
 	}
 	bindings := make(map[string]importAliasBinding, len(paths))
+	var flexible *NameScope
 	for _, importPath := range paths {
 		candidate := p.importPlan.candidates[importPath]
-		spellings := candidate.spellings[candidate.priority()]
+		priority := candidate.priority()
+		spellings := candidate.spellings[priority]
 		preferred, explicit := firstImportSpelling(spellings)
+		if priority != fixedImportPriority && len(p.importPlan.locals) > 0 {
+			if flexible == nil {
+				// Required aliases have already been chosen. Copy the scope so
+				// locals cannot reserve names for actual package declarations.
+				flexible = p.scope.Fork()
+				for local := range p.importPlan.locals {
+					if flexible.PeekUnique(local) == local {
+						flexible.Unique(local)
+					}
+				}
+			}
+			preferred = flexible.Unique(preferred)
+		}
 		name := p.scope.Unique(preferred)
-		if candidate.priority() == fixedImportPriority && name != preferred {
+		if priority == fixedImportPriority && name != preferred {
 			return fmt.Errorf(
 				"generated package %q cannot preserve fixed import qualifier %q for %q",
 				p.path,
