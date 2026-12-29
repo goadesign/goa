@@ -302,6 +302,10 @@ type (
 		Required bool
 		// Pointer is true if and only the metadata variable is a pointer.
 		Pointer bool
+		// OmitNil is true if the encoder must not send a nil field. This
+		// includes every field of a view type, because it is nil when the
+		// selected view leaves out the attribute.
+		OmitNil bool
 		// StringSlice is true if the metadata value type is array of strings.
 		StringSlice bool
 		// Slice is true if the metadata value type is an array.
@@ -1961,7 +1965,7 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 		)
 		if plan.validated {
 			validation = codegen.AttributeValidationCode(wire, nil, wireCtx, plan.required, false, varn, plan.name)
-			if plan.viewed && arr != nil {
+			if plan.viewed && !plan.pointer {
 				validation = whenPresent(varn, validation)
 			}
 			cliValidation = grpcCLIValidationRenderer(wire, wireCtx, plan.name)
@@ -2008,6 +2012,7 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 			TypeName:         typeName,
 			TypeRef:          typeRef,
 			Pointer:          plan.pointer,
+			OmitNil:          plan.pointer || plan.viewed,
 			Slice:            arr != nil,
 			StringSlice:      arr != nil && arr.ElemType.Type.Kind() == expr.StringKind,
 			Map:              mp != nil,
@@ -2056,7 +2061,7 @@ func (d *ServicesData) metadataTransform(plan *grpcMetadataPlan, sourceVar, targ
 			panic(err)
 		}
 		sd.appendMetadataHelpers(side, helpers)
-		if plan.viewed && expr.IsArray(plan.wire.Type) {
+		if plan.viewed {
 			return whenPresent(sourceVar, code)
 		}
 		return code
@@ -2071,7 +2076,7 @@ func (d *ServicesData) metadataTransform(plan *grpcMetadataPlan, sourceVar, targ
 }
 
 // whenPresent returns code that runs only if the decoded metadata value held by
-// variable is present. An absent pointer or array is nil.
+// variable is present. An absent pointer, array, Bytes, or Any value is nil.
 func whenPresent(variable, code string) string {
 	return "if " + variable + " != nil {\n" + code + "\n}\n"
 }

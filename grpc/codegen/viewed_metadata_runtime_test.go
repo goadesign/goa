@@ -52,10 +52,17 @@ func viewedMetadataDSL() {
 				d.Minimum(1)
 				d.Default(3)
 			})
-			d.Required("state", "attempts", "label", "codes")
+			d.Attribute("digest", d.Bytes, func() {
+				d.MinLength(1)
+			})
+			d.Attribute("mode", d.Any, func() {
+				d.Enum("fast", "slow")
+				d.Default("slow")
+			})
+			d.Required("state", "attempts", "label", "codes", "digest")
 		})
 		d.View("default", func() {
-			for _, name := range []string{"state", "attempts", "label", "codes", "tags", "retries"} {
+			for _, name := range []string{"state", "attempts", "label", "codes", "tags", "retries", "digest", "mode"} {
 				d.Attribute(name)
 			}
 		})
@@ -72,10 +79,12 @@ func viewedMetadataDSL() {
 						d.Attribute("attempts")
 						d.Attribute("label")
 						d.Attribute("codes")
+						d.Attribute("digest")
 					})
 					d.Trailers(func() {
 						d.Attribute("tags")
 						d.Attribute("retries")
+						d.Attribute("mode")
 					})
 				})
 			})
@@ -117,6 +126,8 @@ func TestViews(t *testing.T) {
 			Codes:    []int{1, 2},
 			Tags:     []genjobs.Label{"a", "b"},
 			Retries:  5,
+			Digest:   []byte("abc"),
+			Mode:     "fast",
 		}
 	}
 	keep := func(headers, trailers metadata.MD) {}
@@ -138,13 +149,14 @@ func TestViews(t *testing.T) {
 		decoded, err := show(t, job(), "default", func(_, trailers metadata.MD) {
 			trailers.Delete("tags")
 			trailers.Delete("retries")
+			trailers.Delete("mode")
 		})
 		require.NoError(t, err)
 		want := job()
-		want.Tags, want.Retries = []genjobs.Label{"none"}, 3
+		want.Tags, want.Retries, want.Mode = []genjobs.Label{"none"}, 3, "slow"
 		require.Equal(t, want, decoded)
 	})
-	for _, name := range []string{"attempts", "label", "codes"} {
+	for _, name := range []string{"attempts", "label", "codes", "digest"} {
 		t.Run("required header is absent/"+name, func(t *testing.T) {
 			_, err := show(t, job(), "default", func(headers, _ metadata.MD) {
 				headers.Delete(name)
@@ -155,8 +167,12 @@ func TestViews(t *testing.T) {
 	t.Run("invalid values", func(t *testing.T) {
 		_, err := show(t, job(), "default", func(headers, trailers metadata.MD) {
 			headers.Set("attempts", "0")
+			headers.Set("digest", "")
 			trailers.Set("retries", "many")
+			trailers.Set("mode", "idle")
 		})
+		require.ErrorContains(t, err, "length of digest must be at least 1")
+		require.ErrorContains(t, err, "value of mode must be one of")
 		require.ErrorContains(t, err, "attempts must be greater or equal than 1")
 		require.ErrorContains(t, err, "invalid value \"many\" for \"retries\"")
 	})
