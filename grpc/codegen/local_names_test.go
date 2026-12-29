@@ -196,7 +196,8 @@ func renderResponseNamesModule(t *testing.T, extra []string) string {
 			result            any
 			headers, trailers []string
 		}
-		var methods []method
+		kinds := metadataNameKinds()
+		methods := make([]method, 0, 3*len(kinds))
 		shared := dsl.Type("BaseShared", dsl.String, func() {
 			dsl.Meta("struct:pkg:path", "shared")
 		})
@@ -205,7 +206,7 @@ func renderResponseNamesModule(t *testing.T, extra []string) string {
 				dsl.MinLength(1)
 			})
 		}
-		for _, kind := range metadataNameKinds() {
+		for _, kind := range kinds {
 			names := append([]string{"base_value"}, extra...)
 			values := each(names, func(name string) {
 				dsl.Attribute(name, kind.dataType, kind.validation)
@@ -225,14 +226,11 @@ func renderResponseNamesModule(t *testing.T, extra []string) string {
 					dsl.Attribute("base_shared", shared)
 				}},
 			)
-			if kind.required {
-				continue // Views do not support required headers.
-			}
 			// Headers and trailers are variables of the same function. Splitting
 			// the sorted names checks that neighbors such as err and err2 do not
 			// clash when one is a header and the other is a trailer.
 			viewed := method{name: kind.name + "_viewed"}
-			for index, name := range names {
+			for index, name := range all {
 				if index%2 == 0 {
 					viewed.headers = append(viewed.headers, name)
 				} else {
@@ -243,9 +241,10 @@ func renderResponseNamesModule(t *testing.T, extra []string) string {
 				dsl.Attributes(func() {
 					values()
 					text()
+					dsl.Attribute("base_shared", shared)
 				})
-				dsl.View("default", each(append([]string{"base_text"}, names...), attribute))
-				dsl.View("tiny", each(names, attribute))
+				dsl.View("default", each(append([]string{"base_text"}, all...), attribute))
+				dsl.View("tiny", each(all, attribute))
 			})
 			methods = append(methods, viewed)
 		}

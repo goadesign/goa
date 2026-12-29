@@ -1952,7 +1952,7 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 		wire := plan.wire
 		arr := expr.AsArray(wire.Type)
 		mp := expr.AsMap(wire.Type)
-		wireCtx := codegen.NewAttributeContext(false, false, true, "", plan.scope).Enter(wire)
+		wireCtx := codegen.NewAttributeContext(plan.pointer, false, true, "", plan.scope).Enter(wire)
 		displayName := codegen.Goify(plan.name, false)
 		varn := names.Unique(displayName)
 		var (
@@ -1961,6 +1961,9 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 		)
 		if plan.validated {
 			validation = codegen.AttributeValidationCode(wire, nil, wireCtx, plan.required, false, varn, plan.name)
+			if plan.viewed && arr != nil {
+				validation = whenPresent(varn, validation)
+			}
 			cliValidation = grpcCLIValidationRenderer(wire, wireCtx, plan.name)
 		}
 		fieldName := plan.fieldName
@@ -1985,7 +1988,7 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 		wireVar := varn + "Wire"
 		encodeCode := d.metadataTransform(plan, fieldRef, wireVar, sd, encodeSide, true)
 		decodeCode := d.metadataTransform(plan, varn, targetRef, sd, side, false)
-		serviceContext := d.serviceTypeContext(sd, side).Enter(plan.serviceField)
+		serviceContext := d.metadataFieldContext(plan, sd, side)
 		metadata = append(metadata, &MetadataData{
 			Name:             plan.element,
 			AttributeName:    plan.name,
@@ -2025,7 +2028,7 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 // value and its service field using the imports of the generated file.
 func (d *ServicesData) metadataTransform(plan *grpcMetadataPlan, sourceVar, targetVar string, sd *ServiceData, side string, encode bool) string {
 	wireCtx := codegen.NewAttributeContext(false, false, true, "", plan.scope).Enter(plan.wire)
-	serviceCtx := d.serviceTypeContext(sd, side).Enter(plan.serviceField)
+	serviceCtx := d.metadataFieldContext(plan, sd, side)
 	sourceCtx, targetCtx := wireCtx, serviceCtx
 	transform := plan.decode
 	if encode {
@@ -2053,6 +2056,9 @@ func (d *ServicesData) metadataTransform(plan *grpcMetadataPlan, sourceVar, targ
 			panic(err)
 		}
 		sd.appendMetadataHelpers(side, helpers)
+		if plan.viewed && expr.IsArray(plan.wire.Type) {
+			return whenPresent(sourceVar, code)
+		}
 		return code
 	}
 	converted := codegen.Goify(sourceVar, false) + "Service"
@@ -2061,7 +2067,22 @@ func (d *ServicesData) metadataTransform(plan *grpcMetadataPlan, sourceVar, targ
 		panic(err)
 	}
 	sd.appendMetadataHelpers(side, helpers)
-	return "if " + sourceVar + " != nil {\n" + code + "\n" + targetVar + " = &" + converted + "\n}\n"
+	return whenPresent(sourceVar, code+"\n"+targetVar+" = &"+converted)
+}
+
+// whenPresent returns code that runs only if the decoded metadata value held by
+// variable is present. An absent pointer or array is nil.
+func whenPresent(variable, code string) string {
+	return "if " + variable + " != nil {\n" + code + "\n}\n"
+}
+
+// metadataFieldContext returns the context that resolves the type of the Go field
+// holding one metadata value.
+func (d *ServicesData) metadataFieldContext(plan *grpcMetadataPlan, sd *ServiceData, side string) *codegen.AttributeContext {
+	if plan.viewed {
+		return d.viewTypeContext(sd, side)
+	}
+	return d.serviceTypeContext(sd, side).Enter(plan.serviceField)
 }
 
 // appendMetadataHelpers writes recursive metadata conversions on the same
@@ -2260,18 +2281,24 @@ func (d *ServicesData) serviceTypeContext(sd *ServiceData, side string) *codegen
 	}
 }
 
+// viewTypeContext returns a context that resolves view declarations from the
+// generated gRPC package for side.
+func (d *ServicesData) viewTypeContext(sd *ServiceData, side string) *codegen.AttributeContext {
+	outputPackage := path.Join(d.GenPkg(), "grpc", sd.Service.PathName, side)
+	return &codegen.AttributeContext{
+		Pointer:    true,
+		UseDefault: true,
+		Scope:      d.ViewAttributor(sd.Service.Name, outputPackage),
+	}
+}
+
 // resultContext returns the method result and the final service or view type
 // names used by the generated client or server package.
 func (d *ServicesData) resultContext(e *expr.GRPCEndpointExpr, sd *ServiceData, side string) (*expr.AttributeExpr, *codegen.AttributeContext) {
 	md := sd.Service.Method(e.Name())
 	if md.ViewedResult != nil {
 		vresAtt := expr.AsObject(md.ViewedResult.Type).Attribute("projected")
-		outputPackage := path.Join(d.GenPkg(), "grpc", sd.Service.PathName, side)
-		return vresAtt, &codegen.AttributeContext{
-			Pointer:    true,
-			UseDefault: true,
-			Scope:      d.ViewAttributor(sd.Service.Name, outputPackage),
-		}
+		return vresAtt, d.viewTypeContext(sd, side)
 	}
 	result := e.MethodExpr.Result
 	return result, d.serviceTypeContext(sd, side).Enter(result)

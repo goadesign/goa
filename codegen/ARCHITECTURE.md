@@ -1355,6 +1355,12 @@ viewed method whose selected view omits default-view fields: older generated
 conversions can read an omitted field and fail. Fixed-view methods otherwise
 keep their existing view choice.
 
+Response headers and trailers of a gRPC result with views use the fields of the
+view type, as the message does. The server skips an attribute that the selected
+view omits. The client decoder accepts a missing header or trailer, and the
+generated view validation then reports a required attribute that the selected
+view should contain.
+
 One generated command-line flag changes only for a design that used `domain`
 for both a server variable and a URL variable. The URL variable is now
 `-url-domain`; the old starter registered `-domain` twice and did not run.
