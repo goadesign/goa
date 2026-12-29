@@ -180,6 +180,17 @@ service "Service" HTTP endpoint "Method": HTTP endpoint response body must be em
 			DSL:   testdata.EndpointHasSkipEncodeAndGRPC,
 			Error: `service "Service" HTTP endpoint "Method": Endpoint cannot use SkipRequestBodyEncodeDecode and define a gRPC transport.`,
 		},
+		"endpoint-has-skip-encode-and-jsonrpc": {
+			DSL:   testdata.EndpointHasSkipEncodeAndJSONRPC,
+			Error: `service "Service" HTTP endpoint "Method": Endpoint cannot use SkipRequestBodyEncodeDecode and define a JSON-RPC transport.`,
+		},
+		"jsonrpc-endpoint-has-skip-encode": {
+			DSL:   testdata.JSONRPCEndpointHasSkipEncode,
+			Error: `service "Service" HTTP endpoint "Method": Endpoint cannot use SkipRequestBodyEncodeDecode and define a JSON-RPC transport.`,
+		},
+		"skip-encode-beside-jsonrpc-method": {
+			DSL: testdata.SkipEncodeBesideJSONRPCMethod,
+		},
 		"endpoint-payload-missing-required": {
 			DSL:   testdata.EndpointPayloadMissingRequired,
 			Error: `service "Service" HTTP endpoint "Method": The following HTTP request body attribute is required but the corresponding method payload attribute is not: nonreq. Use 'Required' to make the attribute required in the method payload as well.`,

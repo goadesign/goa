@@ -54,48 +54,6 @@ func (a *AttributeExpr) validateDefaultValue(ctx string, parent eval.Expression)
 	return validator.errors
 }
 
-// validateDefaultValues finds every authored default below an attribute. The
-// visited set stops recursive user types while still validating each declared
-// attribute once.
-func (a *AttributeExpr) validateDefaultValues(ctx string, parent eval.Expression) *eval.ValidationErrors {
-	return a.validateDefaultValuesRecursive(ctx, parent, make(map[*AttributeExpr]struct{}))
-}
-
-// validateDefaultValuesRecursive validates one attribute and descends through
-// each kind that can contain another attribute.
-func (a *AttributeExpr) validateDefaultValuesRecursive(ctx string, parent eval.Expression, visited map[*AttributeExpr]struct{}) *eval.ValidationErrors {
-	if _, ok := visited[a]; ok {
-		return nil
-	}
-	visited[a] = struct{}{}
-	errors := new(eval.ValidationErrors)
-	errors.Merge(a.validateDefaultValue(ctx+" - ", parent))
-	if _, named := a.Type.(UserType); named {
-		return errors
-	}
-	switch {
-	case IsObject(a.Type):
-		for _, field := range *AsObject(a.Type) {
-			errors.Merge(field.Attribute.validateDefaultValuesRecursive(
-				fmt.Sprintf("%s field %q", ctx, field.Name), parent, visited,
-			))
-		}
-	case IsArray(a.Type):
-		errors.Merge(AsArray(a.Type).ElemType.validateDefaultValuesRecursive(ctx+" element", parent, visited))
-	case IsMap(a.Type):
-		mapped := AsMap(a.Type)
-		errors.Merge(mapped.KeyType.validateDefaultValuesRecursive(ctx+" map key", parent, visited))
-		errors.Merge(mapped.ElemType.validateDefaultValuesRecursive(ctx+" map value", parent, visited))
-	case IsUnion(a.Type):
-		for _, branch := range AsUnion(a.Type).Values {
-			errors.Merge(branch.Attribute.validateDefaultValuesRecursive(
-				fmt.Sprintf("%s OneOf branch %q", ctx, branch.Name), parent, visited,
-			))
-		}
-	}
-	return errors
-}
-
 // validate checks one value and then visits the values selected by its design
 // type. A type error stops only that branch because its validations cannot be
 // applied safely.

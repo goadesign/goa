@@ -160,6 +160,7 @@ func serverEncodeDecode(svc *expr.GRPCServiceExpr, services *ServicesData) *code
 			if e.PayloadRef != "" {
 				fm := transTmplFuncs(data)
 				fm["isEmpty"] = isEmpty
+				fm["metadataEncodeDecodeData"] = metadataEncodeDecodeData
 				sections = append(sections, &codegen.SectionTemplate{
 					Name:    "request-decoder",
 					Source:  grpcTemplates.Read(grpcRequestDecoderT, grpcConvertStringToTypeP, "type_conversion", "slice_conversion", "slice_item_conversion", "metadata_decode"),
@@ -203,7 +204,7 @@ func typeStringExpressionData(dt expr.DataType, target string) map[string]any {
 }
 
 // metadataEncodeDecodeData produces the template data suitable for executing the
-// "metadata_decoder" and "metadata_encoder" template.
+// "partial_metadata_decode" and "metadata_encoder" templates.
 func metadataEncodeDecodeData(md *MetadataData, vname string) map[string]any {
 	return map[string]any{
 		"Metadata": md,

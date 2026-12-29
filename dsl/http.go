@@ -837,7 +837,8 @@ func FormRequest() {
 // which to stream the request body. This makes it possible to stream requests
 // without requiring the entire content to be loaded in memory for
 // encoding/decoding. Note that the use of this function is incompatible with
-// gRPC and calling it on a method that defines a gRPC transport is an error.
+// gRPC and JSON-RPC: calling it on a method that defines either transport is an
+// error.
 //
 // SkipRequestBodyEncodeDecode must appear in a HTTP endpoint expression.
 //
@@ -870,8 +871,8 @@ func SkipRequestBodyEncodeDecode() {
 // also gets access to a reader to stream the incoming response body. This makes
 // it possible to stream responses without requiring the entire content to be
 // loaded in memory for encoding/decoding. Note that the use of this function is
-// incompatible with gRPC and calling it on a method that defines a gRPC
-// transport is an error.
+// incompatible with gRPC and JSON-RPC: calling it on a method that defines
+// either transport is an error.
 //
 // SkipResponseBodyEncodeDecode must appear in a HTTP endpoint expression.
 //

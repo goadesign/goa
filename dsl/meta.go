@@ -89,6 +89,8 @@ const DefaultProtoc = expr.DefaultProtoc
 // only. The import path of the type should be passed in as the second
 // parameter, if needed.  If the default imported package name conflicts with
 // another, you can override that as well with the third parameter.
+// Object types cannot use this tag. Convert the generated object to your Go
+// type in the service implementation.
 // Bytes declared with json.RawMessage from encoding/json retain raw JSON when
 // used in named types and tagged OneOf branches. These branches accept JSON
 // null as a value; a missing value is still invalid. Ordinary Bytes keep base64

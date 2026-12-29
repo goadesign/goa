@@ -3,7 +3,6 @@ package middleware
 import (
 	"bufio"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 )
@@ -56,10 +55,7 @@ func (w *ResponseCapture) Push(target string, opts *http.PushOptions) error {
 	return errors.New("push not supported")
 }
 
-// Hijack supports the http.Hijacker interface.
+// Hijack supports the http.Hijacker interface through nested response writers.
 func (w *ResponseCapture) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	if h, ok := w.ResponseWriter.(http.Hijacker); ok {
-		return h.Hijack()
-	}
-	return nil, nil, fmt.Errorf("response writer does not support hijacking: %T", w.ResponseWriter)
+	return http.NewResponseController(w.ResponseWriter).Hijack()
 }

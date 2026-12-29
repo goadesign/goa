@@ -663,7 +663,7 @@ func grpcMetadataValidationImportSpecs(service *grpcServicePlan, client bool) []
 		}
 		for _, group := range groups {
 			for _, metadata := range endpoint.metadata[group] {
-				if metadata.validation == "" {
+				if !metadata.validated {
 					continue
 				}
 				for _, runtimeImport := range codegen.ValidationRuntimeImports(
@@ -689,7 +689,7 @@ func grpcPayloadBuilderImportPreferences(servicePlan *grpcServicePlan, protobuf 
 			imports = appendGRPCImportSpec(imports, codegen.SimpleImport("google.golang.org/protobuf/encoding/protojson"))
 		}
 		for _, metadata := range endpoint.metadata[endpoint.expression.Metadata] {
-			preferences := cli.FlagImportPreferences(metadata.wire, metadata.validation != "")
+			preferences := cli.FlagImportPreferences(metadata.wire, metadata.validated)
 			for _, preference := range preferences {
 				imports = appendGRPCImportSpec(imports, preference)
 				switch preference.Path {

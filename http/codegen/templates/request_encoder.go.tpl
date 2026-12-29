@@ -142,15 +142,33 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 			{{- template "partial_client_map_conversion" (mapConversionData .Type .FieldType .HTTPName "p" .FieldName true) }}
 		{{- else if .FieldName }}
 			{{- $checkNil := or .FieldPointer .OmitNil }}
+			{{- /* Named DSL string types keep their existing string conversion. */}}
+			{{- $marshalText := and .IsTextUnmarshaler (not (isAlias .FieldType)) }}
 			{{- if $checkNil }}
 		if p.{{ .FieldName }} != nil {
+			{{- else if $marshalText }}
+		{
 			{{- end }}
+			{{- if $marshalText }}
+		text, err := p.{{ .FieldName }}.MarshalText()
+		if err != nil {
+			return {{ if $returnsID }}"", {{ end }}&goahttp.ClientError{
+				Name: "encoding_error",
+				Message: {{ printf "failed to encode query parameter %q: " .HTTPName | printf "%q" }} + err.Error(),
+				Service: {{ printf "%q" $.ServiceName }},
+				Method: {{ printf "%q" $.Method.Name }},
+				Err: err,
+			}
+		}
+		values.Add({{ printf "%q" .HTTPName }}, string(text))
+			{{- else }}
 			{{- $target := printf "p.%s" .FieldName }}
 			{{- if .FieldPointer }}
 				{{- $target = printf "*p.%s" .FieldName }}
 			{{- end }}
 		values.Add("{{ .HTTPName }}", {{ template "partial_client_type_expression" (typeConversionData .Type .FieldType "" $target) }})
-			{{- if $checkNil }}
+			{{- end }}
+			{{- if or $checkNil $marshalText }}
 		}
 			{{- end }}
 		{{- else }}

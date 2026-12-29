@@ -212,7 +212,8 @@ func WrapText(text string, maxChars int) string {
 }
 
 // InitStructFields produces Go code to initialize a struct and its fields from
-// the given init arguments.
+// the given init arguments. An argument that has a field type but no field name
+// initializes targetVar itself.
 func InitStructFields(args []*InitArgData, targetVar, sourcePkg, targetPkg string) (string, []*TransformFunctionData, error) {
 	scope := NewNameScope()
 	scope.Unique(targetVar)
@@ -222,6 +223,12 @@ func InitStructFields(args []*InitArgData, targetVar, sourcePkg, targetPkg strin
 		helpers []*TransformFunctionData
 	)
 	for _, arg := range args {
+		// An argument without a field name holds the whole value, which this
+		// code declares.
+		target, assign := targetVar+"."+arg.FieldName, "="
+		if arg.FieldName == "" {
+			target, assign = targetVar, ":="
+		}
 		switch {
 		case arg.FieldName == "" && arg.FieldType == nil:
 		// do nothing
@@ -232,7 +239,7 @@ func InitStructFields(args []*InitArgData, targetVar, sourcePkg, targetPkg strin
 			if !arg.Pointer && arg.FieldPointer && expr.IsPrimitive(arg.FieldType) {
 				deref = "&"
 			}
-			code += fmt.Sprintf("%s.%s = %s%s\n", targetVar, arg.FieldName, deref, arg.Name)
+			code += fmt.Sprintf("%s %s %s%s\n", target, assign, deref, arg.Name)
 		case expr.IsPrimitive(arg.FieldType):
 			// aliased primitive type
 			if arg.FieldTypeRef == "" {
@@ -244,13 +251,10 @@ func InitStructFields(args []*InitArgData, targetVar, sourcePkg, targetPkg strin
 				code += "if " + arg.Name + " != nil {\n"
 				cast = fmt.Sprintf("%s(*%s)", t, arg.Name)
 			}
-			switch {
-			case arg.FieldPointer:
-				code += fmt.Sprintf("tmp%s := %s\n%s.%s = &tmp%s\n", arg.Name, cast, targetVar, arg.FieldName, arg.Name)
-			case arg.FieldName != "":
-				code += fmt.Sprintf("%s.%s = %s\n", targetVar, arg.FieldName, cast)
-			default:
-				code += fmt.Sprintf("%s := %s\n", targetVar, cast)
+			if arg.FieldPointer {
+				code += fmt.Sprintf("tmp%s := %s\n%s %s &tmp%s\n", arg.Name, cast, target, assign, arg.Name)
+			} else {
+				code += fmt.Sprintf("%s %s %s\n", target, assign, cast)
 			}
 			if arg.Pointer {
 				code += "}\n"
@@ -260,7 +264,7 @@ func InitStructFields(args []*InitArgData, targetVar, sourcePkg, targetPkg strin
 			tgtctx := NewAttributeContext(arg.FieldPointer, false, true, targetPkg, scope)
 			c, h, err := GoTransform(
 				&expr.AttributeExpr{Type: arg.Type}, &expr.AttributeExpr{Type: arg.FieldType},
-				arg.Name, fmt.Sprintf("%s.%s", targetVar, arg.FieldName), srcctx, tgtctx, "", false)
+				arg.Name, target, srcctx, tgtctx, "", arg.FieldName == "")
 			if err != nil {
 				return "", helpers, err
 			}

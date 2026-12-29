@@ -174,6 +174,58 @@ func TestStreamServerTrace(t *testing.T) {
 	}
 }
 
+// TestServerTraceMaxSamplingRate checks that the adaptive sampler keeps its
+// state across requests and lowers the rate once the sample size is reached.
+func TestServerTraceMaxSamplingRate(t *testing.T) {
+	const requests = 1000
+	cases := map[string]func(opts ...middleware.TraceOption) func(record func(context.Context)) error{
+		"unary": func(opts ...middleware.TraceOption) func(func(context.Context)) error {
+			interceptor := grpcm.UnaryServerTrace(opts...)
+			return func(record func(context.Context)) error {
+				_, err := interceptor(context.Background(), "request", &grpc.UnaryServerInfo{FullMethod: "Test.Test"},
+					func(ctx context.Context, _ any) (any, error) {
+						record(ctx)
+						return "response", nil
+					})
+				return err
+			}
+		},
+		"stream": func(opts ...middleware.TraceOption) func(func(context.Context)) error {
+			interceptor := grpcm.StreamServerTrace(opts...)
+			return func(record func(context.Context)) error {
+				wss := grpcm.NewWrappedServerStream(context.Background(), &testServerStream{})
+				return interceptor(nil, wss, &grpc.StreamServerInfo{FullMethod: "Test.Test"},
+					func(_ any, stream grpc.ServerStream) error {
+						record(stream.Context())
+						return nil
+					})
+			}
+		},
+	}
+	for k, newCall := range cases {
+		t.Run(k, func(t *testing.T) {
+			call := newCall(grpcm.MaxSamplingRate(1), grpcm.SampleSize(10))
+			traced := 0
+			for range requests {
+				err := call(func(ctx context.Context) {
+					if ctx.Value(middleware.TraceIDKey) != nil {
+						traced++
+					}
+				})
+				if err != nil {
+					t.Fatalf("trace middleware error: %v", err)
+				}
+			}
+			if traced == 0 {
+				t.Error("expected the first requests to be traced, got none")
+			}
+			if traced >= requests/2 {
+				t.Errorf("expected MaxSamplingRate to limit tracing, got %d of %d requests traced", traced, requests)
+			}
+		})
+	}
+}
+
 func TestUnaryClientTrace(t *testing.T) {
 	cases := map[string]struct {
 		TraceID, SpanID string

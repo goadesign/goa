@@ -314,12 +314,47 @@ service data exposes the final directory as `PathName`. HTTP, gRPC, JSON-RPC,
 MCP, examples, and command-line generators read that retained path and its
 saved import; they never rebuild a package path from the service name.
 
+Generated HTTP functions choose local names the same way. Before rendering an
+endpoint, `http/codegen/local_names.go` reserves the packages imported by the
+file and the variables its templates declare, then assigns one name to each
+path, query, header, and cookie value. A request decoder and the payload
+constructor it calls share these names, so a name must be free in both. Server
+request decoders, payload constructors, and path helpers use this today. Client
+request builders and response functions still use a scope shared by the service.
+Command-line flags keep the attribute name even when a server variable needs a
+number. The one exception is a value whose flag would match an automatic
+`--body`, `--request-id`, or `--stream` flag on the same command. The automatic
+flag keeps its name and the other flag is prefixed with the source of its value:
+`path`, `query`, `header`, or `cookie`, or `auth` for a basic authentication
+credential. For example, a query parameter named `body` becomes `--query-body`
+when the command also has `--body`.
+
+Generated gRPC code names metadata the same way. In the server,
+`grpc/codegen/local_names.go` assigns one name to each request metadata value,
+and the request decoder and payload constructor share it. In the client, it does
+this for response headers and trailers, which the response decoder and result
+constructor share. Headers and trailers are variables of the same functions, so
+they take their names from one scope. `MetadataData.DisplayName`
+keeps the attribute name for command-line flags and conversion errors. The
+automatic `--message` flag keeps its name, and a metadata value called `message`
+becomes `--metadata-message` on the same command. `internal/cliflag` holds this
+rule for all transports.
+
 Generated command-line parsers also plan names at the scope that Go checks:
 the complete `ParseEndpoint` function. The parser reserves imported package
 names first, then parameters and fixed local variables, then each command's
 flag variables and conversion variables. Templates receive those exact names
 and write the selected conversion directly. They do not search generated text,
 replace variable names, or decide a conversion from a type name at runtime.
+
+Each command also has a `Build<Method>Payload` function that turns flag values
+into the service payload. `codegen/cli/local_names.go` names its variables for
+HTTP, JSON-RPC, and gRPC. It reserves the function's own variables, its
+parameters, and the packages imported by `client/cli.go`, which each transport
+lists in `PayloadInitData.Packages`. A payload attribute named `err` is then
+read into `err2`, while its flag stays `--err` and error messages still say
+`err`. `internal/localname` holds the reservation rule for all of these
+functions.
 
 ### Original type discovery
 
@@ -1320,6 +1355,12 @@ viewed method whose selected view omits default-view fields: older generated
 conversions can read an omitted field and fail. Fixed-view methods otherwise
 keep their existing view choice.
 
+Response headers and trailers of a gRPC result with views use the fields of the
+view type, as the message does. The server skips an attribute that the selected
+view omits. The client decoder accepts a missing header or trailer, and the
+generated view validation then reports a required attribute that the selected
+view should contain.
+
 One generated command-line flag changes only for a design that used `domain`
 for both a server variable and a URL variable. The URL variable is now
 `-url-domain`; the old starter registered `-domain` twice and did not run.
@@ -1418,6 +1459,7 @@ migration. Fix the design, then regenerate the complete generated tree.
 | Maps stored in the complete HTTP query string | A payload map now decodes the raw query keys that generated clients send, such as `?a=1&b=2`. Released servers looked for bracketed keys such as `query[a]` even though released generated clients did not write that form. | Generated clients work with the new server without change. Custom clients that worked around the released decoder must send raw keys; otherwise `query[a]` becomes the literal map key. Rolling back restores the mismatched decoder. |
 | HTTP float query text | Generated clients now use Go's shortest round-trip text for float32 and float64 query values. Ordinary values are unchanged, while very large or small values may use exponent form, such as `1e+100`, instead of a long decimal expansion. Servers decode the same number. | Systems that sign, cache, or compare the exact URL text must accept the compact form. Rolling back returns to the longer spelling. |
 | gRPC metadata text | Generated metadata conversions are specialized for the designed type. Bytes now use their string contents, so `[]byte{65, 66}` is sent as `"AB"` instead of `"[65 66]"`. Floating-point values use the designed width. Other scalar text remains equivalent. | Regenerate both sides when a metadata consumer parses the old byte-slice display or depends on the old floating-point spelling. Rolling back restores the old text. |
+| gRPC metadata defaults | A decoder now applies the authored default when the metadata, response header, or response trailer is absent, before it validates the value. Released decoders used the zero value, which could then fail validation. A value that was sent, including an explicit zero or empty text, is never replaced, and the metadata sent does not change. An empty array sends no metadata, so the receiver applies the default, as it does for an empty repeated protobuf field. | Regenerate the side that receives the value; the other side needs no change. A service or client that treated the zero value as "not sent" must compare with the default instead. Rolling back restores the zero values. |
 | gRPC result views | Unary and streaming clients and servers now use the protobuf conversion and validation rules for the selected view. A client rejects a missing selected field before conversion instead of silently using a zero value or panicking; fields omitted by that view are not required. Dynamic server streams send the view in initial `goa-view` metadata, and dynamic clients require that metadata before decoding the first message. The protobuf schema is unchanged. An old stream server does not send this value, while an old stream client assumes the default view. Older conversions can also fail when a selected view omits a field used by the default conversion. A non-default view validator has a stable name such as `ValidateShowResponseTiny`; the default view keeps `ValidateShowResponse`. Identical top-level validators for one message and view share that name, so obsolete numeric duplicates such as `ValidateShowResponse2` disappear. Handwritten code that calls generated validators must use the validator for its selected view. | Regenerate and deploy both sides of a dynamic viewed gRPC stream together. Also regenerate both sides of any viewed method whose selected view omits default-view fields. Fixed-view methods otherwise keep their wire choice. |
 | Nested gRPC validator names | Validators called directly by generated transport code remain exported as `Validate<Message>` or `Validate<Message><View>`. Validators used only for nested fields are private. Identical nested checks that receive the same argument and add the same error path share one function. Its ordinary name records the API, service, protobuf message, argument, and error context. If different checks would otherwise receive the same name, Goa also records the method, request or response role, selected view or error, and complete typed field path. Punctuation is written explicitly instead of being collapsed into the same Go spelling. Adding another field therefore does not renumber an existing helper. A root validator never shares a declaration with a nested helper. Validation checks and error paths are unchanged. | Regenerate the complete gRPC client and server packages. Handwritten code must call the exported top-level validator instead of a former nested helper such as `ValidateDetail` or `ValidateArrayOfString`. Plugins that write code into the generated package must use the planned validation declaration rather than rebuilding its name. No protobuf or stored data changes. |
 | Protobuf wrappers around repeated and map values | Protobuf does not record whether a repeated or map field was omitted, so Goa no longer invents a missing-field error for the generated wrapper field. A nil wrapper used as a map value decodes as an empty collection instead of panicking. Authored rules still apply: for example, nil and present-empty wrappers both fail an authored minimum length of one, and item rules still check every present item. A wrapper with no authored rule no longer emits an otherwise empty exported validator. Handwritten code that called that unnecessary validator must remove the call. Generated function signatures and protobuf data are otherwise unchanged. | Rolling back can panic while converting a nil map-value wrapper and can reject an empty repeated value as missing. No data migration is needed. |

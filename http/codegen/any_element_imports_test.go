@@ -13,9 +13,9 @@ import (
 	"goa.design/goa/v3/expr"
 )
 
-// TestHTTPAnyElementImports checks the planned imports of both codecs and
-// compiles each design on its own, so another endpoint cannot supply the
-// missing import.
+// TestHTTPAnyElementImports checks the planned imports of both codecs with one
+// design per case, so another endpoint cannot supply a missing import. It then
+// compiles the services of all cases in one module.
 func TestHTTPAnyElementImports(t *testing.T) {
 	values := func() {
 		dsl.Attribute("value", dsl.Any)
@@ -76,34 +76,46 @@ func TestHTTPAnyElementImports(t *testing.T) {
 		}},
 		{name: "body", fields: values, http: func() {}},
 	}
+	// The prefix keeps the package names apart from local names such as body.
+	defineService := func(name string, fields, http func()) {
+		name = "any_" + name
+		dsl.Service(name, func() {
+			dsl.Method("list", func() {
+				dsl.Payload(fields)
+				dsl.Result(fields)
+				dsl.HTTP(func() {
+					dsl.POST("/" + name)
+					http()
+				})
+			})
+		})
+	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := expr.RunDSL(t, func() {
-				dsl.Service("events", func() {
-					dsl.Method("list", func() {
-						dsl.Payload(test.fields)
-						dsl.Result(test.fields)
-						dsl.HTTP(func() {
-							dsl.POST("/events")
-							test.http()
-						})
-					})
-				})
+				defineService(test.name, test.fields, test.http)
 			})
 			plan := linkedHTTPPlanForRoot(t, root)
 			clientImports := plannedHTTPFileImports(t, plan.ClientFiles(), "/client/encode_decode.go")
 			require.Equal(t, test.client, slices.Contains(clientImports, "fmt"))
 			serverImports := plannedHTTPFileImports(t, plan.ServerFiles(), "/server/encode_decode.go")
 			require.Equal(t, test.server, slices.Contains(serverImports, "fmt"))
-
-			files, err := service.Files(plan.servicePlan)
-			require.NoError(t, err)
-			files = append(files, plan.ClientFiles()...)
-			files = append(files, plan.ClientTypeFiles()...)
-			files = append(files, plan.ServerFiles()...)
-			files = append(files, plan.ServerTypeFiles()...)
-			files = append(files, plan.PathFiles()...)
-			runGeneratedMixedSSECompile(t, files, "./gen/...")
 		})
 	}
+	t.Run("compile", func(t *testing.T) {
+		root := expr.RunDSL(t, func() {
+			for _, test := range tests {
+				defineService(test.name, test.fields, test.http)
+			}
+		})
+		plan := linkedHTTPPlanForRoot(t, root)
+		files, err := service.Files(plan.servicePlan)
+		require.NoError(t, err)
+		files = append(files, plan.ClientFiles()...)
+		files = append(files, plan.ClientTypeFiles()...)
+		files = append(files, plan.ServerFiles()...)
+		files = append(files, plan.ServerTypeFiles()...)
+		files = append(files, plan.PathFiles()...)
+		runGeneratedMixedSSECompile(t, files, "./gen/...")
+	})
 }

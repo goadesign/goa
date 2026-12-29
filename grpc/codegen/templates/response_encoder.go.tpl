@@ -40,7 +40,7 @@ resp := {{ .Response.ServerConvert.Init.Declaration.Name }}({{ range .Response.S
 }
 
 {{- define "metadata_encoder" }}
-	{{- if .Metadata.Pointer }}
+	{{- if .Metadata.OmitNil }}
 	if result.{{ .Metadata.FieldName }} != nil {
 	{{- end }}
 	{{ .Metadata.EncodeCode }}
@@ -54,7 +54,7 @@ resp := {{ .Response.ServerConvert.Init.Declaration.Name }}({{ range .Response.S
 	{{- else }}
 		{{ .VarName }}.Append({{ printf "%q" .Metadata.Name }}, {{ template "partial_type_to_string_expression" (typeStringExpressionData .Metadata.Type .Metadata.WireVarName) }})
 	{{- end }}
-	{{- if .Metadata.Pointer }}
+	{{- if .Metadata.OmitNil }}
 	}
 	{{- end }}
 {{- end }}

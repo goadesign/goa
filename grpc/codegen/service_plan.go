@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"goa.design/goa/v3/codegen"
+	"goa.design/goa/v3/codegen/service"
 	"goa.design/goa/v3/expr"
 )
 
@@ -39,7 +40,8 @@ type (
 	}
 
 	// grpcMetadataPlan stores one metadata field, its Go field, and the code that
-	// converts the value in both directions.
+	// converts the value in both directions. viewed reports whether the Go field
+	// belongs to a view type instead of a service type.
 	grpcMetadataPlan struct {
 		name         string
 		element      string
@@ -47,10 +49,11 @@ type (
 		fieldName    string
 		fieldType    expr.DataType
 		pointer      bool
+		viewed       bool
 		serviceField *expr.AttributeExpr
 		wire         *expr.AttributeExpr
 		scope        *codegen.NameScope
-		validation   string
+		validated    bool
 		encode       *codegen.TransformPlan
 		decode       *codegen.TransformPlan
 	}
@@ -91,7 +94,7 @@ func collectGRPCServicePlans(plan *Plan) ([]*grpcServicePlan, error) {
 			if declaration := plan.cli.builders[sourceEndpoint]; declaration != nil {
 				plan.cli.builders[endpoint.expression] = declaration
 			}
-			if err := planEndpointMetadata(endpoint); err != nil {
+			if err := planEndpointMetadata(plan.service, endpoint); err != nil {
 				return nil, fmt.Errorf("plan gRPC metadata for %q.%q: %w", service.expression.Name(), endpoint.expression.Name(), err)
 			}
 		}
@@ -329,26 +332,36 @@ func copyGRPCMeta(source expr.MetaExpr) expr.MetaExpr {
 }
 
 // planEndpointMetadata prepares every request, response, and legacy request
-// metadata field used by one endpoint.
-func planEndpointMetadata(endpoint *grpcEndpointPlan) error {
+// metadata field used by one endpoint. Response encoders and decoders work with
+// the view type of a result that has views, so its headers and trailers use the
+// fields of that type.
+func planEndpointMetadata(servicePlan *service.Plan, endpoint *grpcEndpointPlan) error {
 	expression := endpoint.expression
-	groups := []struct {
+	result := expression.MethodExpr.Result
+	viewed := grpcMethodHasViewedResult(expression.MethodExpr)
+	if viewed {
+		projected, err := servicePlan.ProjectedResult(endpoint.source.MethodExpr)
+		if err != nil {
+			return err
+		}
+		result = projected
+	}
+	type group struct {
 		mapped  *expr.MappedAttributeExpr
 		service *expr.AttributeExpr
-	}{
-		{expression.Metadata, expression.MethodExpr.Payload},
-		{expression.Response.Headers, expression.MethodExpr.Result},
-		{expression.Response.Trailers, expression.MethodExpr.Result},
+		viewed  bool
+	}
+	groups := []group{
+		{expression.Metadata, expression.MethodExpr.Payload, false},
+		{expression.Response.Headers, result, viewed},
+		{expression.Response.Trailers, result, viewed},
 	}
 	if endpoint.legacyStream {
 		endpoint.legacyMetadata = legacyRequestMetadata(expression)
-		groups = append(groups, struct {
-			mapped  *expr.MappedAttributeExpr
-			service *expr.AttributeExpr
-		}{endpoint.legacyMetadata, expression.MethodExpr.Payload})
+		groups = append(groups, group{endpoint.legacyMetadata, expression.MethodExpr.Payload, false})
 	}
 	for _, group := range groups {
-		plans, err := planMetadataFields(group.mapped, group.service)
+		plans, err := planMetadataFields(group.mapped, group.service, group.viewed)
 		if err != nil {
 			return err
 		}
@@ -358,13 +371,17 @@ func planEndpointMetadata(endpoint *grpcEndpointPlan) error {
 }
 
 // planMetadataFields prepares the Go value and both conversions for every field
-// in one metadata group.
-func planMetadataFields(mapped *expr.MappedAttributeExpr, service *expr.AttributeExpr) ([]*grpcMetadataPlan, error) {
+// in one metadata group. viewed reports whether service is a view type. Each view
+// selects its own fields, so a decoder accepts a missing field of a view type even
+// when the design requires it. The field then stays nil, and the generated view
+// validation reports it if the selected view includes it.
+func planMetadataFields(mapped *expr.MappedAttributeExpr, service *expr.AttributeExpr, viewed bool) ([]*grpcMetadataPlan, error) {
 	var result []*grpcMetadataPlan
 	err := codegen.WalkMappedAttr(mapped, func(name, element string, required bool, attribute *expr.AttributeExpr) error {
 		wire := nativeMetadataAttribute(attribute)
 		scope := codegen.NewNameScope()
 		wireContext := codegen.NewAttributeContext(false, false, true, "", scope).Enter(wire)
+		required = required && !viewed
 		serviceField := service
 		fieldType := service.Type
 		fieldName := codegen.Goify(name, true)
@@ -372,7 +389,7 @@ func planMetadataFields(mapped *expr.MappedAttributeExpr, service *expr.Attribut
 		if !expr.IsObject(service.Type) {
 			fieldName = ""
 		} else {
-			pointer = service.IsPrimitivePointer(name, true)
+			pointer = codegen.NewAttributeContext(viewed, false, true, "", scope).IsPrimitivePointer(name, service)
 			serviceField = service.Find(name)
 			fieldType = serviceField.Type
 		}
@@ -394,10 +411,11 @@ func planMetadataFields(mapped *expr.MappedAttributeExpr, service *expr.Attribut
 			fieldName:    fieldName,
 			fieldType:    fieldType,
 			pointer:      pointer,
+			viewed:       viewed,
 			serviceField: serviceField,
 			wire:         wire,
 			scope:        scope,
-			validation:   codegen.AttributeValidationCode(wire, nil, wireContext, required, false, codegen.Goify(name, false), name),
+			validated:    codegen.AttributeValidationCode(wire, nil, wireContext, required, false, codegen.Goify(name, false), name) != "",
 			encode:       encode,
 			decode:       decode,
 		})

@@ -490,6 +490,64 @@ var EndpointHasSkipEncodeAndGRPC = func() {
 	})
 }
 
+var EndpointHasSkipEncodeAndJSONRPC = func() {
+	Service("Service", func() {
+		JSONRPC(func() {
+			POST("/rpc")
+		})
+		Method("Method", func() {
+			Payload(func() {
+				Attribute("param", Int)
+				Attribute("query", String)
+			})
+			HTTP(func() {
+				GET("/{param}")
+				Param("query")
+				SkipRequestBodyEncodeDecode()
+			})
+			JSONRPC(func() {})
+		})
+	})
+}
+
+var JSONRPCEndpointHasSkipEncode = func() {
+	Service("Service", func() {
+		JSONRPC(func() {
+			POST("/rpc")
+		})
+		Method("Method", func() {
+			JSONRPC(func() {
+				SkipRequestBodyEncodeDecode()
+			})
+		})
+	})
+}
+
+// SkipEncodeBesideJSONRPCMethod reads and writes raw bodies in HTTP methods of
+// a service that exposes a different method over JSON-RPC.
+var SkipEncodeBesideJSONRPCMethod = func() {
+	Service("Service", func() {
+		JSONRPC(func() {
+			POST("/rpc")
+		})
+		Method("Upload", func() {
+			HTTP(func() {
+				POST("/upload")
+				SkipRequestBodyEncodeDecode()
+			})
+		})
+		Method("Download", func() {
+			HTTP(func() {
+				GET("/download")
+				SkipResponseBodyEncodeDecode()
+			})
+		})
+		Method("Status", func() {
+			JSONRPC(func() {})
+		})
+	})
+}
+
 var EndpointPayloadMissingRequired = func() {
 	Service("Service", func() {
 		Method("Method", func() {

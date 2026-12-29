@@ -318,6 +318,26 @@ func paramsRuntimeDSL() {
 				})
 			})
 		})
+		// These fields share their names with variables in the generated request
+		// decoder. TestHTTPRequestLocalNamesCompile covers the names that HTTP
+		// and JSON-RPC decoders have in common.
+		dsl.Method("local_names", func() {
+			names := []string{"req", "param", "param_err", "decoded_id", "decode_err"}
+			dsl.Payload(func() {
+				dsl.ID("id", dsl.String)
+				dsl.Attribute("text", dsl.String)
+				for _, name := range names {
+					dsl.Attribute(name, dsl.Int)
+				}
+				dsl.Required("id", "text")
+			})
+			dsl.JSONRPC(func() {
+				dsl.Body("text")
+				for _, name := range names {
+					dsl.Header(name + ":X-" + name)
+				}
+			})
+		})
 	})
 	// Base Path uses the default JSON-RPC route, whose path is "/".
 	dsl.Service("Base Path", func() {

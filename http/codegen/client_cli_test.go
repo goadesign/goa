@@ -164,7 +164,7 @@ func TestJSONRPCRequestIDCLIFlagPresence(t *testing.T) {
 
 			service := plan.services.Get("Requests")
 			require.NotNil(t, service)
-			command := buildSubcommandData(service, service.Endpoint("send"))
+			command := buildSubcommandData(plan.services, service, service.Endpoint("send"))
 			require.Len(t, command.Flags, 1)
 			require.Equal(t, test.defaultID, command.Flags[0].HasDefault)
 			require.Equal(t, test.wantPresence, command.Flags[0].TracksPresence)
@@ -194,11 +194,11 @@ func TestClientCLITransportNamesMatchDeclarations(t *testing.T) {
 	plan := linkedHTTPPlanForRoot(t, releasedHTTPNamesRoot(t))
 	service := plan.services.Get("Names")
 
-	multipart := buildSubcommandData(service, service.Endpoint("Multipart"))
+	multipart := buildSubcommandData(plan.services, service, service.Endpoint("Multipart"))
 	require.NotNil(t, multipart.MultipartFuncDeclaration)
 	require.Equal(t, multipart.MultipartFuncDeclaration.Name(), multipart.MultipartFuncName)
 
-	stream := buildSubcommandData(service, service.Endpoint("Raw"))
+	stream := buildSubcommandData(plan.services, service, service.Endpoint("Raw"))
 	require.NotNil(t, stream.BuildStreamPayloadDeclaration)
 	require.Equal(t, stream.BuildStreamPayloadDeclaration.Name(), stream.BuildStreamPayload)
 }
@@ -229,7 +229,7 @@ func TestClientCLINestedBodyWithoutValidationEmitsNoChecks(t *testing.T) {
 	arg := endpoint.Payload.Request.PayloadInit.ClientArgs[0]
 	require.Empty(t, arg.Validate)
 	require.NotNil(t, arg.CLIPlan)
-	_, builder := buildFlags(service, endpoint)
+	_, builder := buildFlags(plan.services, service, endpoint)
 	require.NotNil(t, builder)
 	require.Len(t, builder.Fields, 1)
 	require.NotContains(t, builder.Fields[0].Init, "goa.")
