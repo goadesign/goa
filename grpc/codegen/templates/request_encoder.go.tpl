@@ -5,7 +5,7 @@ func {{ .ClientEncodeDeclaration.Name }}(ctx context.Context, v any, md *metadat
 		return nil, goagrpc.ErrInvalidType("{{ .ServiceName }}", "{{ .Method.Name }}", "{{ .ClientPayloadRef }}", v)
 	}
 {{- range .Request.Metadata }}
-	{{- if .Pointer }}
+	{{- if .OmitNil }}
 		if payload{{ if .FieldName }}.{{ .FieldName }}{{ end }} != nil {
 	{{- end }}
 		{{ .EncodeCode }}
@@ -29,7 +29,7 @@ func {{ .ClientEncodeDeclaration.Name }}(ctx context.Context, v any, md *metadat
 				}
 			{{- end }}
 	{{- end }}
-	{{- if .Pointer }}
+	{{- if .OmitNil }}
 		}
 	{{- end }}
 {{- end }}
