@@ -94,7 +94,7 @@ func TestClientCLIReservedFlagCollision(t *testing.T) {
 			require.NoError(t, servicePlan.Link())
 			require.NotPanics(t, func() { require.NoError(t, plan.Link()) })
 			service := plan.services.Get("Collision")
-			command := buildSubcommandData(service, service.Endpoint("send"))
+			command := buildSubcommandData(plan.services, service, service.Endpoint("send"))
 			names := make([]string, 0, len(command.Flags))
 			for _, flag := range command.Flags {
 				names = append(names, flag.Name)

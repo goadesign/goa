@@ -345,6 +345,15 @@ flag variables and conversion variables. Templates receive those exact names
 and write the selected conversion directly. They do not search generated text,
 replace variable names, or decide a conversion from a type name at runtime.
 
+Each command also has a `Build<Method>Payload` function that turns flag values
+into the service payload. `codegen/cli/local_names.go` names its variables for
+HTTP, JSON-RPC, and gRPC. It reserves the function's own variables, its
+parameters, and the packages imported by `client/cli.go`, which each transport
+lists in `PayloadInitData.Packages`. A payload attribute named `err` is then
+read into `err2`, while its flag stays `--err` and error messages still say
+`err`. `internal/localname` holds the reservation rule for all of these
+functions.
+
 ### Original type discovery
 
 Planning plugins can enumerate the original types already selected by core

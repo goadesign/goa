@@ -199,6 +199,7 @@ func TestFieldLoadCodeValidationTarget(t *testing.T) {
 			generated, declaresError := fieldLoadCode(
 				test.flag,
 				test.argument,
+				test.argument,
 				value,
 				validation,
 				nil,
@@ -359,6 +360,7 @@ func TestFieldLoadCodeRequiredIntegerValidationUsesLoadedValue(t *testing.T) {
 	generated, declaresError := fieldLoadCode(
 		&FlagData{FullName: "serviceMethodCount", Type: "INT32", Required: true},
 		"count",
+		"count",
 		NewFlagPlan(attribute, "int32", "int32", nil).value,
 		validation,
 		nil,
@@ -385,6 +387,7 @@ func TestPrimitiveAliasFlagPlan(t *testing.T) {
 	generated, declaresError := fieldLoadCode(
 		flag,
 		"count",
+		"count",
 		value,
 		nil,
 		nil,
@@ -409,6 +412,7 @@ func TestCompositeFlagPlanUsesJSON(t *testing.T) {
 
 	generated, declaresError := fieldLoadCode(
 		flag,
+		"items",
 		"items",
 		value,
 		nil,
@@ -491,6 +495,7 @@ func TestStringAndBytesAliasesUseStringFlags(t *testing.T) {
 			generated, _ := fieldLoadCode(
 				flag,
 				"value",
+				"value",
 				value,
 				nil,
 				nil,
@@ -517,6 +522,7 @@ func TestCustomGoTypeFlagPlanUsesJSON(t *testing.T) {
 
 	generated, declaresError := fieldLoadCode(
 		flag,
+		"at",
 		"at",
 		value,
 		nil,
@@ -611,6 +617,7 @@ func TestFieldLoadCodePreservesPlannedFlagPresence(t *testing.T) {
 			)
 			generated, _ := fieldLoadCode(
 				flag,
+				"label",
 				"label",
 				plan.value,
 				nil,

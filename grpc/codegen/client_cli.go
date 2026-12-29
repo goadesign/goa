@@ -41,7 +41,7 @@ func clientCLIFiles(services *ServicesData) []*codegen.File {
 			ClientInit:  sd.ClientInitDeclaration,
 		}
 		for index, e := range sd.Endpoints {
-			flags, buildFunction := buildFlags(e, services.cliPlan.builders[svc.GRPCEndpoints[index]])
+			flags, buildFunction := buildFlags(services, sd, e, services.cliPlan.builders[svc.GRPCEndpoints[index]])
 			subcmd := cli.BuildSubcommandData(sd.Service, e.Method, buildFunction, flags)
 			command.CommandData.Subcommands = append(command.CommandData.Subcommands, subcmd)
 		}
@@ -144,9 +144,9 @@ func payloadBuilders(servicePlan *grpcServicePlan, data *cli.CommandData, servic
 	return addEndpointImports(cli.PayloadBuildersFile(fpath, title, nil, data), services)
 }
 
-func buildFlags(e *EndpointData, declaration *codegen.NameDeclaration) ([]*cli.FlagData, *cli.BuildFunctionData) {
+func buildFlags(services *ServicesData, sd *ServiceData, e *EndpointData, declaration *codegen.NameDeclaration) ([]*cli.FlagData, *cli.BuildFunctionData) {
 	if e.Request != nil {
-		flags, buildFunction := makeFlags(e, e.Request.CLIArgs)
+		flags, buildFunction := makeFlags(e, e.Request.CLIArgs, services.importNames(sd, "client/cli.go"))
 		if buildFunction != nil {
 			if declaration == nil {
 				panic(fmt.Sprintf("gRPC payload builder name is missing for %q.%q", e.ServiceName, e.Method.Name))
@@ -158,7 +158,9 @@ func buildFlags(e *EndpointData, declaration *codegen.NameDeclaration) ([]*cli.F
 	return nil, nil
 }
 
-func makeFlags(e *EndpointData, args []*InitArgData) ([]*cli.FlagData, *cli.BuildFunctionData) {
+// makeFlags creates flag data and build function from endpoint arguments.
+// packages lists the names of the packages imported by the build function's file.
+func makeFlags(e *EndpointData, args []*InitArgData, packages []string) ([]*cli.FlagData, *cli.BuildFunctionData) {
 	fargs := make([]*cli.FlagArgData, len(args))
 	pInitArgs := make([]*codegen.InitArgData, len(args))
 	for i, arg := range args {
@@ -191,6 +193,7 @@ func makeFlags(e *EndpointData, args []*InitArgData) ([]*cli.FlagData, *cli.Buil
 			ReturnIsStruct: e.Request.ServerConvert.Init.ReturnIsStruct,
 			ReturnTypePkg:  e.Request.ServerConvert.Init.ReturnTypePkg,
 			Args:           pInitArgs,
+			Packages:       packages,
 		}
 	}
 

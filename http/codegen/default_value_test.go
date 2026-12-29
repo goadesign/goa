@@ -176,15 +176,16 @@ func TestClientBodyDefaultIsUsedOnlyByClientCLIPlanning(t *testing.T) {
 		})
 	})
 
-	service := linkedHTTPPlanForRoot(t, root).services.Get("defaults")
+	plan := linkedHTTPPlanForRoot(t, root)
+	service := plan.services.Get("defaults")
 	object := service.Endpoint("object").Payload.Request.PayloadInit
 	require.Equal(t, map[string]any{"content": []byte("plain bytes")}, object.ClientArgs[0].DefaultValue)
 	require.Equal(t, map[string]any{"content": "plain bytes"}, object.ServerArgs[0].DefaultValue)
-	objectFlags, _ := buildFlags(service, service.Endpoint("object"))
+	objectFlags, _ := buildFlags(plan.services, service, service.Endpoint("object"))
 	require.Equal(t, `{"content":"cGxhaW4gYnl0ZXM="}`, objectFlags[0].DefaultValue)
 	bytes := service.Endpoint("bytes").Payload.Request.PayloadInit
 	require.Equal(t, "plain bytes", bytes.ClientArgs[0].DefaultValue)
 	require.Equal(t, "plain bytes", bytes.ServerArgs[0].DefaultValue)
-	byteFlags, _ := buildFlags(service, service.Endpoint("bytes"))
+	byteFlags, _ := buildFlags(plan.services, service, service.Endpoint("bytes"))
 	require.Equal(t, "plain bytes", byteFlags[0].DefaultValue)
 }

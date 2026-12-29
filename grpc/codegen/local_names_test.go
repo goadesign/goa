@@ -25,14 +25,15 @@ import (
 // as metadata attributes of the same service. The names come from the generated
 // code, so a variable added to a template is covered without changing this test.
 //
-// The test compiles one server package. Only the Go compiler can prove that no
-// declaration is repeated or hidden.
+// The test compiles one module, including the payload builders of the command-line
+// client, which name one variable for each metadata value too. Only the Go
+// compiler can prove that no declaration is repeated or hidden.
 func TestRequestMetadataLocalNamesCompile(t *testing.T) {
-	names := generatedServerNames(t, renderMetadataNamesServer(t, nil))
+	names := generatedServerNames(t, renderMetadataNamesModule(t, nil))
 	for _, name := range []string{"ctx", "v", "md", "message", "ok", "err", "err2", "vals", "payload", "i", "rv", "pv", "goa", "goagrpc", "metadata", "namespb", "strconv", "utf8", "shared", "envelope", "body"} {
 		require.Contains(t, names, name, "the first service must exercise every template branch")
 	}
-	compileProtobufDescriptorModule(t, renderMetadataNamesServer(t, names))
+	compileProtobufDescriptorModule(t, renderMetadataNamesModule(t, names))
 }
 
 // TestRequestMetadataFlags checks the flag of each metadata attribute. A renamed
@@ -79,7 +80,7 @@ func TestRequestMetadataFlags(t *testing.T) {
 			for index, metadata := range endpoint.Request.Metadata {
 				variables[index] = metadata.VarName
 			}
-			data, _ := makeFlags(endpoint, endpoint.Request.CLIArgs)
+			data, _ := makeFlags(endpoint, endpoint.Request.CLIArgs, nil)
 			flags := make([]string, len(data))
 			for index, flag := range data {
 				flags[index] = flag.Name
@@ -115,10 +116,10 @@ func TestRequestMetadataConversionErrorKeepsAttributeName(t *testing.T) {
 	assert.Contains(t, code, `goa.InvalidFieldTypeError("vals", vals2Raw, "array of integers")`)
 }
 
-// renderMetadataNamesServer writes a service whose methods together use every
+// renderMetadataNamesModule writes a service whose methods together use every
 // variable that a request decoder template can declare, and returns its module
 // directory. Each method also reads one more metadata value for each extra name.
-func renderMetadataNamesServer(t *testing.T, extra []string) string {
+func renderMetadataNamesModule(t *testing.T, extra []string) string {
 	t.Helper()
 	root := expr.RunDSL(t, func() {
 		// Only the payload constructor imports the package of this type.
@@ -183,7 +184,12 @@ func renderMetadataNamesServer(t *testing.T, extra []string) string {
 	require.NoError(t, generation.Freeze())
 	require.NoError(t, servicePlans[0].Link())
 	require.NoError(t, plans[0].Link())
-	return renderProtobufMethodServer(t, plans[0], servicePlans)
+	directory := renderProtobufMethodServer(t, plans[0], servicePlans)
+	for _, file := range plans[0].ClientCLIFiles() {
+		_, err := file.Render(directory)
+		require.NoError(t, err)
+	}
+	return directory
 }
 
 // generatedServerNames returns the sorted names that a design attribute can
