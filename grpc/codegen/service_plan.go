@@ -50,7 +50,7 @@ type (
 		serviceField *expr.AttributeExpr
 		wire         *expr.AttributeExpr
 		scope        *codegen.NameScope
-		validation   string
+		validated    bool
 		encode       *codegen.TransformPlan
 		decode       *codegen.TransformPlan
 	}
@@ -397,7 +397,7 @@ func planMetadataFields(mapped *expr.MappedAttributeExpr, service *expr.Attribut
 			serviceField: serviceField,
 			wire:         wire,
 			scope:        scope,
-			validation:   codegen.AttributeValidationCode(wire, nil, wireContext, required, false, codegen.Goify(name, false), name),
+			validated:    codegen.AttributeValidationCode(wire, nil, wireContext, required, false, codegen.Goify(name, false), name) != "",
 			encode:       encode,
 			decode:       decode,
 		})

@@ -1,0 +1,85 @@
+// This file chooses the names of variables that hold request metadata inside
+// generated gRPC functions. Goa selects every name before it renders
+// validation code, constructor arguments, or templates, so each use reads the
+// same final name.
+package codegen
+
+import (
+	"path"
+
+	"goa.design/goa/v3/codegen"
+	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/cliflag"
+)
+
+// requestMessageVar names the variable that holds the protobuf request in
+// server request decoders, payload constructors, and command-line builders. The
+// command-line flag that carries the request has the same name.
+const requestMessageVar = "message"
+
+// requestMetadataScope returns a scope holding the names that metadata
+// variables must avoid in a server request decoder. The payload constructor
+// called by the decoder takes the same variables as parameters, so the scope
+// covers both functions. The decoder's import plan also lists every package
+// that the constructor uses. hasMessage reports whether both functions receive
+// a protobuf request.
+func (d *ServicesData) requestMetadataScope(sd *ServiceData, metadata *expr.MappedAttributeExpr, hasMessage bool) *codegen.NameScope {
+	directory := path.Join("grpc", sd.Service.PathName, "server")
+	output := d.generation.Package(path.Join(d.GenPkg(), directory))
+	imports := d.fileImports[path.Join(codegen.Gendir, directory, "encode_decode.go")]
+	names := requestMetadataLocals(d.metadataPlans[metadata], hasMessage)
+	for _, importPath := range imports.Paths() {
+		names = append(names, output.ImportName(importPath))
+	}
+	scope := codegen.NewNameScope()
+	for _, name := range names {
+		if scope.PeekUnique(name) == name {
+			scope.Unique(name)
+		}
+	}
+	return scope
+}
+
+// requestMetadataLocals returns the variables that the templates of a server
+// request decoder and its payload constructor declare next to the metadata
+// variables. A variable declared in an inner block is listed only when that
+// block also uses a metadata variable. Names used only by some designs are
+// listed only for those designs so that other generated code keeps its names.
+// TestRequestMetadataLocalNamesCompile reads the generated functions and fails
+// if a template declares a variable that is missing here.
+func requestMetadataLocals(metadata []*grpcMetadataPlan, hasMessage bool) []string {
+	locals := []string{"ctx", "v", "md", "err", "vals", "payload"}
+	if hasMessage {
+		locals = append(locals, requestMessageVar, "ok")
+	}
+	for _, field := range metadata {
+		switch {
+		case expr.IsArray(field.wire.Type):
+			locals = append(locals, "i", "rv", "err2")
+		case field.wire.Type.Kind() != expr.StringKind:
+			locals = append(locals, "err2", "pv")
+		}
+	}
+	return locals
+}
+
+// metadataCLIArgs returns the command-line arguments that carry request
+// metadata. Each flag has the attribute name, except that a flag that would
+// replace the request message flag is qualified as metadata. hasMessage reports
+// whether the command has a request message flag.
+func metadataCLIArgs(metadata []*MetadataData, hasMessage bool) []*InitArgData {
+	var automatic []string
+	if hasMessage {
+		automatic = append(automatic, requestMessageVar)
+	}
+	arguments := make([]cliflag.Argument, len(metadata))
+	for index, data := range metadata {
+		arguments[index] = cliflag.Argument{Source: "metadata", Name: data.DisplayName}
+	}
+	args := argsFromMetadata(metadata)
+	for index, name := range cliflag.Names(arguments, automatic...) {
+		args[index].Name = name
+		args[index].Ref = name
+	}
+	return args
+}

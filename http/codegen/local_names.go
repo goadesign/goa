@@ -9,6 +9,7 @@ import (
 
 	"goa.design/goa/v3/codegen"
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/cliflag"
 )
 
 type (
@@ -94,34 +95,18 @@ func scopedElementNames(scope *codegen.NameScope) elementNamer {
 	}
 }
 
-// planCLIArgumentNames keeps automatic flags intact and qualifies an authored
-// argument only when its flag would collide with an automatic one. Reserve all
-// existing flag names before choosing alternatives so an otherwise unchanged
-// authored flag never loses its name to a qualified one.
+// planCLIArgumentNames renames the authored arguments whose flags would replace
+// an automatic flag.
 func planCLIArgumentNames(authored []cliArgument, automatic []string) {
-	reserved := make(map[string]bool, len(automatic))
-	occupied := make(map[string]bool, len(authored)+len(automatic))
-	for _, name := range automatic {
-		label := codegen.KebabCase(name)
-		reserved[label] = true
-		occupied[label] = true
+	arguments := make([]cliflag.Argument, len(authored))
+	for index, argument := range authored {
+		arguments[index] = cliflag.Argument{Source: argument.source, Name: argument.arg.VarName}
 	}
-	for _, argument := range authored {
-		occupied[codegen.KebabCase(argument.arg.VarName)] = true
-	}
-	for _, argument := range authored {
-		arg := argument.arg
-		if !reserved[codegen.KebabCase(arg.VarName)] {
-			continue
+	for index, name := range cliflag.Names(arguments, automatic...) {
+		if arg := authored[index].arg; arg.VarName != name {
+			arg.VarName = name
+			arg.Ref = name
 		}
-		preferred := codegen.Goify(argument.source+"_"+arg.VarName, false)
-		name := preferred
-		for i := 2; occupied[codegen.KebabCase(name)]; i++ {
-			name = fmt.Sprintf("%s%d", preferred, i)
-		}
-		occupied[codegen.KebabCase(name)] = true
-		arg.VarName = name
-		arg.Ref = name
 	}
 }
 

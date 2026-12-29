@@ -329,6 +329,15 @@ flag keeps its name and the other flag is prefixed with the source of its value:
 credential. For example, a query parameter named `body` becomes `--query-body`
 when the command also has `--body`.
 
+Generated gRPC servers name request metadata the same way.
+`grpc/codegen/local_names.go` assigns one name to each metadata value, and the
+request decoder and payload constructor share it. `MetadataData.DisplayName`
+keeps the attribute name for command-line flags and conversion errors. The
+automatic `--message` flag keeps its name, and a metadata value called `message`
+becomes `--metadata-message` on the same command. `internal/cliflag` holds this
+rule for all transports. gRPC client code that reads response headers and
+trailers still uses the attribute name without checking it.
+
 Generated command-line parsers also plan names at the scope that Go checks:
 the complete `ParseEndpoint` function. The parser reserves imported package
 names first, then parameters and fixed local variables, then each command's
