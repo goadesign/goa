@@ -4,6 +4,7 @@ package openapi
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -27,6 +28,7 @@ func TestToYAMLStrings(t *testing.T) {
 		{"date after a colon", "History: 2024-01-01 first version", `value: 'History: 2024-01-01 first version'`},
 		{"date after a dash", "- 2024-01-01", `value: '- 2024-01-01'`},
 		{"date in several lines", "Changes\nReleased: 2024-01-01\n- 2024-02-01 fixed", "value: |-\n    Changes\n    Released: 2024-01-01\n    - 2024-02-01 fixed"},
+		{"date at the start of several lines", "2024-01-01 first\nsecond", "value: |-\n    2024-01-01 first\n    second"},
 		{"hexadecimal in a sentence", "0xff is the mask", "value: 0xff is the mask"},
 		{"plain text", "text", "value: text"},
 	}
@@ -52,6 +54,34 @@ func TestToYAMLQuotesNestedStrings(t *testing.T) {
 	require.Equal(t, "examples:\n    - \"3117-95-58\"\n    - \"3117-95-59\": \"3117-95-60\"\nnote: 'a\u2028    b'\nzone: \"3117-95-62\"\nété: \"3117-95-61\"\n", encoded)
 }
 
+func TestToYAMLQuotesStringsInSchemas(t *testing.T) {
+	schema := &Schema{
+		Type:        String,
+		Description: "3117-95-58",
+		Properties: map[string]*Schema{
+			"item10":     {Example: "3117-95-59"},
+			"item2":      {Example: time.Date(2024, time.January, 1, 0, 0, 0, 0, time.UTC)},
+			"3117-95-60": {Description: "text"},
+		},
+	}
+	want := `type: string
+properties:
+    "3117-95-60":
+        description: text
+    item2:
+        example: "2024-01-01T00:00:00Z"
+    item10:
+        example: "3117-95-59"
+description: "3117-95-58"
+`
+	require.Equal(t, want, toYAML(schema))
+
+	schema.Extensions = map[string]any{"x-date": "3117-95-61"}
+	encoded := toYAML(schema)
+	require.Contains(t, encoded, "x-date: \"3117-95-61\"\n")
+	require.Contains(t, encoded, "description: \"3117-95-58\"\n")
+}
+
 func TestToYAMLQuotesStringsNextToText(t *testing.T) {
 	encoded := toYAML(map[string]any{"description": "\tcode\ntext", "example": "3117-95-58"})
 	require.Equal(t, "description: |-\n    \tcode\n    text\nexample: \"3117-95-58\"\n", encoded)
@@ -62,9 +92,16 @@ func TestToYAMLKeepsNumbers(t *testing.T) {
 	require.Equal(t, "example: 255\nmaximum: 1e+06\nminimum: 1e-05\n", encoded)
 }
 
-func TestToYAMLKeepsTextItCannotReadBack(t *testing.T) {
-	value := map[string]any{"a": []any{"\n b"}}
-	want, err := yaml.Marshal(value)
+// The yaml package cannot read back a list item that starts with an empty line,
+// which must not change how the other strings are written.
+func TestToYAMLQuotesStringsNextToUnreadableText(t *testing.T) {
+	const address = "0xf47261b0000000000000000000000000e41d2489571d322189246dafa5ebde1f4699f498"
+	encoded := toYAML(map[string]any{
+		"address": address,
+		"date":    "3117-95-58",
+		"list":    []any{"\n b"},
+	})
+	list, err := yaml.Marshal(map[string]any{"list": []any{"\n b"}})
 	require.NoError(t, err)
-	require.Equal(t, string(want), toYAML(value))
+	require.Equal(t, "address: \""+address+"\"\ndate: \"3117-95-58\"\n"+string(list), encoded)
 }

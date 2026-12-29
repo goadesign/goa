@@ -2,13 +2,12 @@
 package openapi
 
 import (
+	"encoding"
 	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"regexp"
-	"strconv"
-	"strings"
 	"text/template"
-	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -16,16 +15,18 @@ import (
 	"goa.design/goa/v3/expr"
 )
 
+// quotedYAMLString is a string that is always written in double quotes. It is
+// not a yaml.Node, so that the yaml package sorts it with the other keys of a
+// map.
+type quotedYAMLString string
+
 var (
-	yamlDatePrefix = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:$|[Tt ].*)`)
+	yamlDatePrefix = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[Tt ].*)?$`)
 
 	// yamlBigNumber matches hexadecimal, octal and binary integers and numbers
 	// with an exponent. The yaml package quotes such strings itself, except
 	// those that do not fit in 64 bits.
 	yamlBigNumber = regexp.MustCompile(`^[-+]?(?:0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|(?:[0-9]+\.?|[0-9]*\.[0-9]+)[eE][-+]?[0-9]+)$`)
-
-	// yamlLineBreak matches what the yaml package counts as the end of a line.
-	yamlLineBreak = regexp.MustCompile("\r\n|[\n\r\u0085\u2028\u2029]")
 )
 
 // Files returns the codegen files rendering the given OpenAPI document in
@@ -57,6 +58,11 @@ func Files(spec any, meta expr.MetaExpr, section, path string) []*codegen.File {
 	}
 }
 
+// MarshalYAML returns the double-quoted scalar for s.
+func (s quotedYAMLString) MarshalYAML() (any, error) {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Style: yaml.DoubleQuotedStyle, Value: string(s)}, nil
+}
+
 // toJSON returns a template function encoding its argument in JSON, honoring
 // the "openapi:json:prefix" and "openapi:json:indent" formatting meta.
 func toJSON(meta expr.MetaExpr) func(any) string {
@@ -79,62 +85,134 @@ func toJSON(meta expr.MetaExpr) func(any) string {
 
 // toYAML encodes its argument in YAML.
 func toYAML(d any) string {
-	b, err := yaml.Marshal(d)
+	quoted, _ := quoteAmbiguousYAMLStrings(reflect.ValueOf(d))
+	b, err := yaml.Marshal(quoted.Interface())
 	if err != nil {
 		panic("openapi: " + err.Error()) // bug
 	}
-	return quoteAmbiguousYAMLStrings(string(b))
+	return string(b)
 }
 
-// quoteAmbiguousYAMLStrings quotes the unquoted strings of source that other
-// YAML readers do not read as strings. The yaml package leaves a string
-// unquoted when its own reader keeps it as text, which includes dates with an
-// invalid month or day and numbers that are too big for it. Some readers reject
-// the former and others turn the latter into numbers, before they can see that
-// the OpenAPI schema declares a string. The same text inside a longer string is
-// left as it is.
-func quoteAmbiguousYAMLStrings(source string) string {
-	// The yaml package writes texts that start with a tab but cannot read them
-	// back. A character of the same width keeps every position.
-	readable := strings.ReplaceAll(source, "\t", "x")
-	var document yaml.Node
-	if err := yaml.Unmarshal([]byte(readable), &document); err != nil {
-		// A few other texts cannot be read back either, such as some that
-		// start with an empty line. Keep what the yaml package wrote.
-		return source
+// quoteAmbiguousYAMLStrings returns a copy of v in which the strings that other
+// YAML readers do not read as strings are always quoted, and whether there are
+// any. Without such strings it returns v itself.
+//
+// The yaml package leaves a string unquoted when its own reader keeps it as
+// text, which includes dates with an invalid month or day and numbers that are
+// too big for it. Some readers reject the former and others turn the latter
+// into numbers, before they can see that the OpenAPI schema declares a string.
+func quoteAmbiguousYAMLStrings(v reflect.Value) (reflect.Value, bool) {
+	if !v.IsValid() || v.Kind() == reflect.Pointer && v.IsNil() {
+		return v, false
 	}
-	lineStarts := []int{0}
-	for _, lineBreak := range yamlLineBreak.FindAllStringIndex(source, -1) {
-		lineStarts = append(lineStarts, lineBreak[1])
-	}
-	var quoted strings.Builder
-	written := 0
-	for _, scalar := range ambiguousYAMLStrings(&document) {
-		start := lineStarts[scalar.Line-1]
-		for range scalar.Column - 1 {
-			_, size := utf8.DecodeRuneInString(source[start:])
-			start += size
+	// Look at the value the yaml package writes in place of v.
+	switch marshaler := v.Interface().(type) {
+	case yaml.Marshaler:
+		value, err := marshaler.MarshalYAML()
+		if err != nil {
+			panic("openapi: " + err.Error()) // bug
 		}
-		end := start + len(scalar.Value)
-		quoted.WriteString(source[written:start])
-		quoted.WriteString(strconv.Quote(source[start:end]))
-		written = end
+		return quoteReplacedYAMLStrings(v, value)
+	case encoding.TextMarshaler:
+		text, err := marshaler.MarshalText()
+		if err != nil {
+			panic("openapi: " + err.Error()) // bug
+		}
+		return quoteReplacedYAMLStrings(v, string(text))
 	}
-	quoted.WriteString(source[written:])
-	return quoted.String()
+	switch v.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		if quoted, ok := quoteAmbiguousYAMLStrings(v.Elem()); ok {
+			return quoted, true
+		}
+	case reflect.String:
+		if yamlDatePrefix.MatchString(v.String()) || yamlBigNumber.MatchString(v.String()) {
+			return reflect.ValueOf(quotedYAMLString(v.String())), true
+		}
+	case reflect.Slice, reflect.Array:
+		return quoteYAMLList(v)
+	case reflect.Map:
+		return quoteYAMLMap(v)
+	case reflect.Struct:
+		return quoteYAMLStruct(v)
+	}
+	return v, false
 }
 
-// ambiguousYAMLStrings returns the unquoted scalars of node that
-// quoteAmbiguousYAMLStrings must quote, in the order they are written.
-func ambiguousYAMLStrings(node *yaml.Node) []*yaml.Node {
-	if node.Kind == yaml.ScalarNode && node.Style == 0 &&
-		(yamlDatePrefix.MatchString(node.Value) ||
-			node.Tag == "!!str" && yamlBigNumber.MatchString(node.Value)) {
-		return []*yaml.Node{node}
+// quoteReplacedYAMLStrings quotes the strings of value, which the yaml package
+// writes in place of v. It returns v if there is nothing to quote.
+func quoteReplacedYAMLStrings(v reflect.Value, value any) (reflect.Value, bool) {
+	if quoted, ok := quoteAmbiguousYAMLStrings(reflect.ValueOf(value)); ok {
+		return quoted, true
 	}
-	var scalars []*yaml.Node
-	for _, child := range node.Content {
-		scalars = append(scalars, ambiguousYAMLStrings(child)...)
+	return v, false
+}
+
+// quoteYAMLList quotes the strings of a slice or an array.
+func quoteYAMLList(v reflect.Value) (reflect.Value, bool) {
+	list := make([]any, v.Len())
+	changed := false
+	for i := range list {
+		value, ok := quoteAmbiguousYAMLStrings(v.Index(i))
+		list[i] = value.Interface()
+		changed = changed || ok
 	}
-	return scalars
+	if !changed {
+		return v, false
+	}
+	return reflect.ValueOf(list), true
+}
+
+// quoteYAMLMap quotes the strings in the keys and values of a map. The type of
+// the keys stays the same unless one is quoted, because the yaml package only
+// inlines a map with string keys.
+func quoteYAMLMap(v reflect.Value) (reflect.Value, bool) {
+	anyType := reflect.TypeFor[any]()
+	keyType := v.Type().Key()
+	keys := make([]reflect.Value, 0, v.Len())
+	values := make([]reflect.Value, 0, v.Len())
+	changed := false
+	for k, value := range v.Seq2() {
+		key, keyOK := quoteAmbiguousYAMLStrings(k)
+		value, valueOK := quoteAmbiguousYAMLStrings(value)
+		if keyOK {
+			keyType = anyType
+		}
+		keys = append(keys, key)
+		values = append(values, value)
+		changed = changed || keyOK || valueOK
+	}
+	if !changed {
+		return v, false
+	}
+	quoted := reflect.MakeMapWithSize(reflect.MapOf(keyType, anyType), v.Len())
+	for i, key := range keys {
+		quoted.SetMapIndex(key, values[i])
+	}
+	return quoted, true
+}
+
+// quoteYAMLStruct quotes the strings in the fields of a struct. The copy has
+// the same fields in the same order, with the same tags.
+func quoteYAMLStruct(v reflect.Value) (reflect.Value, bool) {
+	var fields []reflect.StructField
+	var values []reflect.Value
+	changed := false
+	for field, value := range v.Fields() {
+		if !field.IsExported() {
+			continue
+		}
+		value, ok := quoteAmbiguousYAMLStrings(value)
+		fields = append(fields, reflect.StructField{Name: field.Name, Type: value.Type(), Tag: field.Tag})
+		values = append(values, value)
+		changed = changed || ok
+	}
+	if !changed {
+		return v, false
+	}
+	quoted := reflect.New(reflect.StructOf(fields)).Elem()
+	for i, value := range values {
+		quoted.Field(i).Set(value)
+	}
+	return quoted, true
 }
