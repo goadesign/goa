@@ -955,8 +955,9 @@ func (d *ServicesData) analyze(servicePlan *grpcServicePlan) *ServiceData {
 		// build response data
 		serverResult, serverCtx := d.resultContext(e, sd, "server")
 		clientResult, clientCtx := d.resultContext(e, sd, "client")
-		hdrs := d.extractMetadata(e.Response.Headers, clientResult, sd, "client", "result", resultIdentity, codegen.NewNameScope())
-		trlrs := d.extractMetadata(e.Response.Trailers, clientResult, sd, "client", "result", resultIdentity, codegen.NewNameScope())
+		respMDNames := d.responseMetadataScope(sd, e.Response, md.ViewedResult != nil)
+		hdrs := d.extractMetadata(e.Response.Headers, clientResult, sd, "client", "result", resultIdentity, respMDNames)
+		trlrs := d.extractMetadata(e.Response.Trailers, clientResult, sd, "client", "result", resultIdentity, respMDNames)
 		serverConverts := d.buildServerResponseConverts(responseMessage, serverResult, serverCtx, e, sd)
 		clientConverts := d.buildClientResponseConverts(responseMessage, messages.responseValidations, clientResult, clientCtx, hdrs, trlrs, e, sd)
 		var viewedServerConverts, viewedClientConverts []*ViewConvertData
