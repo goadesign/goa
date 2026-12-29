@@ -1,8 +1,10 @@
 // This file checks that design names cannot clash with the variables and
-// packages used inside generated HTTP server functions.
+// packages used inside generated HTTP server functions and command-line
+// payload builders.
 package codegen
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -64,12 +66,13 @@ func TestHTTPRequestLocalNamesKeepCommandFlags(t *testing.T) {
 			})
 		})
 	})
-	data := linkedHTTPPlanForRoot(t, root).services.Get("names")
+	plan := linkedHTTPPlanForRoot(t, root)
+	data := plan.services.Get("names")
 	endpoint := data.Endpoints[0]
 	init := endpoint.Payload.Request.PayloadInit
 	assert.Equal(t, "params2", init.ServerArgs[0].VarName)
 	assert.Equal(t, "params", init.ClientArgs[0].VarName)
-	flags, build := buildFlags(data, endpoint)
+	flags, build := buildFlags(plan.services, data, endpoint)
 	flagNames := make([]string, 0, len(flags))
 	variables := make([]string, 0, len(build.Fields))
 	for _, flag := range flags {
@@ -80,6 +83,65 @@ func TestHTTPRequestLocalNamesKeepCommandFlags(t *testing.T) {
 	}
 	assert.Equal(t, []string{"params", "type", "func"}, flagNames)
 	assert.Equal(t, []string{"params", "type_", "func_"}, variables)
+}
+
+// TestPayloadBuilderVariablesAvoidImports checks that the packages imported by
+// client/cli.go reach the code that names the variables of a payload builder.
+// TestPayloadBuilderLocalNamesCompile owns the naming rule itself.
+func TestPayloadBuilderVariablesAvoidImports(t *testing.T) {
+	for _, jsonrpc := range []bool{false, true} {
+		t.Run(fmt.Sprintf("jsonrpc=%t", jsonrpc), func(t *testing.T) {
+			root := expr.RunDSL(t, func() {
+				shared := dsl.Type("Shared", dsl.String, func() {
+					dsl.Meta("struct:pkg:path", "types")
+				})
+				dsl.Service("names", func() {
+					if jsonrpc {
+						dsl.JSONRPC(func() {
+							dsl.POST("/rpc")
+						})
+					}
+					dsl.Method("find", func() {
+						dsl.Payload(func() {
+							dsl.Attribute("goa", dsl.Int, func() {
+								dsl.Minimum(1)
+							})
+							dsl.Attribute("types", dsl.String)
+							dsl.Attribute("kind", shared)
+							dsl.Attribute("text", dsl.String)
+						})
+						transport := func() {
+							dsl.Header("goa:X-Goa")
+							dsl.Header("types:X-Types")
+							dsl.Header("kind:X-Kind")
+						}
+						if jsonrpc {
+							dsl.JSONRPC(transport)
+							return
+						}
+						dsl.HTTP(func() {
+							dsl.POST("/")
+							transport()
+						})
+					})
+				})
+			})
+			plan, generation, servicePlan := plannedHTTPPlan(t, root, jsonrpc)
+			require.NoError(t, generation.Freeze())
+			require.NoError(t, servicePlan.Link())
+			require.NoError(t, plan.Link())
+			data := plan.services.Get("names")
+			flags, build := buildFlags(plan.services, data, data.Endpoints[0])
+			flagNames := make([]string, len(flags))
+			variables := make([]string, len(build.Fields))
+			for index, flag := range flags {
+				flagNames[index] = flag.Name
+				variables[index] = build.Fields[index].VarName
+			}
+			assert.Equal(t, []string{"body", "goa", "types", "kind"}, flagNames)
+			assert.Equal(t, []string{"body", "goa2", "types2", "kind"}, variables)
+		})
+	}
 }
 
 // localNamesServerFiles generates a service whose methods together use every

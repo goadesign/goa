@@ -5,11 +5,10 @@
 package codegen
 
 import (
-	"path"
-
 	"goa.design/goa/v3/codegen"
 	"goa.design/goa/v3/expr"
 	"goa.design/goa/v3/internal/cliflag"
+	"goa.design/goa/v3/internal/localname"
 )
 
 // requestMessageVar names the variable that holds the protobuf request in
@@ -24,20 +23,8 @@ const requestMessageVar = "message"
 // that the constructor uses. hasMessage reports whether both functions receive
 // a protobuf request.
 func (d *ServicesData) requestMetadataScope(sd *ServiceData, metadata *expr.MappedAttributeExpr, hasMessage bool) *codegen.NameScope {
-	directory := path.Join("grpc", sd.Service.PathName, "server")
-	output := d.generation.Package(path.Join(d.GenPkg(), directory))
-	imports := d.fileImports[path.Join(codegen.Gendir, directory, "encode_decode.go")]
-	names := requestMetadataLocals(d.metadataPlans[metadata], hasMessage)
-	for _, importPath := range imports.Paths() {
-		names = append(names, output.ImportName(importPath))
-	}
-	scope := codegen.NewNameScope()
-	for _, name := range names {
-		if scope.PeekUnique(name) == name {
-			scope.Unique(name)
-		}
-	}
-	return scope
+	reserved := requestMetadataLocals(d.metadataPlans[metadata], hasMessage)
+	return localname.Scope(append(reserved, d.importNames(sd, "server/encode_decode.go")...)...)
 }
 
 // requestMetadataLocals returns the variables that the templates of a server

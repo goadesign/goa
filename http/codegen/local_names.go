@@ -10,6 +10,7 @@ import (
 	"goa.design/goa/v3/codegen"
 	"goa.design/goa/v3/expr"
 	"goa.design/goa/v3/internal/cliflag"
+	"goa.design/goa/v3/internal/localname"
 )
 
 type (
@@ -115,30 +116,27 @@ func planCLIArgumentNames(authored []cliArgument, automatic []string) {
 // Each file is relative to the service directory, for example
 // "server/types.go".
 func (sds *ServicesData) functionScope(sd *ServiceData, files []string, locals ...string) *codegen.NameScope {
-	scope := codegen.NewNameScope()
-	reserve := func(name string) {
-		if scope.PeekUnique(name) == name {
-			scope.Unique(name)
-		}
-	}
-	for _, name := range []string{"c", "v", "websocket", sd.Service.PkgName} {
-		reserve(name)
-	}
+	reserved := append([]string{"c", "v", "websocket", sd.Service.PkgName}, locals...)
 	for _, file := range files {
-		directory := path.Join(sds.dir(), sd.Service.PathName, file)
-		imports, ok := sds.fileImports[path.Join(codegen.Gendir, directory)]
-		if !ok {
-			panic(fmt.Sprintf("generated file %q has no planned imports", directory)) // bug
-		}
-		output := sds.generation.Package(path.Join(sds.GenPkg(), path.Dir(directory)))
-		for _, spec := range imports {
-			reserve(output.ImportName(spec.Path))
-		}
+		reserved = append(reserved, sds.importNames(sd, file)...)
 	}
-	for _, name := range locals {
-		reserve(name)
+	return localname.Scope(reserved...)
+}
+
+// importNames returns the names of the packages imported by one generated file.
+// The file is relative to the service directory, for example "client/cli.go".
+func (sds *ServicesData) importNames(sd *ServiceData, file string) []string {
+	directory := path.Join(sds.dir(), sd.Service.PathName, file)
+	imports, ok := sds.fileImports[path.Join(codegen.Gendir, directory)]
+	if !ok {
+		panic(fmt.Sprintf("generated file %q has no planned imports", directory)) // bug
 	}
-	return scope
+	output := sds.generation.Package(path.Join(sds.GenPkg(), path.Dir(directory)))
+	names := make([]string, len(imports))
+	for index, spec := range imports {
+		names[index] = output.ImportName(spec.Path)
+	}
+	return names
 }
 
 // pathNames returns the parameter names of the server and client helpers that
