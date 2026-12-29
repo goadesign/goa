@@ -1,67 +1,39 @@
-{{- if . }}
-	var (
-	{{- range . }}
-		{{ .VarName }} {{ .TypeRef }}
+{{- /*
+Decodes one gRPC metadata value into its variable and validates it. VarName is
+the metadata variable to read. An absent value is an error when the attribute is
+required. Otherwise its variable gets the default value from the design, if any.
+*/ -}}
+{{- $source := .VarName }}
+{{- with .Metadata }}
+	{{- $vals := "vals" }}
+	{{- if and .Slice (not .StringSlice) }}
+		{{- $vals = printf "%sRaw" .VarName }}
 	{{- end }}
-		err error
-	)
-	{
-	{{- range . }}
-		{{- if or (eq .TypeName "string") (eq .Type.Name "any") }}
-			{{- if .Required }}
-				if vals := md.Get({{ printf "%q" .Name }}); len(vals) == 0 {
-					err = goa.MergeErrors(err, goa.MissingFieldError({{ printf "%q" .Name }}, "metadata"))
-				} else {
-					{{ .VarName }} = vals[0]
-				}
-			{{- else }}
-				if vals := md.Get({{ printf "%q" .Name }}); len(vals) > 0 {
-					{{ .VarName }} = {{ if .Pointer }}&{{ end }}vals[0]
-				}
-			{{- end }}
+	{{- if and .StringSlice (not .Required) (not .DefaultCode) }}
+		{{ .VarName }} = {{ $source }}.Get({{ printf "%q" .Name }})
+	{{- else }}
+		if {{ $vals }} := {{ $source }}.Get({{ printf "%q" .Name }}); len({{ $vals }}) {{ if .Required }}== 0 {
+			err = goa.MergeErrors(err, goa.MissingFieldError({{ printf "%q" .Name }}, "metadata"))
+		} else {
+		{{- else }}> 0 {
+		{{- end }}
+		{{- if or (eq .Type.Name "string") (eq .Type.Name "any") }}
+			{{ .VarName }} = {{ if .Pointer }}&{{ end }}vals[0]
 		{{- else if .StringSlice }}
-			{{- if .Required }}
-				if vals := md.Get({{ printf "%q" .Name }}); len(vals) == 0 {
-					err = goa.MergeErrors(err, goa.MissingFieldError({{ printf "%q" .Name }}, "metadata"))
-				} else {
-					{{ .VarName }} = vals
-				}
-			{{- else }}
-				{{ .VarName }} = md.Get({{ printf "%q" .Name }})
-			{{- end }}
+			{{ .VarName }} = vals
 		{{- else if .Slice }}
-			{{- if .Required }}
-				if {{ .VarName }}Raw := md.Get({{ printf "%q" .Name }}); len({{ .VarName }}Raw) == 0 {
-					err = goa.MergeErrors(err, goa.MissingFieldError({{ printf "%q" .Name }}, "metadata"))
-				} else {
-					{{- template "partial_slice_conversion" . }}
-				}
-			{{- else }}
-				if {{ .VarName }}Raw := md.Get({{ printf "%q" .Name }}); len({{ .VarName }}Raw) > 0 {
-					{{- template "partial_slice_conversion" . }}
-				}
-			{{- end }}
+			{{- template "partial_slice_conversion" . }}
 		{{- else }}
-			{{- if .Required }}
-				if vals := md.Get({{ printf "%q" .Name }}); len(vals) == 0 {
-					err = goa.MergeErrors(err, goa.MissingFieldError({{ printf "%q" .Name }}, "metadata"))
-				} else {
-					{{ .VarName }}Raw := vals[0]
-					{{ template "partial_type_conversion" . }}
-				}
-			{{- else }}
-				if vals := md.Get({{ printf "%q" .Name }}); len(vals) > 0 {
-					{{ .VarName }}Raw := vals[0]
-					{{ template "partial_type_conversion" . }}
-				}
-			{{- end }}
+			{{ .VarName }}Raw := vals[0]
+			{{ template "partial_type_conversion" . }}
 		{{- end }}
-		{{- if .Validate }}
-			{{ .Validate }}
+		}
+		{{- if .DefaultCode }} else {
+			{{ .DefaultCode }}
+		}
 		{{- end }}
 	{{- end }}
-	}
-	if err != nil {
-		return nil, err
-	}
+	{{- if .Validate }}
+		{{ .Validate }}
+	{{- end }}
 {{- end }}

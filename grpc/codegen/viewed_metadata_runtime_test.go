@@ -40,6 +40,7 @@ func viewedMetadataDSL() {
 			d.Field(1, "state", d.String)
 			d.Attribute("attempts", d.Int, func() {
 				d.Minimum(1)
+				d.Default(2)
 			})
 			d.Attribute("label", label)
 			d.Attribute("codes", d.ArrayOf(d.Int), func() {

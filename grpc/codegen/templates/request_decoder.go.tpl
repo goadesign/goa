@@ -5,7 +5,7 @@ func {{ .ServerDecodeDeclaration.Name }}(ctx context.Context, v any, md metadata
 		return {{ .Request.LegacyDecode.FuncDeclaration.Name }}(ctx, md)
 	}
 {{- end }}
-{{- template "partial_metadata_decode" .Request.Metadata }}
+{{- template "request_metadata" .Request.Metadata }}
 {{- if .Request.PayloadMessage }}
 	var (
 		message {{ .Request.ServerPayloadMessageRef }}
@@ -58,7 +58,7 @@ func {{ .ServerDecodeDeclaration.Name }}(ctx context.Context, v any, md metadata
 
 {{ printf "%s decodes requests sent to %q service %q endpoint by clients that speak the legacy stream protocol which carries the method payload in gRPC request metadata." .Request.LegacyDecode.FuncDeclaration.Name .ServiceName .Method.Name | comment }}
 func {{ .Request.LegacyDecode.FuncDeclaration.Name }}(ctx context.Context, md metadata.MD) (any, error) {
-{{- template "partial_metadata_decode" .Request.LegacyDecode.Metadata }}
+{{- template "request_metadata" .Request.LegacyDecode.Metadata }}
 	var payload {{ .ServerPayloadRef }}
 	{
 		{{- if .Request.LegacyDecode.ServerConvert }}
@@ -70,6 +70,25 @@ func {{ .Request.LegacyDecode.FuncDeclaration.Name }}(ctx context.Context, md me
 	}
 	return payload, nil
 }
+{{- end }}
+
+{{- define "request_metadata" }}
+{{- if . }}
+	var (
+	{{- range . }}
+		{{ .VarName }} {{ .TypeRef }}
+	{{- end }}
+		err error
+	)
+	{
+	{{- range . }}
+		{{- template "partial_metadata_decode" (metadataEncodeDecodeData . "md") }}
+	{{- end }}
+	}
+	if err != nil {
+		return nil, err
+	}
+{{- end }}
 {{- end }}
 
 {{- define "strip_auth_schemes" }}

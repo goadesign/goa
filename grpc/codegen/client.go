@@ -134,7 +134,7 @@ func clientEncodeDecode(svc *expr.GRPCServiceExpr, services *ServicesData) *code
 			if e.ResultRef != "" || e.ClientStream != nil {
 				sections = append(sections, &codegen.SectionTemplate{
 					Name:    "response-decoder",
-					Source:  grpcTemplates.Read(grpcResponseDecoderT, grpcConvertStringToTypeP, "type_conversion", "slice_conversion", "slice_item_conversion"),
+					Source:  grpcTemplates.Read(grpcResponseDecoderT, grpcConvertStringToTypeP, "type_conversion", "slice_conversion", "slice_item_conversion", "metadata_decode"),
 					Data:    e,
 					FuncMap: fm,
 				})

@@ -330,6 +330,10 @@ type (
 		CLIPlan *cli.FlagPlan
 		// DefaultValue contains the default value if any.
 		DefaultValue any
+		// DefaultCode is the code that stores the default value in the VarName
+		// variable when the metadata is absent. It is empty when the attribute
+		// is required, has no default value, or is a field of a view type.
+		DefaultCode string
 		// Example is an example value.
 		Example any
 	}
@@ -2023,10 +2027,30 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 			Validate:     validation,
 			CLIPlan:      cli.NewFlagPlan(wire, typeName, valueTypeRef, cliValidation),
 			DefaultValue: wire.DefaultValue,
+			DefaultCode:  metadataDefaultCode(plan, wireCtx, varn),
 			Example:      d.FieldExample(wire, service, plan.name, owner),
 		})
 	}
 	return metadata
+}
+
+// metadataDefaultCode returns the code that assigns the default value of an
+// optional metadata attribute to variable. context describes the variable's type.
+// It returns no code for a field of a view type: the view may leave out the
+// attribute, and the conversion from the view type applies default values.
+func metadataDefaultCode(plan *grpcMetadataPlan, context *codegen.AttributeContext, variable string) string {
+	if plan.required || plan.viewed || plan.wire.DefaultValue == nil {
+		return ""
+	}
+	layout, err := context.Scope.(codegen.GoTypeLayoutResolver).GoTypeLayout(plan.wire, context.LayoutPolicy())
+	if err != nil {
+		panic(err) // bug
+	}
+	value, err := codegen.RenderGoValue(plan.wire, plan.wire.DefaultValue, layout, false, nil, variable)
+	if err != nil {
+		panic(err) // bug
+	}
+	return variable + " = " + value.Expression
 }
 
 // metadataTransform writes the conversion between one generated metadata
