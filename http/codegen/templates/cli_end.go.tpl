@@ -1,3 +1,4 @@
+{{/* import locals example client: data endpoint err payload stream */ -}}
 {{- if hasAnyInputStreams .Services }}
 	switch flag.Arg(0) {
 	{{- range .Services }}

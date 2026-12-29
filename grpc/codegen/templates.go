@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"embed"
+	"sync"
 
 	"goa.design/goa/v3/codegen/template"
 )
@@ -80,3 +81,9 @@ var templateFS embed.FS
 
 // grpcTemplates is the shared template reader for the grpc codegen package (package-private).
 var grpcTemplates = &template.TemplateReader{FS: templateFS}
+
+// grpcImportLocals collects fixed names from the headers of the templates
+// that declare them. Import planning reserves these names before freeze.
+var grpcImportLocals = sync.OnceValue(func() map[string][]string {
+	return grpcTemplates.ImportLocals("transport", "example client", "example server")
+})

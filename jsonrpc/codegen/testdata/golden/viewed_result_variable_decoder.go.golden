@@ -1,6 +1,6 @@
 // decodeFetchViewedResult decodes the JSON body selected by the result view
 // for the viewed service fetch method.
-func decodeFetchViewedResult(decoder func(*http.Response) goahttp.Decoder, resp *http.Response, data json.RawMessage) (*viewed.ViewedGolden, error) {
+func decodeFetchViewedResult(decoder func(*http.Response) goahttp.Decoder, resp *http.Response, data json.RawMessage) (*viewed2.ViewedGolden, error) {
 	var representation struct {
 		View *string          `json:"view"`
 		Body *json.RawMessage `json:"body"`
@@ -31,14 +31,14 @@ func decodeFetchViewedResult(decoder func(*http.Response) goahttp.Decoder, resp 
 			return nil, goahttp.ErrValidationError("viewed", "fetch", err)
 		}
 		projected := NewFetchResultSummaryOK(&body)
-		viewed2 := &viewedviews.ViewedGolden{
+		viewed := &viewedviews.ViewedGolden{
 			Projected: projected,
 			View:      view,
 		}
-		if err := viewedviews.ValidateViewedGolden(viewed2); err != nil {
+		if err := viewedviews.ValidateViewedGolden(viewed); err != nil {
 			return nil, goahttp.ErrValidationError("viewed", "fetch", err)
 		}
-		result := viewed.NewViewedGolden(viewed2)
+		result := viewed2.NewViewedGolden(viewed)
 		return result, nil
 	case "detailed":
 		if representation.Body == nil {
@@ -58,14 +58,14 @@ func decodeFetchViewedResult(decoder func(*http.Response) goahttp.Decoder, resp 
 			return nil, goahttp.ErrValidationError("viewed", "fetch", err)
 		}
 		projected := NewFetchResultDetailedOK(&body)
-		viewed2 := &viewedviews.ViewedGolden{
+		viewed := &viewedviews.ViewedGolden{
 			Projected: projected,
 			View:      view,
 		}
-		if err := viewedviews.ValidateViewedGolden(viewed2); err != nil {
+		if err := viewedviews.ValidateViewedGolden(viewed); err != nil {
 			return nil, goahttp.ErrValidationError("viewed", "fetch", err)
 		}
-		result := viewed.NewViewedGolden(viewed2)
+		result := viewed2.NewViewedGolden(viewed)
 		return result, nil
 	case "default":
 		if representation.Body == nil {
@@ -85,14 +85,14 @@ func decodeFetchViewedResult(decoder func(*http.Response) goahttp.Decoder, resp 
 			return nil, goahttp.ErrValidationError("viewed", "fetch", err)
 		}
 		projected := NewFetchResultDefaultOK(&body)
-		viewed2 := &viewedviews.ViewedGolden{
+		viewed := &viewedviews.ViewedGolden{
 			Projected: projected,
 			View:      view,
 		}
-		if err := viewedviews.ValidateViewedGolden(viewed2); err != nil {
+		if err := viewedviews.ValidateViewedGolden(viewed); err != nil {
 			return nil, goahttp.ErrValidationError("viewed", "fetch", err)
 		}
-		result := viewed.NewViewedGolden(viewed2)
+		result := viewed2.NewViewedGolden(viewed)
 		return result, nil
 	default:
 		return nil, goahttp.ErrValidationError("viewed", "fetch", goa.InvalidEnumValueError("view", view, []any{"summary", "detailed", "default"}))

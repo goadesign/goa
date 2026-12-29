@@ -1,3 +1,4 @@
+{{/* import locals example server: eh upgrader */ -}}
 
 	// Wrap the endpoints with the transport specific layers. The generated
 	// server packages contains code generated from the design which maps

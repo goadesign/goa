@@ -1,3 +1,6 @@
+{{/* import locals transport:
+as ctx en envelope ep er err found joined message ok owner p reqpb resp s stream
+*/ -}}
 {{ printf "%s implements the %q method in %s.%s interface." .GRPCMethodName .GRPCMethodName .ServerProtobufPkgName .ServerInterface | comment }}
 func (s *{{ .ServerStructDeclaration.Name }}) {{ .GRPCMethodName }}(
 	{{- if not .ServerStream }}ctx context.Context, {{ end }}

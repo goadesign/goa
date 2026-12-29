@@ -33,7 +33,7 @@ func (o httpHelperCollisionOrder) ComparePackageName(other codegen.PackageNameOr
 
 // TestGeneratedTransportPackagesCompileWithServiceAliasCollisions proves that
 // client, server, protobuf, command-line, and service imports still name the
-// service they belong to when service names produce the same Go import name.
+// service they belong to when service names match other imports or CLI locals.
 func TestGeneratedTransportPackagesCompileWithServiceAliasCollisions(t *testing.T) {
 	root := codegen.RunDSL(t, func() {
 		interceptor := dsl.Interceptor("Trace", func() {})
@@ -55,6 +55,16 @@ func TestGeneratedTransportPackagesCompileWithServiceAliasCollisions(t *testing.
 				})
 			})
 		}
+		dsl.Service("data", func() {
+			dsl.Method("Watch", func() {
+				dsl.StreamingResult(dsl.String)
+				dsl.HTTP(func() {
+					dsl.GET("/data")
+					dsl.ServerSentEvents()
+				})
+				dsl.GRPC(func() {})
+			})
+		})
 	})
 
 	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planExampleData)
@@ -174,6 +184,39 @@ func TestGeneratedStreamingAndRawServiceQualifiersAvoidLocals(t *testing.T) {
 			})
 			dsl.View("tiny", func() {
 				dsl.Attribute("value")
+			})
+		})
+		for _, name := range []string{"viewed", "projected"} {
+			dsl.Service(name, func() {
+				dsl.Method("Events", func() {
+					dsl.StreamingResult(result)
+					dsl.HTTP(func() {
+						dsl.GET("/" + name + "/events")
+						dsl.ServerSentEvents()
+					})
+				})
+				if name == "viewed" {
+					dsl.Method("Notifications", func() {
+						dsl.StreamingResult(result)
+						dsl.JSONRPC(func() {
+							dsl.ServerSentEvents(func() {})
+						})
+					})
+				}
+			})
+		}
+		dsl.Service("data", func() {
+			dsl.Method("Upload", func() {
+				dsl.Payload(func() {
+					dsl.Attribute("contentType", dsl.String)
+				})
+				dsl.HTTP(func() {
+					dsl.POST("/data/upload")
+					dsl.Header("contentType:Content-Type")
+					dsl.SkipRequestBodyEncodeDecode()
+					dsl.SkipResponseBodyEncodeDecode()
+					dsl.Response(dsl.StatusOK)
+				})
 			})
 		})
 		dsl.Service("proj", func() {

@@ -143,13 +143,7 @@ func planGRPCImports(generation *codegen.Generation, plan *Plan) error {
 		client := generation.Package(clientPath)
 		server := generation.Package(serverPath)
 		for _, output := range []*codegen.GeneratedPackage{client, server} {
-			// The codecs and transport templates use these fixed names
-			// in the same functions as generated package qualifiers.
-			if err := output.ReserveImportLocals(
-				"body", "c", "ctx", "err", "err2", "hdr", "md", requestMessageVar,
-				"ok", "payload", "proj", "req", "res", "resp", "result", "s", "stream",
-				"trlr", "v", "vals", "view", "vres",
-			); err != nil {
+			if err := output.ReserveImportLocals(grpcImportLocals()["transport"]...); err != nil {
 				return err
 			}
 		}
@@ -538,6 +532,9 @@ func planGRPCExampleImports(generation *codegen.Generation, plan *Plan, root *ex
 		if err != nil {
 			return err
 		}
+		if err := serverPackage.ReserveImportLocals(grpcImportLocals()["example server"]...); err != nil {
+			return err
+		}
 		serverImports := grpcFileImportInput{required: []*codegen.ImportSpec{
 			codegen.SimpleImport("context"),
 			codegen.SimpleImport("fmt"),
@@ -578,6 +575,9 @@ func planGRPCExampleImports(generation *codegen.Generation, plan *Plan, root *ex
 		clientPath := path.Join(rootPath, "cmd", server.Dir+"-cli")
 		clientPackage, err := generation.ClaimOutputPackage(clientPath, path.Join("cmd", server.Dir+"-cli"))
 		if err != nil {
+			return err
+		}
+		if err := clientPackage.ReserveImportLocals(grpcImportLocals()["example client"]...); err != nil {
 			return err
 		}
 		clientImports := grpcFileImportInput{required: []*codegen.ImportSpec{

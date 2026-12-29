@@ -812,6 +812,9 @@ func planExampleFileImports(transport, application *Plan, root *example.Root) er
 		if err != nil {
 			return err
 		}
+		if err := serverOutput.ReserveImportLocals(httpImportLocals()["example server"]...); err != nil {
+			return err
+		}
 		fixed := []*codegen.ImportSpec{
 			codegen.SimpleImport("context"),
 			codegen.SimpleImport("net/http"),
@@ -889,6 +892,9 @@ func planExampleFileImports(transport, application *Plan, root *example.Root) er
 			path.Join("cmd", server.Dir+"-cli"),
 		)
 		if err != nil {
+			return err
+		}
+		if err := clientOutput.ReserveImportLocals(httpImportLocals()["example client"]...); err != nil {
 			return err
 		}
 		fixed = []*codegen.ImportSpec{
@@ -1378,15 +1384,8 @@ func planImports(generation *codegen.Generation, transport transportKind, plans 
 				generation.Package(clientPath),
 				generation.Package(serverPath),
 			} {
-				// These names are declared by the shared HTTP and JSON-RPC
-				// templates in functions that refer to generated imports.
-				if err := outputPackage.ReserveImportLocals(
-					"acceptHeader", "body", "c", "cancel", "configurer", "ctx",
-					"decodeRequest", "decoder", "encodeError", "encodeResponse", "encoder", "endpoint",
-					"err", "err2", "errhandler", "formatter", "h", "mux", "ok", "p",
-					"payload", "r", "req", "res", "resp", "result", "s", "stream",
-					"upgrader", "v", "view", "vres", "w",
-				); err != nil {
+				// JSON-RPC uses the shared HTTP codec templates too.
+				if err := outputPackage.ReserveImportLocals(httpImportLocals()["transport"]...); err != nil {
 					return err
 				}
 				side := "server"

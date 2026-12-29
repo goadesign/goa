@@ -6,7 +6,9 @@ package codegen
 
 import (
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"sort"
 
 	"goa.design/goa/v3/eval"
@@ -185,7 +187,7 @@ func (p *GeneratedPackage) freezeImports() error {
 				// Required aliases have already been chosen. Copy the scope so
 				// locals cannot reserve names for actual package declarations.
 				flexible = p.scope.Fork()
-				for local := range p.importPlan.locals {
+				for _, local := range slices.Sorted(maps.Keys(p.importPlan.locals)) {
 					if flexible.PeekUnique(local) == local {
 						flexible.Unique(local)
 					}

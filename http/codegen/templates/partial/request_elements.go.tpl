@@ -1,3 +1,4 @@
+{{/* import locals transport: c character err key keyRaw params qp val valRaw value */ -}}
 {{- if or .PathParams .QueryParams .Headers .Cookies }}
 {{- if .ServerBody }}{{/* we want a newline only if there was code before */}}
 {{ end }}

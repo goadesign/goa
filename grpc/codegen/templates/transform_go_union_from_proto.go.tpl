@@ -1,3 +1,4 @@
+{{/* import locals transport: u val */ -}}
 switch val := {{ .SourceVar }}.(type) {
 {{- range .Cases }}
 case {{ .SourceValueTypeRef }}: {

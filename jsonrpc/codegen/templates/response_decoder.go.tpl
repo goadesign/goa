@@ -1,3 +1,7 @@
+{{/* import locals transport:
+b body closeErr decodeErr decoder err jresp ok readErr requestID res resp responseBody
+restoreBody result serviceErrorBody serviceErrorName
+*/ -}}
 {{ printf "%s returns a decoder for responses returned by the %s service %s JSON-RPC method. The decoder rejects responses that do not repeat requestID. restoreBody controls whether the response body should be restored after having been read." .ResponseDecoderDeclaration.Name .ServiceName .Method.Name | comment }}
 func {{ .ResponseDecoderDeclaration.Name }}(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response, string) (any, error) {
 	return func(resp *http.Response, requestID string) (result any, decodeErr error) {

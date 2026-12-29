@@ -1,3 +1,4 @@
+{{/* import locals transport: ctx hdr ok resp result trlr v value valueStr vres */ -}}
 {{ printf "%s encodes responses from the %q service %q endpoint." .ServerEncodeDeclaration.Name .ServiceName .Method.Name | comment }}
 func {{ .ServerEncodeDeclaration.Name }}(ctx context.Context, v any, hdr, trlr *metadata.MD) (any, error) {
 {{- if .ViewedResultRef }}

@@ -1,3 +1,4 @@
+{{/* import locals transport: h mux */ -}}
 {{ printf "%s configures the mux to serve the %q service %q endpoint." .MountHandlerDeclaration.Name .ServiceName .Method.Name | comment }}
 func {{ .MountHandlerDeclaration.Name }}(mux goahttp.Muxer, h http.Handler) {
 	{{- if .ServerHandlerWrappers }}

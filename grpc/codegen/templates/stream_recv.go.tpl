@@ -1,3 +1,4 @@
+{{/* import locals transport: body ctx ctxErr err hdr message ok proj res resp s v views vres */ -}}
 {{ comment .RecvDesc }}
 func (s *{{ .Declaration.Name }}) {{ .RecvName }}() ({{ .RecvRef }}, error) {
 	var res {{ .RecvRef }}

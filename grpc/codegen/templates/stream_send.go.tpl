@@ -1,3 +1,4 @@
+{{/* import locals transport: ctx err res s v view vres */ -}}
 {{ comment .SendDesc }}
 func (s *{{ .Declaration.Name }}) {{ .SendName }}(res {{ .SendRef }}) error {
 {{- if and .Endpoint.Method.ViewedResult (eq .Type "server") }}

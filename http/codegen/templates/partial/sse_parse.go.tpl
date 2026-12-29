@@ -1,3 +1,4 @@
+{{/* import locals transport: respBody val value */ -}}
 {{/*
 sse_parse.go.tpl rebuilds one planned Go value from SSE event text. The
 generated client contains only the conversion required by that value.
