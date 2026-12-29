@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"text/template"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -126,8 +128,10 @@ func quoteAmbiguousYAMLStrings(v reflect.Value) (reflect.Value, bool) {
 			return quoted, true
 		}
 	case reflect.String:
-		if yamlDatePrefix.MatchString(v.String()) || yamlBigNumber.MatchString(v.String()) {
-			return reflect.ValueOf(quotedYAMLString(v.String())), true
+		text := v.String()
+		// The yaml package writes invalid UTF-8 as binary data.
+		if utf8.ValidString(text) && (yamlDatePrefix.MatchString(text) || yamlBigNumber.MatchString(text)) {
+			return reflect.ValueOf(quotedYAMLString(text)), true
 		}
 	case reflect.Slice, reflect.Array:
 		return quoteYAMLList(v)
@@ -154,7 +158,7 @@ func quoteYAMLList(v reflect.Value) (reflect.Value, bool) {
 	changed := false
 	for i := range list {
 		value, ok := quoteAmbiguousYAMLStrings(v.Index(i))
-		list[i] = value.Interface()
+		list[i] = yamlElement(value)
 		changed = changed || ok
 	}
 	if !changed {
@@ -163,43 +167,46 @@ func quoteYAMLList(v reflect.Value) (reflect.Value, bool) {
 	return reflect.ValueOf(list), true
 }
 
-// quoteYAMLMap quotes the strings in the keys and values of a map. The type of
-// the keys stays the same unless one is quoted, because the yaml package only
-// inlines a map with string keys.
+// quoteYAMLMap quotes the strings in the keys and values of a map.
 func quoteYAMLMap(v reflect.Value) (reflect.Value, bool) {
-	anyType := reflect.TypeFor[any]()
-	keyType := v.Type().Key()
-	keys := make([]reflect.Value, 0, v.Len())
-	values := make([]reflect.Value, 0, v.Len())
+	entries := make(map[any]any, v.Len())
 	changed := false
 	for k, value := range v.Seq2() {
 		key, keyOK := quoteAmbiguousYAMLStrings(k)
 		value, valueOK := quoteAmbiguousYAMLStrings(value)
-		if keyOK {
-			keyType = anyType
-		}
-		keys = append(keys, key)
-		values = append(values, value)
+		entries[key.Interface()] = yamlElement(value)
 		changed = changed || keyOK || valueOK
 	}
 	if !changed {
 		return v, false
 	}
-	quoted := reflect.MakeMapWithSize(reflect.MapOf(keyType, anyType), v.Len())
-	for i, key := range keys {
-		quoted.SetMapIndex(key, values[i])
+	return reflect.ValueOf(entries), true
+}
+
+// yamlElement returns v as an element of a list or map of any. A nil pointer
+// becomes nil, because the yaml package calls the methods of a nil pointer that
+// is held by an interface.
+func yamlElement(v reflect.Value) any {
+	if v.Kind() == reflect.Pointer && v.IsNil() {
+		return nil
 	}
-	return quoted, true
+	return v.Interface()
 }
 
 // quoteYAMLStruct quotes the strings in the fields of a struct. The copy has
-// the same fields in the same order, with the same tags.
+// the same fields in the same order, with the same tags. A struct with inlined
+// fields, which only an example value can have, is left as it is.
 func quoteYAMLStruct(v reflect.Value) (reflect.Value, bool) {
 	var fields []reflect.StructField
 	var values []reflect.Value
 	changed := false
 	for field, value := range v.Fields() {
-		if !field.IsExported() {
+		tag := field.Tag.Get("yaml")
+		if strings.Contains(tag, ",inline") {
+			return v, false
+		}
+		// The yaml package skips the first and leaves out the second.
+		if !field.IsExported() || strings.Contains(tag, ",omitempty") && value.IsZero() {
 			continue
 		}
 		value, ok := quoteAmbiguousYAMLStrings(value)

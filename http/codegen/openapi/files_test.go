@@ -82,6 +82,37 @@ description: "3117-95-58"
 	require.Contains(t, encoded, "description: \"3117-95-58\"\n")
 }
 
+// Next to a string that needs quotes, the yaml package still decides how the
+// other values are written and which fields are left out.
+func TestToYAMLKeepsValuesNextToQuotedStrings(t *testing.T) {
+	type base struct {
+		Name string `yaml:"name"`
+	}
+	const date = "3117-95-58"
+	cases := []struct {
+		Name  string
+		Value any
+		Want  string
+	}{
+		{"invalid UTF-8", []any{date, "2024-01-01 \xff"}, "- \"3117-95-58\"\n- !!binary MjAyNC0wMS0wMSD/\n"},
+		{"nil schema in a list", []*Schema{nil, {Description: date}}, "- null\n- description: \"3117-95-58\"\n"},
+		{"nil schema in a map", map[string]*Schema{"a": nil, "b": {Description: date}}, "a: null\nb:\n    description: \"3117-95-58\"\n"},
+		{"omitted time", struct {
+			Date string    `yaml:"date"`
+			Time time.Time `yaml:"time,omitempty"`
+		}{Date: date}, "date: \"3117-95-58\"\n"},
+		{"inlined struct", struct {
+			base `yaml:",inline"`
+			Date string `yaml:"date"`
+		}{base{"text"}, date}, "name: text\ndate: 3117-95-58\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			require.Equal(t, c.Want, toYAML(c.Value))
+		})
+	}
+}
+
 func TestToYAMLQuotesStringsNextToText(t *testing.T) {
 	encoded := toYAML(map[string]any{"description": "\tcode\ntext", "example": "3117-95-58"})
 	require.Equal(t, "description: |-\n    \tcode\n    text\nexample: \"3117-95-58\"\n", encoded)
