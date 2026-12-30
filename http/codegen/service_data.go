@@ -1147,7 +1147,6 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 					pf := expr.HTTPWildcardRegex.ReplaceAllString(rpath, "%v")
 					err := pathInitTmpl.Execute(&buffer, map[string]any{
 						"Args":       initArgs,
-						"PathParams": pathParamsObj,
 						"PathFormat": pf,
 					})
 					if err != nil {
@@ -1287,7 +1286,6 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			var escaped bytes.Buffer
 			if err := pathInitTmpl.Execute(&escaped, map[string]any{
 				"Args":       args,
-				"PathParams": expr.AsObject(httpEndpoint.PathParams().Type),
 				"PathFormat": format.String(),
 				"Escape":     true,
 				"CatchAll":   catchAll,
