@@ -153,7 +153,8 @@ type (
 		// ClientTransformHelpers is the list of transform functions
 		// required by the various client side constructors.
 		ClientTransformHelpers []*codegen.TransformFunctionData
-		// Scope records unique Go names for all server and client types.
+		// Scope records service-local names during analysis. A file's copy
+		// uses its output package's frozen scope for type references.
 		Scope *codegen.NameScope
 		// serverWireTypes stores declarations emitted in the server package.
 		serverWireTypes *wireTypeCatalog
@@ -195,6 +196,8 @@ type (
 		ServicePkgName string
 		// Payload describes the method HTTP payload.
 		Payload *PayloadData
+		// clientPayload holds the payload and constructor as named by the client.
+		clientPayload *PayloadData
 		// Result describes the method HTTP result.
 		Result *ResultData
 		// Errors describes the method HTTP errors.
@@ -420,6 +423,8 @@ type (
 		Name string
 		// Ref is the reference to the result type.
 		Ref string
+		// ClientRef is the type asserted by a raw response client endpoint.
+		ClientRef string
 		// IsStruct is true if the result type is a user type defining
 		// an object.
 		IsStruct bool
@@ -461,8 +466,10 @@ type (
 	ErrorData struct {
 		// Name is the error name.
 		Name string
-		// Ref is a reference to the error type.
+		// Ref is the error type as imported by the client constructor.
 		Ref string
+		// ServerRef is the error type as imported by the server encoder.
+		ServerRef string
 		// Response is the error response data.
 		Response *ResponseData
 	}
@@ -1155,7 +1162,6 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 					pf := expr.HTTPWildcardRegex.ReplaceAllString(rpath, "%v")
 					err := pathInitTmpl.Execute(&buffer, map[string]any{
 						"Args":       serverArgs,
-						"PathParams": pathParamsObj,
 						"PathFormat": pf,
 					})
 					if err != nil {
@@ -1184,7 +1190,7 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			}
 		}
 
-		payload := sds.buildPayloadData(httpEndpoint, sd)
+		payload, clientPayload := sds.buildPayloadData(httpEndpoint, sd)
 
 		var (
 			reqs  = make(service.RequirementsData, 0, len(httpEndpoint.Requirements))
@@ -1222,18 +1228,17 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			pkg        string
 		)
 		{
-			s := codegen.NewNameScope()
-			s.Unique("rawPath")
-			s.Unique("c") // 'c' is reserved as the client's receiver name.
-			// The base path code names these packages.
-			s.Unique("path")
-			s.Unique("strings")
+			s := sds.functionScope(sd, []string{"client/encode_decode.go"}, "ctx", "rawPath", "u", "req", "err")
 			for _, ca := range routes[0].PathInit.ClientArgs {
 				if ca.FieldName != "" {
 					// The request builder declares its own locals. The path helper
 					// keeps the parameter names used by its already rendered body.
 					argument := *ca.AttributeData
-					argument.VarName = s.Unique(argument.VarName)
+					use := localNameUse{scope: s}
+					if expr.IsArray(argument.Type) {
+						use.temporaries = []string{"%sSlice"}
+					}
+					argument.VarName = uniqueLocalName(argument.VarName, use)
 					_, argument.IsAliased = argument.FieldType.(expr.UserType)
 					if argument.IsAliased {
 						attribute := &expr.AttributeExpr{Type: argument.FieldType}
@@ -1283,7 +1288,6 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			var escaped bytes.Buffer
 			if err := pathInitTmpl.Execute(&escaped, map[string]any{
 				"Args":       args,
-				"PathParams": expr.AsObject(httpEndpoint.PathParams().Type),
 				"PathFormat": format.String(),
 				"Escape":     true,
 				"CatchAll":   catchAll,
@@ -1318,6 +1322,7 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			ServiceVarName:             svc.VarName,
 			ServicePkgName:             svc.PkgName,
 			Payload:                    payload,
+			clientPayload:              clientPayload,
 			Result:                     sds.buildResultData(httpEndpoint, sd),
 			Errors:                     sds.buildErrorsData(httpEndpoint, sd),
 			HeaderSchemes:              hsch,
@@ -1394,7 +1399,7 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 				VarName:         fmt.Sprintf("%s%sEncoderFn", svc.VarName, method.VarName),
 				ServiceName:     svc.Name,
 				MethodName:      method.Name,
-				Payload:         ed.Payload,
+				Payload:         clientPayload,
 			}
 		}
 
@@ -1465,13 +1470,14 @@ func collectPlannedWireTypes(api string, httpService *expr.HTTPServiceExpr, plan
 	for _, endpoint := range httpService.HTTPEndpoints {
 		request := expr.DupAtt(bodies.request(endpoint))
 		addMarshalTags(request)
+		requestUse := wireUnionUse{role: wireRequestBody}
 		serverRequestPolicy := jsonBodyPolicy(true, true, true, "")
 		clientRequestPolicy := jsonBodyPolicy(true, false, false, "")
 		server.collect(request, wireRequestBody, serverRequestPolicy, api)
-		server.addValidationRoot(request, serverRequestPolicy)
+		server.addValidationRoot(request, serverRequestPolicy, requestUse)
 		clientRequest := client.collect(request, wireRequestBody, clientRequestPolicy, api)
 		if userType, named := request.Type.(expr.UserType); named && userType.Attribute().Validation != nil {
-			client.addValidationRoot(request, clientRequestPolicy)
+			client.addValidationRoot(request, clientRequestPolicy, requestUse)
 		}
 		if clientRequest != nil && needInit(request.Type) {
 			clientRequest.needsConstructor = true
@@ -1479,23 +1485,23 @@ func collectPlannedWireTypes(api string, httpService *expr.HTTPServiceExpr, plan
 			key := clientBodyConstructorKey{endpoint: endpoint, role: wireRequestBody}
 			planned.clientBodyConstructorNames[key] = anonymousClientBodyConstructorName(request, clientRequestPolicy)
 		}
-		requestUse := wireUnionUse{role: wireRequestBody}
 		server.collectChildren(request, requestUse, jsonBodyPolicy(true, true, true, ""), api)
 		client.collectChildren(request, requestUse, jsonBodyPolicy(true, false, true, ""), api)
 		if endpoint.MethodExpr.StreamingPayload.Type != expr.Empty {
 			streaming := expr.DupAtt(bodies.streaming(endpoint))
 			addMarshalTags(streaming)
+			streamUse := wireUnionUse{role: wireStreamPayload}
 			serverStreamPolicy := jsonBodyPolicy(true, true, true, "")
 			clientStreamPolicy := jsonBodyPolicy(true, false, false, "")
 			serverStream := server.collect(streaming, wireStreamPayload, serverStreamPolicy, api)
-			server.addValidationRoot(streaming, serverStreamPolicy)
+			server.addValidationRoot(streaming, serverStreamPolicy, streamUse)
 			if endpoint.UsesWebSocket() && needInit(endpoint.MethodExpr.StreamingPayload.Type) && serverStream != nil {
 				serverStream.needsConstructor = true
 				planned.streamPayloads[endpoint] = serverStream
 			}
 			clientStream := client.collect(streaming, wireStreamPayload, clientStreamPolicy, api)
 			if userType, named := streaming.Type.(expr.UserType); !named || userType.Attribute().Validation != nil {
-				client.addValidationRoot(streaming, clientStreamPolicy)
+				client.addValidationRoot(streaming, clientStreamPolicy, streamUse)
 			}
 			if clientStream != nil && needInit(streaming.Type) {
 				clientStream.needsConstructor = true
@@ -1503,7 +1509,6 @@ func collectPlannedWireTypes(api string, httpService *expr.HTTPServiceExpr, plan
 				key := clientBodyConstructorKey{endpoint: endpoint, role: wireStreamPayload}
 				planned.clientBodyConstructorNames[key] = anonymousClientBodyConstructorName(streaming, clientStreamPolicy)
 			}
-			streamUse := wireUnionUse{role: wireStreamPayload}
 			server.collectChildren(streaming, streamUse, jsonBodyPolicy(true, true, true, ""), api)
 			client.collectChildren(streaming, streamUse, jsonBodyPolicy(true, false, true, ""), api)
 		}
@@ -1958,6 +1963,7 @@ func collectResponseWireType(
 	body, viewName := prepareResponseWireBody(body, view)
 	releasedNames := releasedResponseWireNames(releasedBody, body, view, endpoint)
 	policy := jsonBodyPolicy(false, server, !server, viewName)
+	responseUse := wireUnionUse{role: wireResponseBody, view: viewName}
 	preferred := ""
 	if server && !expr.IsPrimitive(body.Type) && needInit(body.Type) {
 		if _, userType := body.Type.(expr.UserType); !userType {
@@ -1973,13 +1979,12 @@ func collectResponseWireType(
 		})
 	}
 	if policy.validate {
-		catalog.addValidationRoot(body, policy)
+		catalog.addValidationRoot(body, policy, responseUse)
 	}
 	if server && record != nil && needInit(body.Type) {
 		record.needsConstructor = true
 	}
 	attributePolicy := jsonBodyPolicy(false, server, !server, "")
-	responseUse := wireUnionUse{role: wireResponseBody, view: viewName}
 	catalog.collectChildrenWithReleasedNames(body, responseUse, attributePolicy, releasedNames)
 }
 
@@ -2186,10 +2191,9 @@ func (b *shapedBodies) errorResponse(v *expr.HTTPErrorExpr) *expr.AttributeExpr 
 	return att
 }
 
-// buildPayloadData returns the data structure used to describe the endpoint
-// payload including the HTTP request details. It also returns the user types
-// used by the request body type recursively if any.
-func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceData) *PayloadData {
+// buildPayloadData returns the server and client views of one request. Each
+// view uses the service and external type names imported by its own package.
+func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceData) (*PayloadData, *PayloadData) {
 	httpBody := sd.bodies.request(e)
 	serverHTTPBody := expr.DupAtt(httpBody)
 	clientHTTPBody := expr.DupAtt(httpBody)
@@ -2283,13 +2287,14 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 				fieldName = codegen.Goify(name, true)
 			}
 			varn := names.element(queryElement, name)
-			typeName := sd.Scope.GoTypeName(pAtt)
-			typeRef := sd.Scope.GoTypeRef(pAtt)
+			typeName := svcsvrctx.Scope.Name(pAtt, "", false, svcsvrctx.UseDefault)
+			typeRef := svcsvrctx.Scope.Ref(pAtt, "")
 			validate := codegen.AttributeValidationCode(pAtt, nil, httpsvrctx, required, expr.IsAlias(pAtt.Type), varn, name)
 			mapQueryParam = &ParamData{
 				MapQueryParams: e.MapQueryParams,
 				Element: &Element{
-					HTTPName: name,
+					HTTPName:     name,
+					cliAttribute: pAtt,
 					AttributeData: &AttributeData{
 						Name:      name,
 						VarName:   varn,
@@ -2385,7 +2390,7 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 				paramsLayout, layoutErr := paramsContext.Scope.(codegen.GoTypeLayoutResolver).GoTypeLayout(paramsAttribute, paramsContext.LayoutPolicy())
 				if layoutErr != nil {
 					sds.recordLinkError(layoutErr)
-					return nil
+					return nil, nil
 				}
 				if bodyFieldPointer {
 					paramsTypeRef = paramsLayout.RefWithPointer(true)
@@ -2578,7 +2583,7 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 					ulayout, layoutErr := uctx.Scope.(codegen.GoTypeLayoutResolver).GoTypeLayout(uatt, uctx.LayoutPolicy())
 					if layoutErr != nil {
 						sds.recordLinkError(layoutErr)
-						return nil
+						return nil, nil
 					}
 					uref := ulayout.Ref()
 					uvalueRef := uref
@@ -2615,7 +2620,7 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 					playout, layoutErr := pctx.Scope.(codegen.GoTypeLayoutResolver).GoTypeLayout(patt, pctx.LayoutPolicy())
 					if layoutErr != nil {
 						sds.recordLinkError(layoutErr)
-						return nil
+						return nil, nil
 					}
 					pref := playout.Ref()
 					pvalueRef := pref
@@ -2667,7 +2672,7 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 				layout, layoutErr := ctx.Scope.(codegen.GoTypeLayoutResolver).GoTypeLayout(field, ctx.LayoutPolicy())
 				if layoutErr != nil {
 					sds.recordLinkError(layoutErr)
-					return nil
+					return nil, nil
 				}
 				ref := "user"
 				if index == 1 {
@@ -2819,12 +2824,10 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 		returnValue string
 		name        string
 		ref         string
-		cliPlan     *cli.FlagPlan
 	)
 	if payload.Type != expr.Empty {
 		name = svcsvrctx.Scope.Name(payload, svcsvrctx.Pkg(payload), false, true)
 		ref = svcsvrctx.Scope.Ref(payload, svcsvrctx.Pkg(payload))
-		cliPlan = cli.NewFlagPlan(payload, name, ref, nil)
 	}
 	if init == nil {
 		// The payload is a single value read from one element.
@@ -2842,7 +2845,6 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 	data := &PayloadData{
 		Name:               name,
 		Ref:                ref,
-		CLIPlan:            cliPlan,
 		Request:            request,
 		DecoderReturnValue: returnValue,
 		JSONRPCRequestID:   idData,
@@ -2862,7 +2864,23 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 			}
 		}
 	}
-	return data
+	client := *data
+	if payload.Type != expr.Empty {
+		client.Name = svcclictx.Scope.Name(payload, "", false, true)
+		client.Ref = svcclictx.Scope.Ref(payload, "")
+		client.CLIPlan = cli.NewFlagPlan(payload, client.Name, client.Ref, nil)
+		data.CLIPlan = client.CLIPlan
+		if init != nil {
+			clientInit := *init
+			clientInit.ReturnTypeName = client.Name
+			clientInit.ReturnTypeRef = client.Ref
+			clientInit.ReturnTypePkg = svcclictx.Pkg(payload)
+			clientRequest := *request
+			clientRequest.PayloadInit = &clientInit
+			client.Request = &clientRequest
+		}
+	}
+	return data, &client
 }
 
 // jsonRPCParams returns the exact JSON-RPC params shape for one service value.
@@ -2932,9 +2950,10 @@ func (sds *ServicesData) buildResultData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 		method = sd.Service.Method(e.MethodExpr.Name)
 		svcctx = sds.serviceTypeContext(sd, "server").Enter(result)
 
-		name string
-		ref  string
-		view string
+		name      string
+		ref       string
+		clientRef string
+		view      string
 	)
 
 	view = expr.DefaultView
@@ -2944,6 +2963,10 @@ func (sds *ServicesData) buildResultData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 	if result.Type != expr.Empty {
 		name = svcctx.Scope.Name(result, svcctx.Pkg(result), false, true)
 		ref = svcctx.Scope.Ref(result, svcctx.Pkg(result))
+		if e.SkipResponseBodyEncodeDecode {
+			client := sds.serviceTypeContext(sd, "client").Enter(result)
+			clientRef = client.Scope.Ref(result, "")
+		}
 	}
 
 	var (
@@ -2968,6 +2991,7 @@ func (sds *ServicesData) buildResultData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 		IsStruct:  expr.IsObject(result.Type),
 		Name:      name,
 		Ref:       ref,
+		ClientRef: clientRef,
 		Responses: responses,
 		View:      view,
 		MustInit:  mustInit,
@@ -3365,7 +3389,7 @@ func (sds *ServicesData) buildErrorsData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 					pointer = false
 				}
 				policy := jsonBodyPolicy(false, false, true, "")
-				bodyRecord := sd.clientWireTypes.lookupUser(respBody, wireResponseBody, policy)
+				bodyRecord := sd.clientWireTypes.lookupUser(respBody, wireResponseBody, policy, wireUnionUse{role: wireResponseBody})
 				sd.clientWireTypes.applyNames(respBody, wireResponseBody, policy)
 				var bodyTypeRef string
 				if bodyRecord != nil {
@@ -3469,10 +3493,12 @@ func (sds *ServicesData) buildErrorsData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 		}
 
 		ref := errctx.Scope.Ref(errorAttribute, errctx.Pkg(errorAttribute))
+		server := sds.serviceTypeContext(sd, "server").Enter(errorAttribute)
 		data[ref] = append(data[ref], &ErrorData{
-			Name:     v.Name,
-			Response: responseData,
-			Ref:      ref,
+			Name:      v.Name,
+			Response:  responseData,
+			Ref:       ref,
+			ServerRef: server.Scope.Ref(errorAttribute, ""),
 		})
 	}
 	keys := make([]string, len(data))
@@ -3546,9 +3572,10 @@ func (sds *ServicesData) buildRequestBodyType(body, att *expr.AttributeExpr, e *
 	}
 	svcctx := sds.serviceTypeContext(sd, side).Enter(att)
 	addMarshalTags(body)
-	record := catalog.lookupUser(body, role, policy)
+	use := wireUnionUse{role: role}
+	record := catalog.lookupUser(body, role, policy, use)
 	catalog.applyNames(body, role, policy)
-	scope := catalog.resolverForUse(catalog.scope, policy, wireUnionUse{role: role}).(*wireAttributeScope)
+	scope := catalog.resolverForUse(catalog.scope, policy, use).(*wireAttributeScope)
 	httpctx.Scope = scope
 	bodyPlan, layoutErr := scope.planGoType(body, httpctx.LayoutPolicy(), false)
 	if layoutErr != nil {
@@ -3735,6 +3762,7 @@ func (sds *ServicesData) buildResponseBodyType(
 	svcctx := sds.serviceTypeContext(sd, side).Enter(att)
 	catalog := sd.wireTypes(svr)
 	policy := jsonBodyPolicy(false, svr, !svr, viewName)
+	responseUse := wireUnionUse{role: wireResponseBody, view: viewName}
 	// Add each nested named field before body receives its chosen Go names. This
 	// keeps each copied request or response field tied to its own definition.
 	topLevel, _ := body.Type.(expr.UserType)
@@ -3742,7 +3770,7 @@ func (sds *ServicesData) buildResponseBodyType(
 		if topLevel != nil && ut == topLevel {
 			return
 		}
-		if d := sds.attributeTypeData(ut, false, !svr, svr, wireUnionUse{role: wireResponseBody, view: viewName}, sd); d != nil {
+		if d := sds.attributeTypeData(ut, false, !svr, svr, responseUse, sd); d != nil {
 			if svr {
 				sd.ServerBodyAttributeTypes = append(sd.ServerBodyAttributeTypes, d)
 			} else {
@@ -3750,10 +3778,9 @@ func (sds *ServicesData) buildResponseBodyType(
 			}
 		}
 	})
-	record := catalog.lookupUser(body, wireResponseBody, policy)
+	record := catalog.lookupUser(body, wireResponseBody, policy, responseUse)
 	catalog.applyNames(body, wireResponseBody, policy)
 	httpctx := jsonBodyContext(catalog, catalog.scope, false, svr)
-	responseUse := wireUnionUse{role: wireResponseBody, view: viewName}
 	httpctxPolicy := policy
 	httpctxPolicy.view = ""
 	httpctx.Scope = catalog.resolverForUse(catalog.scope, httpctxPolicy, responseUse)
@@ -3800,7 +3827,7 @@ func (sds *ServicesData) buildResponseBodyType(
 		// may be deduplicated away in client/types.go.
 		if svr {
 			name = codegen.Goify(e.Name(), true) + "ResponseBody"
-			record = catalog.lookup(body, wireResponseBody, policy, name)
+			record = catalog.lookup(body, wireResponseBody, policy, responseUse, name)
 			varname = record.name
 			name = record.name
 			desc = fmt.Sprintf("%s is the type of the %q service %q endpoint HTTP response body.",
@@ -4418,7 +4445,7 @@ func (sds *ServicesData) attributeTypeData(ut expr.UserType, req, ptr, server bo
 		policy  = wireTypePolicy{request: req, pointer: ptr, useDefault: hctxUseDefault(req, server), validate: req || !server, arrayElementPointer: req == server}
 	)
 	ut = att.Type.(expr.UserType)
-	record := catalog.lookupUser(att, wireAttribute, policy)
+	record := catalog.lookupUser(att, wireAttribute, policy, use)
 	catalog.applyNamesRecursive(att, wireAttribute, policy, use, make(map[expr.UserType]struct{}))
 	hctx := jsonBodyContext(catalog, catalog.scope, req, server)
 	hctx.Scope = catalog.resolverForUse(catalog.scope, policy, use)

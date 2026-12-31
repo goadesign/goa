@@ -13,7 +13,7 @@ func {{ .ErrorEncoderDeclaration.Name }}(encoder func(context.Context, http.Resp
 		case {{ printf "%q" .Name }}:
 			{{- with .Response}}
 				{{- if or .ServerBody .Headers .Cookies }}
-			var res {{ $err.Ref }}
+			var res {{ $err.ServerRef }}
 			if !errors.As(v, &res) {
 				break
 			}

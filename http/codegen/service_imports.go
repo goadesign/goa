@@ -1131,10 +1131,15 @@ func serviceDataForOutput(data *ServiceData, services *ServicesData, outputPacka
 	}
 	copy := *data
 	copy.Service = &serviceCopy
+	copy.Scope = services.generation.Package(outputPackage).Scope()
+	client := outputPackage == path.Join(services.GenPkg(), services.dir(), serviceCopy.PathName, "client")
 	copy.Endpoints = make([]*EndpointData, len(data.Endpoints))
 	for index, endpoint := range data.Endpoints {
 		endpointCopy := *endpoint
 		endpointCopy.ServicePkgName = serviceCopy.PkgName
+		if client {
+			endpointCopy.Payload = endpoint.clientPayload
+		}
 		copy.Endpoints[index] = &endpointCopy
 	}
 	return &copy

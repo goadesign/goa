@@ -1,5 +1,7 @@
 package expr
 
+import "goa.design/goa/v3/eval"
+
 type (
 	// JSONRPCExpr contains the API level JSON-RPC specific expressions.
 	JSONRPCExpr struct {
@@ -21,4 +23,15 @@ func (j *JSONRPCExpr) Prepare() {
 	j.Headers = Root.API.HTTP.Headers
 	j.Cookies = Root.API.HTTP.Cookies
 	j.SSE = Root.API.HTTP.SSE
+}
+
+// Validate checks that each JSON-RPC service has an endpoint to mount.
+func (j *JSONRPCExpr) Validate() error {
+	var verr eval.ValidationErrors
+	for _, service := range j.Services {
+		if len(service.HTTPEndpoints) == 0 {
+			verr.Add(service, "JSON-RPC configuration has no JSON-RPC methods. Add JSONRPC to a method or remove the service's JSONRPC block")
+		}
+	}
+	return &verr
 }

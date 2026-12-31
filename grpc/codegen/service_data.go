@@ -304,7 +304,8 @@ type (
 		Pointer bool
 		// OmitNil is true if the encoder must not send a nil field. This
 		// includes every field of a view type, because it is nil when the
-		// selected view leaves out the attribute.
+		// selected view leaves out the attribute, and an optional Any or
+		// Bytes field, which can be nil without being a pointer.
 		OmitNil bool
 		// StringSlice is true if the metadata value type is array of strings.
 		StringSlice bool
@@ -2016,7 +2017,7 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 			TypeName:         typeName,
 			TypeRef:          typeRef,
 			Pointer:          plan.pointer,
-			OmitNil:          plan.pointer || plan.viewed,
+			OmitNil:          plan.pointer || plan.viewed || metadataOmitsNil(plan),
 			Slice:            arr != nil,
 			StringSlice:      arr != nil && arr.ElemType.Type.Kind() == expr.StringKind,
 			Map:              mp != nil,
@@ -2032,6 +2033,28 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 		})
 	}
 	return metadata
+}
+
+// metadataOmitsNil reports whether an optional metadata field can be nil
+// without being a pointer. Any and Bytes are the only primitives generated as
+// nilable values, so an unset field must not be written as "<nil>" or "".
+// Callers check plan.pointer and plan.viewed first.
+func metadataOmitsNil(plan *grpcMetadataPlan) bool {
+	if plan.required {
+		return false
+	}
+	for att := plan.serviceField; att != nil; {
+		if customType, _ := codegen.GetMetaType(att); customType != "" {
+			return false
+		}
+		ut, ok := att.Type.(expr.UserType)
+		if !ok {
+			break
+		}
+		att = ut.Attribute()
+	}
+	kind := plan.wire.Type.Kind()
+	return kind == expr.AnyKind || kind == expr.BytesKind
 }
 
 // metadataDefaultCode returns the code that assigns the default value of an

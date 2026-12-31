@@ -145,9 +145,12 @@ func TestGeneratedTransportServiceQualifiersAvoidLocals(t *testing.T) {
 }
 
 // TestGeneratedHTTPExternalParamTypesUseFrozenAliases compiles public path
-// helpers, request codecs, and CLI flags using a custom Go type for both parameters.
+// helpers, request codecs, and CLI flags using custom scalar and collection types.
 func TestGeneratedHTTPExternalParamTypesUseFrozenAliases(t *testing.T) {
 	root := codegen.RunDSL(t, func() {
+		count := func() {
+			dsl.Meta("struct:field:type", "data.Count", "generated.local/data")
+		}
 		dsl.Service("catalog", func() {
 			dsl.Method("Show", func() {
 				dsl.Payload(func() {
@@ -165,6 +168,29 @@ func TestGeneratedHTTPExternalParamTypesUseFrozenAliases(t *testing.T) {
 					dsl.Response(dsl.StatusNoContent)
 				})
 			})
+			dsl.Method("List", func() {
+				dsl.Payload(func() {
+					dsl.Attribute("ids", dsl.ArrayOf(dsl.Int, count))
+					dsl.Attribute("counts", dsl.ArrayOf(dsl.Int, count))
+					dsl.Attribute("facets", dsl.MapOf(dsl.String, dsl.ArrayOf(dsl.Int, count)))
+					dsl.Attribute("extras", dsl.MapOf(dsl.String, dsl.Int, func() {
+						dsl.Elem(count)
+					}))
+					dsl.Required("ids")
+				})
+				dsl.Result(func() {
+					dsl.Attribute("totals", dsl.ArrayOf(dsl.Int, count))
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/list/{ids}")
+					dsl.Param("counts")
+					dsl.Param("facets")
+					dsl.MapParams("extras")
+					dsl.Response(dsl.StatusOK, func() {
+						dsl.Header("totals:X-Totals")
+					})
+				})
+			})
 		})
 	})
 	// Force the two transport packages to select different aliases.
@@ -173,7 +199,7 @@ func TestGeneratedHTTPExternalParamTypesUseFrozenAliases(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return pkg.ReserveImportLocals("data2")
+		return pkg.ReserveImportLocals("data2", "catalog")
 	}
 	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planServiceData, reserve, planTransportData)
 	files, err := testServiceFiles(plan)
@@ -187,6 +213,7 @@ func TestGeneratedHTTPExternalParamTypesUseFrozenAliases(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(data, "id.go"), []byte(`package data
 
 type ID string
+type Count = int
 
 func (id *ID) UnmarshalText(text []byte) error {
 	*id = ID(text)
@@ -198,6 +225,86 @@ func (id ID) MarshalText() ([]byte, error) {
 }
 `), 0o600))
 	renderGeneratedFiles(t, dir, append(files, transport...))
+	runGeneratedTests(t, dir)
+}
+
+// TestGeneratedHTTPServiceAliases compiles client and server packages where
+// a raw response requires bufio on the server and path locals compete with
+// the client's service and runtime imports.
+func TestGeneratedHTTPServiceAliases(t *testing.T) {
+	root := codegen.RunDSL(t, func() {
+		failure := dsl.Type("Failure", func() {
+			dsl.ErrorName("name", dsl.String)
+			dsl.Required("name")
+		})
+		dsl.Service("bufio", func() {
+			dsl.Method("Download", func() {
+				dsl.Result(func() {
+					dsl.Attribute("length", dsl.Int)
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/download")
+					dsl.SkipResponseBodyEncodeDecode()
+					dsl.Response(dsl.StatusOK, func() {
+						dsl.Header("length:Content-Length")
+					})
+				})
+			})
+			dsl.Method("Upload", func() {
+				dsl.Payload(func() {
+					dsl.Attribute("text", dsl.String)
+				})
+				dsl.HTTP(func() {
+					dsl.POST("/upload")
+					dsl.MultipartRequest()
+				})
+			})
+			dsl.Method("Stream", func() {
+				dsl.Payload(func() {
+					dsl.Attribute("title", dsl.String)
+				})
+				dsl.HTTP(func() {
+					dsl.POST("/stream")
+					dsl.Header("title:X-Title")
+					dsl.SkipRequestBodyEncodeDecode()
+				})
+			})
+			dsl.Method("Lookup", func() {
+				dsl.Payload(func() {
+					dsl.Attribute("key", dsl.String)
+				})
+				dsl.Error("failed", failure)
+				dsl.HTTP(func() {
+					dsl.GET("/lookup")
+					dsl.Param("key")
+					dsl.Response("failed", dsl.StatusBadRequest)
+				})
+			})
+		})
+		dsl.Service("data", func() {
+			dsl.Method("Show", func() {
+				dsl.Payload(func() {
+					dsl.Attribute("data2", dsl.String)
+					dsl.Attribute("goahttp", dsl.String)
+					dsl.Required("data2", "goahttp")
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/items/{data2}/{goahttp}")
+				})
+			})
+		})
+	})
+	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planExampleData)
+	files, err := testServiceFiles(plan)
+	require.NoError(t, err)
+	transport, err := testTransportFiles(plan)
+	require.NoError(t, err)
+	examples, err := assembleExampleFilesForTest(plan)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	writeGeneratedModule(t, dir, "generated.local")
+	files = append(files, transport...)
+	renderGeneratedFiles(t, dir, append(files, examples...))
 	runGeneratedTests(t, dir)
 }
 
