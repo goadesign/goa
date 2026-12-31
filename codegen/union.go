@@ -53,8 +53,8 @@ func NewUnionTypeID(union *expr.Union) UnionTypeID {
 }
 
 // writeUnionTypeID appends one union definition using length-prefixed values
-// so different inputs cannot produce an ambiguous concatenation. userTypes
-// numbers the named types that key already defines.
+// and counts for variable-length lists. userTypes numbers the named types
+// that key already defines.
 func writeUnionTypeID(key *strings.Builder, union *expr.Union, userTypes map[expr.UserType]int) {
 	writeUnionIDPart(key, "union")
 	writeUnionIDPart(key, union.TypeName)
@@ -62,6 +62,7 @@ func writeUnionTypeID(key *strings.Builder, union *expr.Union, userTypes map[exp
 	writeUnionIDPart(key, union.GetValueKey())
 	writeUnionIDPart(key, strconv.FormatBool(union.Flatten))
 	writeUnionIDPart(key, strconv.FormatBool(union.Untagged))
+	writeUnionIDPart(key, strconv.Itoa(len(union.Values)))
 	for _, value := range union.Values {
 		writeUnionIDPart(key, value.Name)
 		writeUnionAttributeID(key, value.Attribute, userTypes)
@@ -74,6 +75,7 @@ func writeUnionAttributeID(key *strings.Builder, att *expr.AttributeExpr, userTy
 	writeUnionIDPart(key, strconv.FormatBool(IsNilable(att.Type)))
 	if metaType, ok := att.Meta["struct:field:type"]; ok {
 		writeUnionIDPart(key, "meta-type")
+		writeUnionIDPart(key, strconv.Itoa(len(metaType)))
 		for _, value := range metaType {
 			writeUnionIDPart(key, value)
 		}
@@ -121,6 +123,7 @@ func writeUnionAttributeID(key *strings.Builder, att *expr.AttributeExpr, userTy
 // writeUnionObjectID appends the inline Go struct emitted for an object.
 func writeUnionObjectID(key *strings.Builder, parent *expr.AttributeExpr, object *expr.Object, userTypes map[expr.UserType]int) {
 	writeUnionIDPart(key, "object")
+	writeUnionIDPart(key, strconv.Itoa(len(*object)))
 	for _, field := range *object {
 		writeUnionIDPart(key, GoifyAtt(field.Attribute, field.Name, true))
 		writeUnionIDPart(key, AttributeTagsWithName(parent, field.Name, field.Attribute))
