@@ -2038,11 +2038,12 @@ func (d *ServicesData) extractMetadata(a *expr.MappedAttributeExpr, service *exp
 // metadataOmitsNil reports whether an optional metadata field can be nil
 // without being a pointer. Any and Bytes are the only primitives generated as
 // nilable values, so an unset field must not be written as "<nil>" or "".
+// Callers check plan.pointer and plan.viewed first.
 func metadataOmitsNil(plan *grpcMetadataPlan) bool {
-	if plan.required || plan.pointer || plan.viewed {
+	if plan.required {
 		return false
 	}
-	kind := plan.fieldType.Kind()
+	kind := plan.wire.Type.Kind()
 	return kind == expr.AnyKind || kind == expr.BytesKind
 }
 

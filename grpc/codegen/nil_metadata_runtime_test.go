@@ -33,6 +33,8 @@ func TestOptionalNilMetadataIsNotSent(t *testing.T) {
 // the request metadata. The response uses different attributes for headers and
 // trailers, because one attribute cannot be both.
 func nilMetadataDSL() {
+	namedExtra := d.Type("Extra", d.Any)
+	namedDigest := d.Type("Digest", d.Bytes)
 	fields := func() {
 		d.Field(1, "extra", d.Any)
 		d.Field(2, "digest", d.Bytes)
@@ -46,6 +48,12 @@ func nilMetadataDSL() {
 		d.Field(10, "trailerDigest", d.Bytes)
 		d.Field(11, "trailerNote", d.Any)
 		d.Field(12, "trailerToken", d.Bytes)
+		d.Field(13, "namedExtra", namedExtra)
+		d.Field(14, "namedDigest", namedDigest)
+		d.Field(15, "headerNamedExtra", namedExtra)
+		d.Field(16, "headerNamedDigest", namedDigest)
+		d.Field(17, "trailerNamedExtra", namedExtra)
+		d.Field(18, "trailerNamedDigest", namedDigest)
 		d.Required("note", "token", "headerNote", "headerToken", "trailerNote", "trailerToken")
 	}
 	d.Service("jobs", func() {
@@ -56,6 +64,8 @@ func nilMetadataDSL() {
 				d.Metadata(func() {
 					d.Attribute("extra")
 					d.Attribute("digest")
+					d.Attribute("namedExtra")
+					d.Attribute("namedDigest")
 					d.Attribute("note")
 					d.Attribute("token")
 				})
@@ -63,12 +73,16 @@ func nilMetadataDSL() {
 					d.Headers(func() {
 						d.Attribute("headerExtra")
 						d.Attribute("headerDigest")
+						d.Attribute("headerNamedExtra")
+						d.Attribute("headerNamedDigest")
 						d.Attribute("headerNote")
 						d.Attribute("headerToken")
 					})
 					d.Trailers(func() {
 						d.Attribute("trailerExtra")
 						d.Attribute("trailerDigest")
+						d.Attribute("trailerNamedExtra")
+						d.Attribute("trailerNamedDigest")
 						d.Attribute("trailerNote")
 						d.Attribute("trailerToken")
 					})
@@ -100,8 +114,10 @@ func TestUnsetValues(t *testing.T) {
 			Token: []byte("keep"),
 		}, &md)
 		require.NoError(t, err)
-		require.NotContains(t, md, "extra")
-		require.NotContains(t, md, "digest")
+		require.Empty(t, md.Get("extra"))
+		require.Empty(t, md.Get("digest"))
+		require.Empty(t, md.Get("namedExtra"))
+		require.Empty(t, md.Get("namedDigest"))
 		require.Equal(t, []string{"keep"}, md.Get("note"))
 		require.Equal(t, []string{"keep"}, md.Get("token"))
 	})
@@ -115,12 +131,16 @@ func TestUnsetValues(t *testing.T) {
 			TrailerToken:  []byte("keep"),
 		}, &headers, &trailers)
 		require.NoError(t, err)
-		require.NotContains(t, headers, "headerExtra")
-		require.NotContains(t, headers, "headerDigest")
+		require.Empty(t, headers.Get("headerExtra"))
+		require.Empty(t, headers.Get("headerDigest"))
+		require.Empty(t, headers.Get("headerNamedExtra"))
+		require.Empty(t, headers.Get("headerNamedDigest"))
 		require.Equal(t, []string{"keep"}, headers.Get("headerNote"))
 		require.Equal(t, []string{"keep"}, headers.Get("headerToken"))
-		require.NotContains(t, trailers, "trailerExtra")
-		require.NotContains(t, trailers, "trailerDigest")
+		require.Empty(t, trailers.Get("trailerExtra"))
+		require.Empty(t, trailers.Get("trailerDigest"))
+		require.Empty(t, trailers.Get("trailerNamedExtra"))
+		require.Empty(t, trailers.Get("trailerNamedDigest"))
 		require.Equal(t, []string{"keep"}, trailers.Get("trailerNote"))
 		require.Equal(t, []string{"keep"}, trailers.Get("trailerToken"))
 	})
