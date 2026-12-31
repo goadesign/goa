@@ -9,7 +9,7 @@ func (c *{{ .ClientStructDeclaration.Name }}) {{ .EndpointInit }}({{ if .Multipa
 		{{- if .RequestEncoderDeclaration }}
 		encodeRequest  = {{ .RequestEncoderDeclaration.Name }}({{ if .MultipartRequestEncoder }}{{ .MultipartRequestEncoder.InitDeclaration.Name }}({{ .MultipartRequestEncoder.VarName }}){{ else }}c.encoder{{ end }})
 		{{- end }}
-		decodeResponse = {{ .ResponseDecoderDeclaration.Name }}(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
+		decodeResponse = {{ .ResponseErrorDecoderDeclaration.Name }}(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	{{- if $retry }}
 	endpoint := func(ctx context.Context, v any) (any, error) {

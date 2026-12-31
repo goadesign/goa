@@ -16,9 +16,14 @@ type {{ .ClientStructDeclaration.Name }} struct {
 	BasePath string
 	// ResponseErrorDecoder decodes a response the generated decoder does not
 	// recognize, such as a validation error written with a custom formatter.
-	// It is called in every default branch before the decoder falls back to
-	// goahttp.ErrInvalidResponse, and a nil return keeps that fallback. A nil
-	// hook is ignored, so clients created without one behave as before.
+	// It runs only for a response matched by no generated status or goa-error
+	// case, where the decoder would otherwise return goahttp.ErrInvalidResponse.
+	// A status code with a single declared error dispatches straight to that
+	// error without checking goa-error. A nil hook, or a hook that returns a
+	// nil error, keeps the fallback. The hook receives a copy of the response
+	// whose body it can read; the original body stays owned by the decoder.
+	// Like RestoreResponseBody, it is read when an endpoint closure is built
+	// (for example c.Read()), so set it before calling the endpoint constructors.
 	ResponseErrorDecoder func(*http.Response) error
 
 	scheme     string

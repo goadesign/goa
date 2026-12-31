@@ -53,7 +53,7 @@ func TestMappedBodyRoundTrip(t *testing.T) {
 			require.JSONEq(t, wire, recorder.Body.String())
 			response := recorder.Result()
 			response.Request = request
-			result, err := genclient.DecodeExchangeResponse(goahttp.ResponseDecoder, false, nil)(response)
+			result, err := genclient.DecodeExchangeResponse(goahttp.ResponseDecoder, false)(response)
 			require.NoError(t, err)
 			require.NoError(t, response.Body.Close())
 			require.Equal(t, decoded, result)
@@ -71,7 +71,7 @@ func TestMappedBodyRoundTrip(t *testing.T) {
 			require.JSONEq(t, wire, repeatedRecorder.Body.String())
 			repeatedResponse := repeatedRecorder.Result()
 			repeatedResponse.Request = repeatedRequest
-			repeatedResult, err := genclient.DecodeRepeatResponse(goahttp.ResponseDecoder, false, nil)(repeatedResponse)
+			repeatedResult, err := genclient.DecodeRepeatResponse(goahttp.ResponseDecoder, false)(repeatedResponse)
 			require.NoError(t, err)
 			require.NoError(t, repeatedResponse.Body.Close())
 			require.Equal(t, decoded, repeatedResult)
@@ -94,7 +94,7 @@ func TestMappedBodyRoundTrip(t *testing.T) {
 			require.JSONEq(t, wire, selectedRecorder.Body.String())
 			selectedResponse := selectedRecorder.Result()
 			selectedResponse.Request = selectedRequest
-			selectedResult, err := genclient.DecodeSelectedResponse(goahttp.ResponseDecoder, false, nil)(selectedResponse)
+			selectedResult, err := genclient.DecodeSelectedResponse(goahttp.ResponseDecoder, false)(selectedResponse)
 			require.NoError(t, err)
 			require.NoError(t, selectedResponse.Body.Close())
 			require.Equal(t, &selected, selectedResult)
@@ -133,7 +133,7 @@ func TestUnmappedBodyRoundTrip(t *testing.T) {
 	require.JSONEq(t, wire, recorder.Body.String())
 	response := recorder.Result()
 	response.Request = request
-	result, err := genplainclient.DecodeExchangeResponse(goahttp.ResponseDecoder, false, nil)(response)
+	result, err := genplainclient.DecodeExchangeResponse(goahttp.ResponseDecoder, false)(response)
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())
 	require.Equal(t, decoded, result)
@@ -147,7 +147,7 @@ func TestMappedErrorRoundTrip(t *testing.T) {
 	require.JSONEq(t, `{"errorCode":"rejected"}`, recorder.Body.String())
 	response := recorder.Result()
 	response.Request = httptest.NewRequest(http.MethodPost, "/mapped", nil)
-	_, err := genclient.DecodeExchangeResponse(goahttp.ResponseDecoder, false, nil)(response)
+	_, err := genclient.DecodeExchangeResponse(goahttp.ResponseDecoder, false)(response)
 	require.NoError(t, response.Body.Close())
 	var decoded *genmapped.Problem
 	require.ErrorAs(t, err, &decoded)

@@ -30,12 +30,6 @@ type Client struct {
 	// routes whose path is "/". The prefix is escaped once, so "%2F" is sent as
 	// "%252F". An empty BasePath or "/" leaves request paths unchanged.
 	BasePath string
-	// ResponseErrorDecoder decodes a response the generated decoder does not
-	// recognize, such as a validation error written with a custom formatter.
-	// It is called in every default branch before the decoder falls back to
-	// goahttp.ErrInvalidResponse, and a nil return keeps that fallback. A nil
-	// hook is ignored, so clients created without one behave as before.
-	ResponseErrorDecoder func(*http.Response) error
 
 	scheme  string
 	host    string
@@ -67,7 +61,7 @@ func NewClient(
 func (c *Client) Lookup() goa.Endpoint {
 	var (
 		encodeRequest  = EncodeLookupRequest(c.encoder)
-		decodeResponse = DecodeLookupResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
+		decodeResponse = DecodeLookupResponse(c.decoder, c.RestoreResponseBody)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildLookupRequest(ctx, v)

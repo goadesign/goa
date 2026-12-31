@@ -76,6 +76,22 @@ func responseBodyLifecycleDSL() {
 				dsl.Response("bad", dsl.StatusBadRequest)
 			})
 		})
+		dsl.Method("report", func() {
+			dsl.Error("bad", func() {
+				dsl.Attribute("message", dsl.String)
+				dsl.Required("message")
+			})
+			dsl.Error("conflict", func() {
+				dsl.Attribute("message", dsl.String)
+				dsl.Required("message")
+			})
+			dsl.HTTP(func() {
+				dsl.GET("/report")
+				dsl.Response(dsl.StatusOK)
+				dsl.Response("bad", dsl.StatusBadRequest)
+				dsl.Response("conflict", dsl.StatusBadRequest)
+			})
+		})
 		dsl.Method("watch", func() {
 			dsl.StreamingResult(dsl.String)
 			dsl.HTTP(func() {
@@ -184,7 +200,7 @@ func TestRestoreBodyReturnsReadFailureAndClosesOriginal(t *testing.T) {
 	body := &controlledBody{reader: strings.NewReader("ignored"), readErr: readErr}
 	response := response(http.StatusOK, body)
 
-	_, err := DecodeReadResponse(goahttp.ResponseDecoder, true, nil)(response)
+	_, err := DecodeReadResponse(goahttp.ResponseDecoder, true)(response)
 
 	assertDecodingError(t, err)
 	require.ErrorIs(t, err, readErr)
@@ -196,7 +212,7 @@ func TestDecoderReturnsCloseFailureAfterSuccess(t *testing.T) {
 	body := &controlledBody{reader: strings.NewReader(` + "`" + `{"value":"ready"}` + "`" + `), closeErr: closeErr}
 	response := response(http.StatusOK, body)
 
-	result, err := DecodeReadResponse(goahttp.ResponseDecoder, false, nil)(response)
+	result, err := DecodeReadResponse(goahttp.ResponseDecoder, false)(response)
 
 	require.NotNil(t, result)
 	assertDecodingError(t, err)
@@ -215,7 +231,7 @@ func TestDecoderReturnsDecodeAndCloseFailures(t *testing.T) {
 		})
 	}
 
-	_, err := DecodeReadResponse(decoder, false, nil)(response)
+	_, err := DecodeReadResponse(decoder, false)(response)
 
 	assertDecodingError(t, err)
 	require.ErrorIs(t, err, decodeErr)
@@ -228,7 +244,7 @@ func TestRestoreBodyLeavesReadableCopyAndClosesOriginal(t *testing.T) {
 	body := &controlledBody{reader: strings.NewReader(encoded)}
 	response := response(http.StatusOK, body)
 
-	result, err := DecodeReadResponse(goahttp.ResponseDecoder, true, nil)(response)
+	result, err := DecodeReadResponse(goahttp.ResponseDecoder, true)(response)
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -243,7 +259,7 @@ func TestUnexpectedStatusReturnsReadFailure(t *testing.T) {
 	body := &controlledBody{reader: strings.NewReader("ignored"), readErr: readErr}
 	response := response(http.StatusTeapot, body)
 
-	_, err := DecodeReadResponse(goahttp.ResponseDecoder, false, nil)(response)
+	_, err := DecodeReadResponse(goahttp.ResponseDecoder, false)(response)
 
 	assertDecodingError(t, err)
 	require.ErrorIs(t, err, readErr)
@@ -256,7 +272,7 @@ func TestRawBodyRemainsCallerOwned(t *testing.T) {
 			body := &controlledBody{reader: strings.NewReader("raw bytes")}
 			response := response(http.StatusOK, body)
 
-			_, err := DecodeRawResponse(goahttp.ResponseDecoder, restoreBody, nil)(response)
+			_, err := DecodeRawResponse(goahttp.ResponseDecoder, restoreBody)(response)
 
 			require.NoError(t, err)
 			require.Same(t, body, response.Body)
@@ -365,35 +381,105 @@ func TestRawEndpointReturnsDecoderAndCloseFailures(t *testing.T) {
 }
 
 // TestResponseErrorDecoderReplacesUnexpectedStatus checks the optional hook
-// on the generated client. A response the decoder does not recognize goes to
-// the hook before the generic invalid response error, and a hook that returns
-// nil keeps that fallback. A client without a hook behaves as before.
+// on the generated client. A response no generated case recognizes goes to the
+// hook before the generic invalid response error, and a hook that returns nil
+// keeps that fallback with the original body. A client without a hook behaves
+// as before.
 func TestResponseErrorDecoderReplacesUnexpectedStatus(t *testing.T) {
+	const body = ` + "`" + `{"message":"missing field"}` + "`" + `
 	decoded := errors.New("decoded validation error")
-	doer := doerFunc(func(*http.Request) (*http.Response, error) {
-		return response(http.StatusBadRequest, io.NopCloser(strings.NewReader(` + "`" + `{"message":"missing field"}` + "`" + `))), nil
+
+	t.Run("undeclared status", func(t *testing.T) {
+		client := errorDecoderClient(t, http.StatusTeapot, body, "", false)
+		client.ResponseErrorDecoder = func(*http.Response) error { return decoded }
+		_, err := client.Read()(context.Background(), nil)
+		require.ErrorIs(t, err, decoded)
+
+		client.ResponseErrorDecoder = nil
+		_, err = client.Read()(context.Background(), nil)
+		assertInvalidResponse(t, err, body)
 	})
 
-	client := NewClient("http", "example.test", doer, goahttp.RequestEncoder, goahttp.ResponseDecoder, false)
-	client.ResponseErrorDecoder = func(*http.Response) error { return decoded }
-	_, err := client.Read()(context.Background(), nil)
-	require.ErrorIs(t, err, decoded)
+	t.Run("unrecognized error name", func(t *testing.T) {
+		client := errorDecoderClient(t, http.StatusBadRequest, body, "unknown", false)
+		client.ResponseErrorDecoder = func(*http.Response) error { return decoded }
+		_, err := client.Report()(context.Background(), nil)
+		require.ErrorIs(t, err, decoded)
 
-	client.ResponseErrorDecoder = func(*http.Response) error { return nil }
-	_, err = client.Read()(context.Background(), nil)
+		client = errorDecoderClient(t, http.StatusBadRequest, body, "", false)
+		client.ResponseErrorDecoder = func(*http.Response) error { return decoded }
+		_, err = client.Report()(context.Background(), nil)
+		require.ErrorIs(t, err, decoded)
+	})
+
+	for _, restore := range []bool{false, true} {
+		t.Run(fmt.Sprintf("nil hook keeps body restore=%t", restore), func(t *testing.T) {
+			client := errorDecoderClient(t, http.StatusTeapot, body, "", restore)
+			client.ResponseErrorDecoder = func(resp *http.Response) error {
+				read, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				require.Equal(t, body, string(read))
+				return nil
+			}
+			_, err := client.Read()(context.Background(), nil)
+			assertInvalidResponse(t, err, body)
+		})
+	}
+
+	t.Run("raw body stays owned by the endpoint", func(t *testing.T) {
+		raw := &controlledBody{reader: strings.NewReader(body)}
+		doer := doerFunc(func(*http.Request) (*http.Response, error) {
+			return response(http.StatusBadRequest, raw), nil
+		})
+		client := NewClient("http", "example.test", doer, goahttp.RequestEncoder, goahttp.ResponseDecoder, false)
+		client.ResponseErrorDecoder = func(resp *http.Response) error {
+			read, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, body, string(read))
+			require.NoError(t, resp.Body.Close())
+			return decoded
+		}
+		_, err := client.Raw()(context.Background(), nil)
+		require.ErrorIs(t, err, decoded)
+		require.Equal(t, 1, raw.closeCalls)
+
+		ok := &controlledBody{reader: strings.NewReader("raw bytes")}
+		client = NewClient("http", "example.test", doerFunc(func(*http.Request) (*http.Response, error) {
+			return response(http.StatusOK, ok), nil
+		}), goahttp.RequestEncoder, goahttp.ResponseDecoder, false)
+		client.ResponseErrorDecoder = func(*http.Response) error { return decoded }
+		result, err := client.Raw()(context.Background(), nil)
+		require.NoError(t, err)
+		require.Zero(t, ok.closeCalls)
+		content, err := io.ReadAll(result.(*bodylifecycle.RawResponseData).Body)
+		require.NoError(t, err)
+		require.Equal(t, "raw bytes", string(content))
+	})
+}
+
+func errorDecoderClient(t *testing.T, status int, body, errorName string, restore bool) *Client {
+	t.Helper()
+	doer := doerFunc(func(*http.Request) (*http.Response, error) {
+		resp := response(status, io.NopCloser(strings.NewReader(body)))
+		if errorName != "" {
+			resp.Header.Set("goa-error", errorName)
+		}
+		return resp, nil
+	})
+	return NewClient("http", "example.test", doer, goahttp.RequestEncoder, goahttp.ResponseDecoder, restore)
+}
+
+func assertInvalidResponse(t *testing.T, err error, body string) {
+	t.Helper()
 	var clientErr *goahttp.ClientError
 	require.ErrorAs(t, err, &clientErr)
 	require.Equal(t, "invalid_response", clientErr.Name)
-
-	client.ResponseErrorDecoder = nil
-	_, err = client.Read()(context.Background(), nil)
-	require.ErrorAs(t, err, &clientErr)
-	require.Equal(t, "invalid_response", clientErr.Name)
+	require.Contains(t, clientErr.Message, body)
 }
 
 func TestResponseWithoutValueReturnsDeclaredType(t *testing.T) {
 	decode := func(status int) (any, error) {
-		return emptyclient.DecodeFindResponse(goahttp.ResponseDecoder, false, nil)(response(status, http.NoBody))
+		return emptyclient.DecodeFindResponse(goahttp.ResponseDecoder, false)(response(status, http.NoBody))
 	}
 
 	result, err := decode(http.StatusNoContent)

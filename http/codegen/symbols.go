@@ -39,8 +39,9 @@ type (
 		errorEncoder       *codegen.NameDeclaration
 		discardStream      *codegen.NameDeclaration
 		requestEncoder     *codegen.NameDeclaration
-		responseDecoder    *codegen.NameDeclaration
-		requestBuilder     *codegen.NameDeclaration
+		responseDecoder      *codegen.NameDeclaration
+		responseErrorDecoder *codegen.NameDeclaration
+		requestBuilder       *codegen.NameDeclaration
 		buildStreamPayload *codegen.NameDeclaration
 		cliPayload         *codegen.NameDeclaration
 		serverMultipart    *httpMultipartSymbols
@@ -101,6 +102,7 @@ const (
 	httpDiscardStreamRole
 	httpRequestEncoderRole
 	httpResponseDecoderRole
+	httpResponseErrorDecoderRole
 	httpRequestBuilderRole
 	httpBuildStreamPayloadRole
 	httpCLIPayloadRole
@@ -234,6 +236,12 @@ func collectHTTPSymbols(plan *Plan, service *expr.HTTPServiceExpr, clientPackage
 			}
 		}
 		endpointSymbols.responseDecoder, err = declare(clientPackage, codegen.NameFunction, "Decode"+names.Method+"Response", codegen.ExportedName, id.withRole(httpResponseDecoderRole))
+		if err != nil {
+			return nil, err
+		}
+		// The unexported helper takes the fallback error decoder, so the
+		// exported decoder keeps the two arguments it has always had.
+		endpointSymbols.responseErrorDecoder, err = declare(clientPackage, codegen.NameFunction, "decode"+names.Method+"Response", codegen.UnexportedName, id.withRole(httpResponseErrorDecoderRole))
 		if err != nil {
 			return nil, err
 		}

@@ -1,12 +1,10 @@
 // DecodeMethodAResponse returns a decoder for responses returned by the
 // ValidateErrorResponseType MethodA endpoint. restoreBody controls whether the
-// response body should be restored after having been read. responseErrorDecoder
-// decodes a response the generated cases do not recognize; a nil decoder or a
-// nil error keeps the invalid response fallback.
+// response body should be restored after having been read.
 // DecodeMethodAResponse may return the following errors:
 //   - "some_error" (type *validateerrorresponsetype.AError): http.StatusBadRequest
 //   - error: internal error
-func DecodeMethodAResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool, responseErrorDecoder func(*http.Response) error) func(*http.Response) (any, error) {
+func DecodeMethodAResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
 	return func(resp *http.Response) (result any, decodeErr error) {
 		responseBody := resp.Body
 		if restoreBody {
@@ -83,11 +81,6 @@ func DecodeMethodAResponse(decoder func(*http.Response) goahttp.Decoder, restore
 			}
 			return nil, NewMethodASomeError(error_, numOccur)
 		default:
-			if responseErrorDecoder != nil {
-				if err := responseErrorDecoder(resp); err != nil {
-					return nil, err
-				}
-			}
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				return nil, goahttp.ErrDecodingError("ValidateErrorResponseType", "MethodA", err)

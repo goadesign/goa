@@ -97,7 +97,7 @@ func TestRawJSONHTTP(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			require.NoError(t, genhttpserver.EncodeTwoResponse(goahttp.ResponseEncoder)(context.Background(), recorder, value))
 			response := recorder.Result()
-			result, err := genhttpclient.DecodeTwoResponse(goahttp.ResponseDecoder, false, nil)(response)
+			result, err := genhttpclient.DecodeTwoResponse(goahttp.ResponseDecoder, false)(response)
 			require.NoError(t, err)
 			require.NoError(t, response.Body.Close())
 			require.Equal(t, value, result)

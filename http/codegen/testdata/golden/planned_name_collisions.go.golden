@@ -21,7 +21,7 @@ func (c *Client) BuildCompleteRequest2(ctx context.Context, v any) (*http.Reques
 func (c *Client) Complete() goa.Endpoint {
 	var (
 		encodeRequest  = EncodeCompleteRequest(c.encoder)
-		decodeResponse = DecodeCompleteResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
+		decodeResponse = DecodeCompleteResponse(c.decoder, c.RestoreResponseBody)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildCompleteRequest2(ctx, v)

@@ -153,7 +153,7 @@ import (
 )
 
 func TestRequiredPrimitiveArrayResponseElements(t *testing.T) {
-	decodeNames := DecodeListNamesResponse(goahttp.ResponseDecoder, false, nil)
+	decodeNames := DecodeListNamesResponse(goahttp.ResponseDecoder, false)
 	decoded, err := decodeNames(response("[\"\"]"))
 	if err != nil {
 		t.Fatalf("decode empty string: %v", err)
@@ -164,7 +164,7 @@ func TestRequiredPrimitiveArrayResponseElements(t *testing.T) {
 	}
 	assertNullResponse(t, decodeNames, "body")
 
-	decodeAliases := DecodeListAliasesResponse(goahttp.ResponseDecoder, false, nil)
+	decodeAliases := DecodeListAliasesResponse(goahttp.ResponseDecoder, false)
 	decoded, err = decodeAliases(response("[\"\"]"))
 	if err != nil {
 		t.Fatalf("decode empty alias: %v", err)

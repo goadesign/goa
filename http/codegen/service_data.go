@@ -303,6 +303,10 @@ type (
 		// ResponseDecoderDeclaration is the generated Go function name used to
 		// decode this endpoint's response.
 		ResponseDecoderDeclaration *codegen.NameDeclaration
+		// ResponseErrorDecoderDeclaration is the unexported helper that takes the
+		// fallback error decoder. The exported decoder delegates to it so its
+		// signature stays the two arguments callers already use.
+		ResponseErrorDecoderDeclaration *codegen.NameDeclaration
 		// MultipartRequestEncoder indicates the request encoder for
 		// multipart content type.
 		MultipartRequestEncoder *MultipartData
@@ -1344,8 +1348,9 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			RequestInit:                requestInit,
 			HasMixedResults:            httpEndpoint.MethodExpr.HasMixedResults(),
 			RequestEncoderDeclaration:  endpointSymbols.requestEncoder,
-			ResponseDecoder:            endpointSymbols.responseDecoder.Name(),
-			ResponseDecoderDeclaration: endpointSymbols.responseDecoder,
+			ResponseDecoder:                 endpointSymbols.responseDecoder.Name(),
+			ResponseDecoderDeclaration:      endpointSymbols.responseDecoder,
+			ResponseErrorDecoderDeclaration: endpointSymbols.responseErrorDecoder,
 			Requirements:               reqs,
 		}
 		if declaration := endpointSymbols.requestDecoder; declaration != nil {

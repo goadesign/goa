@@ -2,7 +2,7 @@
 // service read server.
 func (c *Client) Read() goa.Endpoint {
 	var (
-		decodeResponse = DecodeReadResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
+		decodeResponse = DecodeReadResponse(c.decoder, c.RestoreResponseBody)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildReadRequest(ctx, v)
@@ -21,7 +21,7 @@ func (c *Client) Read() goa.Endpoint {
 // service raw server.
 func (c *Client) Raw() goa.Endpoint {
 	var (
-		decodeResponse = DecodeRawResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
+		decodeResponse = DecodeRawResponse(c.decoder, c.RestoreResponseBody)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildRawRequest(ctx, v)
@@ -47,7 +47,7 @@ func (c *Client) Raw() goa.Endpoint {
 // service watch server.
 func (c *Client) Watch() goa.Endpoint {
 	var (
-		decodeResponse = DecodeWatchResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
+		decodeResponse = DecodeWatchResponse(c.decoder, c.RestoreResponseBody)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildWatchRequest(ctx, v)

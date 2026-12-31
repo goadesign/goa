@@ -61,8 +61,8 @@ func TestObjectUnionHTTPAndServiceJSON(t *testing.T) {
 				result   func(*http.Response) (any, error)
 				wire     string
 			}{
-				{"/echo", genclient.EncodeEchoRequest(goahttp.RequestEncoder), genserver.DecodeEchoRequest(goahttp.NewMuxer(), goahttp.RequestDecoder), genserver.EncodeEchoResponse(goahttp.ResponseEncoder), genclient.DecodeEchoResponse(goahttp.ResponseDecoder, false, nil), `{"outcome":` + test.wire + `}`},
-				{"/selected", genclient.EncodeSelectedRequest(goahttp.RequestEncoder), genserver.DecodeSelectedRequest(goahttp.NewMuxer(), goahttp.RequestDecoder), genserver.EncodeSelectedResponse(goahttp.ResponseEncoder), genclient.DecodeSelectedResponse(goahttp.ResponseDecoder, false, nil), test.wire},
+				{"/echo", genclient.EncodeEchoRequest(goahttp.RequestEncoder), genserver.DecodeEchoRequest(goahttp.NewMuxer(), goahttp.RequestDecoder), genserver.EncodeEchoResponse(goahttp.ResponseEncoder), genclient.DecodeEchoResponse(goahttp.ResponseDecoder, false), `{"outcome":` + test.wire + `}`},
+				{"/selected", genclient.EncodeSelectedRequest(goahttp.RequestEncoder), genserver.DecodeSelectedRequest(goahttp.NewMuxer(), goahttp.RequestDecoder), genserver.EncodeSelectedResponse(goahttp.ResponseEncoder), genclient.DecodeSelectedResponse(goahttp.ResponseDecoder, false), test.wire},
 			} {
 				request := httptest.NewRequest(http.MethodPost, transport.path, nil)
 				require.NoError(t, transport.encode(request, test.value))
