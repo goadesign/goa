@@ -407,7 +407,9 @@ HTTP transport copies add the exact body role to the union name:
 view named `detailed` uses `ValueDetailedResponseBody`. Copies of one authored
 union in the same role and view reuse that family. If those copies would emit
 different definitions, generation fails and the design must use separate
-`OneOf` declarations.
+`OneOf` declarations. A named HTTP type that contains a `OneOf` therefore gets
+one definition for each role and view that uses it. When several ask for the
+same name, all but one receive a number, such as `HolderResponseBody2`.
 
 Union JSON mapping is retained separately from its domain expression hash.
 `expr.Union.Flatten` distinguishes an object whose fields sit beside the
