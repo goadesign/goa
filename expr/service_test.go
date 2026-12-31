@@ -48,6 +48,46 @@ func TestServiceExprMethod(t *testing.T) {
 	}
 }
 
+func TestJSONRPCServiceRequiresMethod(t *testing.T) {
+	cases := []struct {
+		name         string
+		serviceRoute bool
+		rpcMethod    bool
+		wantError    bool
+	}{
+		{name: "HTTP only"},
+		{name: "JSON-RPC route without a method", serviceRoute: true, wantError: true},
+		{name: "shared HTTP and JSON-RPC method", serviceRoute: true, rpcMethod: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			design := func() {
+				dsl.Service("things", func() {
+					if tc.serviceRoute {
+						dsl.JSONRPC(func() { dsl.POST("/rpc") })
+					}
+					dsl.Method("read", func() {
+						dsl.HTTP(func() { dsl.GET("/things") })
+						if tc.rpcMethod {
+							dsl.JSONRPC(func() {})
+						}
+					})
+				})
+			}
+			if tc.wantError {
+				err := expr.RunInvalidDSL(t, design)
+				require.ErrorContains(t, err, "service \"things\": JSON-RPC configuration has no JSON-RPC methods")
+				return
+			}
+			root := expr.RunDSL(t, design)
+			require.NotNil(t, root.API.HTTP.Service("things").Endpoint("read"))
+			if tc.rpcMethod {
+				require.NotNil(t, root.API.JSONRPC.Service("things").Endpoint("read"))
+			}
+		})
+	}
+}
+
 func TestEquivalentInlineMethodErrorsShareOrigin(t *testing.T) {
 	root := expr.RunDSL(t, func() {
 		dsl.Service("secured", func() {
