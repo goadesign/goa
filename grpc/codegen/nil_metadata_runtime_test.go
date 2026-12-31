@@ -54,6 +54,9 @@ func nilMetadataDSL() {
 		d.Field(16, "headerNamedDigest", namedDigest)
 		d.Field(17, "trailerNamedExtra", namedExtra)
 		d.Field(18, "trailerNamedDigest", namedDigest)
+		d.Field(19, "customExtra", d.Any, func() {
+			d.Meta("struct:field:type", "string")
+		})
 		d.Required("note", "token", "headerNote", "headerToken", "trailerNote", "trailerToken")
 	}
 	d.Service("jobs", func() {
@@ -66,6 +69,7 @@ func nilMetadataDSL() {
 					d.Attribute("digest")
 					d.Attribute("namedExtra")
 					d.Attribute("namedDigest")
+					d.Attribute("customExtra")
 					d.Attribute("note")
 					d.Attribute("token")
 				})
@@ -110,14 +114,16 @@ func TestUnsetValues(t *testing.T) {
 	t.Run("request", func(t *testing.T) {
 		md := metadata.MD{}
 		_, err := genclient.EncodeShowRequest(context.Background(), &genjobs.ShowPayload{
-			Note:  "keep",
-			Token: []byte("keep"),
+			CustomExtra: "custom",
+			Note:        "keep",
+			Token:       []byte("keep"),
 		}, &md)
 		require.NoError(t, err)
 		require.Empty(t, md.Get("extra"))
 		require.Empty(t, md.Get("digest"))
 		require.Empty(t, md.Get("namedExtra"))
 		require.Empty(t, md.Get("namedDigest"))
+		require.Equal(t, []string{"custom"}, md.Get("customExtra"))
 		require.Equal(t, []string{"keep"}, md.Get("note"))
 		require.Equal(t, []string{"keep"}, md.Get("token"))
 	})

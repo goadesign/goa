@@ -2043,6 +2043,9 @@ func metadataOmitsNil(plan *grpcMetadataPlan) bool {
 	if plan.required {
 		return false
 	}
+	if customType, _ := codegen.GetMetaType(plan.serviceField); customType != "" {
+		return false
+	}
 	kind := plan.wire.Type.Kind()
 	return kind == expr.AnyKind || kind == expr.BytesKind
 }
