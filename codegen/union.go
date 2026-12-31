@@ -41,28 +41,21 @@ func NewUnionDeclarationID(attribute *expr.AttributeExpr) UnionDeclarationID {
 // definitions. The key includes the effective JSON envelope keys and every
 // detail that changes a generated Go branch type: package location, field type
 // metadata, and whether the value may be nil.
+//
+// The key reads like a Go source listing. It defines each named type once, where
+// the type is first used, and later uses refer back to that definition. The key
+// therefore stays short when many types refer to each other. Copies that repeat
+// a recursive type to different depths have the same key.
 func NewUnionTypeID(union *expr.Union) UnionTypeID {
 	var key strings.Builder
-	writeUnionTypeID(
-		&key,
-		union,
-		make(map[*expr.Object]int),
-		make(map[*expr.Union]int),
-		make(map[expr.UserType]int),
-	)
+	writeUnionTypeID(&key, union, make(map[expr.UserType]int))
 	return UnionTypeID(key.String())
 }
 
 // writeUnionTypeID appends one union definition using length-prefixed values
-// so different inputs cannot produce an ambiguous concatenation.
-func writeUnionTypeID(key *strings.Builder, union *expr.Union, objects map[*expr.Object]int, unions map[*expr.Union]int, userTypes map[expr.UserType]int) {
-	if index, ok := unions[union]; ok {
-		writeUnionIDPart(key, "union-ref")
-		writeUnionIDPart(key, strconv.Itoa(index))
-		return
-	}
-	unions[union] = len(unions)
-	defer delete(unions, union)
+// so different inputs cannot produce an ambiguous concatenation. userTypes
+// numbers the named types that key already defines.
+func writeUnionTypeID(key *strings.Builder, union *expr.Union, userTypes map[expr.UserType]int) {
 	writeUnionIDPart(key, "union")
 	writeUnionIDPart(key, union.TypeName)
 	writeUnionIDPart(key, union.GetTypeKey())
@@ -71,13 +64,13 @@ func writeUnionTypeID(key *strings.Builder, union *expr.Union, objects map[*expr
 	writeUnionIDPart(key, strconv.FormatBool(union.Untagged))
 	for _, value := range union.Values {
 		writeUnionIDPart(key, value.Name)
-		writeUnionAttributeID(key, value.Attribute, objects, unions, userTypes)
+		writeUnionAttributeID(key, value.Attribute, userTypes)
 	}
 }
 
 // writeUnionAttributeID appends every attribute detail that changes generated
 // Go code.
-func writeUnionAttributeID(key *strings.Builder, att *expr.AttributeExpr, objects map[*expr.Object]int, unions map[*expr.Union]int, userTypes map[expr.UserType]int) {
+func writeUnionAttributeID(key *strings.Builder, att *expr.AttributeExpr, userTypes map[expr.UserType]int) {
 	writeUnionIDPart(key, strconv.FormatBool(IsNilable(att.Type)))
 	if metaType, ok := att.Meta["struct:field:type"]; ok {
 		writeUnionIDPart(key, "meta-type")
@@ -104,41 +97,35 @@ func writeUnionAttributeID(key *strings.Builder, att *expr.AttributeExpr, object
 			return
 		}
 		userTypes[origin] = len(userTypes)
-		defer delete(userTypes, origin)
-		writeUnionAttributeID(key, actual.Attribute(), objects, unions, userTypes)
+		// A copy made to convert one view omits fields that the generated Go
+		// type has. The original type always has them all.
+		writeUnionAttributeID(key, origin.Attribute(), userTypes)
 	case *expr.Array:
 		writeUnionIDPart(key, "array")
-		writeUnionAttributeID(key, actual.ElemType, objects, unions, userTypes)
+		writeUnionAttributeID(key, actual.ElemType, userTypes)
 	case *expr.Map:
 		writeUnionIDPart(key, "map")
-		writeUnionAttributeID(key, actual.KeyType, objects, unions, userTypes)
-		writeUnionAttributeID(key, actual.ElemType, objects, unions, userTypes)
+		writeUnionAttributeID(key, actual.KeyType, userTypes)
+		writeUnionAttributeID(key, actual.ElemType, userTypes)
 	case *expr.Object:
-		writeUnionObjectID(key, att, actual, objects, unions, userTypes)
+		writeUnionObjectID(key, att, actual, userTypes)
 	case *expr.Union:
-		writeUnionTypeID(key, actual, objects, unions, userTypes)
+		writeUnionTypeID(key, actual, userTypes)
 	case expr.CompositeExpr:
-		writeUnionAttributeID(key, actual.Attribute(), objects, unions, userTypes)
+		writeUnionAttributeID(key, actual.Attribute(), userTypes)
 	default:
 		panic("unknown union branch data type")
 	}
 }
 
 // writeUnionObjectID appends the inline Go struct emitted for an object.
-func writeUnionObjectID(key *strings.Builder, parent *expr.AttributeExpr, object *expr.Object, objects map[*expr.Object]int, unions map[*expr.Union]int, userTypes map[expr.UserType]int) {
-	if index, ok := objects[object]; ok {
-		writeUnionIDPart(key, "object-ref")
-		writeUnionIDPart(key, strconv.Itoa(index))
-		return
-	}
-	objects[object] = len(objects)
-	defer delete(objects, object)
+func writeUnionObjectID(key *strings.Builder, parent *expr.AttributeExpr, object *expr.Object, userTypes map[expr.UserType]int) {
 	writeUnionIDPart(key, "object")
 	for _, field := range *object {
 		writeUnionIDPart(key, GoifyAtt(field.Attribute, field.Name, true))
 		writeUnionIDPart(key, AttributeTagsWithName(parent, field.Name, field.Attribute))
 		writeUnionIDPart(key, strconv.FormatBool(goFieldIsPointer(parent, field.Name, false, true)))
-		writeUnionAttributeID(key, field.Attribute, objects, unions, userTypes)
+		writeUnionAttributeID(key, field.Attribute, userTypes)
 	}
 }
 

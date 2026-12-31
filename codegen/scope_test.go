@@ -2,6 +2,8 @@
 package codegen
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -450,6 +452,71 @@ func TestUnionTypeIDEncodesRecursiveGeneratedUserTypeShape(t *testing.T) {
 		NewUnionTypeID(recursiveUnion(expr.String)),
 		NewUnionTypeID(recursiveUnion(expr.Int)),
 	)
+}
+
+// TestUnionTypeIDNamedTypeReferences verifies that each use of a named type
+// refers to one definition, whatever fields the copy at that use carries.
+func TestUnionTypeIDNamedTypeReferences(t *testing.T) {
+	named := func(fields ...string) *expr.UserTypeExpr {
+		object := make(expr.Object, len(fields))
+		for index, field := range fields {
+			object[index] = &expr.NamedAttributeExpr{Name: field, Attribute: &expr.AttributeExpr{Type: expr.String}}
+		}
+		return &expr.UserTypeExpr{AttributeExpr: &expr.AttributeExpr{Type: &object}, TypeName: "Entry"}
+	}
+	in := func(path string, userType expr.UserType) expr.UserType {
+		attribute := expr.DupAtt(userType.Attribute())
+		attribute.Meta = expr.MetaExpr{"struct:pkg:path": {path}}
+		return userType.Dup(attribute)
+	}
+	union := func(types ...expr.UserType) *expr.Union {
+		result := &expr.Union{TypeName: "Value"}
+		for index, userType := range types {
+			result.Values = append(result.Values, &expr.NamedAttributeExpr{
+				Name:      "branch" + strconv.Itoa(index),
+				Attribute: &expr.AttributeExpr{Type: userType},
+			})
+		}
+		return result
+	}
+	full, other := named("id", "size"), named("label")
+	view := full.Dup(named("id").AttributeExpr)
+
+	t.Run("copy with fewer fields", func(t *testing.T) {
+		assert.Equal(t, NewUnionTypeID(union(full, full)), NewUnionTypeID(union(view, full)))
+		assert.Equal(t, NewUnionTypeID(union(full, full)), NewUnionTypeID(union(full, view)))
+	})
+	t.Run("same name", func(t *testing.T) {
+		assert.NotEqual(t, NewUnionTypeID(union(full, other, full)), NewUnionTypeID(union(full, other, other)))
+	})
+	t.Run("same type in two packages", func(t *testing.T) {
+		first, second := in("types/first", full), in("types/second", full)
+		assert.NotEqual(t, NewUnionTypeID(union(first, first)), NewUnionTypeID(union(first, second)))
+	})
+}
+
+// TestUnionTypeIDDefinesEachNamedTypeOnce verifies that the key does not follow
+// every path between types that all refer to each other.
+func TestUnionTypeIDDefinesEachNamedTypeOnce(t *testing.T) {
+	types := make([]*expr.UserTypeExpr, 6)
+	for index := range types {
+		types[index] = &expr.UserTypeExpr{TypeName: "Node" + strconv.Itoa(index)}
+	}
+	for index, userType := range types {
+		object := &expr.Object{}
+		object.Set("marker"+strconv.Itoa(index), &expr.AttributeExpr{Type: expr.String})
+		for _, target := range types {
+			object.Set(target.TypeName, &expr.AttributeExpr{Type: target})
+		}
+		userType.AttributeExpr = &expr.AttributeExpr{Type: object}
+	}
+	key := string(NewUnionTypeID(&expr.Union{
+		TypeName: "Value",
+		Values:   []*expr.NamedAttributeExpr{{Name: "node", Attribute: &expr.AttributeExpr{Type: types[0]}}},
+	}))
+	for index := range types {
+		assert.Equal(t, 1, strings.Count(key, "Marker"+strconv.Itoa(index)))
+	}
 }
 
 func TestNameScope_GoFullTypeName_UsesScopedRelocatedUserTypeNameWhenQualified(t *testing.T) {

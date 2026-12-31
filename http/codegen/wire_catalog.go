@@ -156,7 +156,6 @@ type (
 	// wireUnionIdentity records which OneOf was written, where HTTP uses it, and
 	// the Go type used by each branch.
 	wireUnionIdentity struct {
-		attribute    *expr.AttributeExpr
 		declaration  codegen.UnionDeclarationID
 		owner        wireUnionOwner
 		declarations []*wireTypeRecord
@@ -1588,7 +1587,6 @@ func (c *wireTypeCatalog) find(identity wireTypeIdentity) *wireTypeRecord {
 // by every named branch without changing attribute.
 func (c *wireTypeCatalog) unionIdentity(attribute *expr.AttributeExpr, use wireUnionUse, role wireTypeRole, policy wireTypePolicy) wireUnionIdentity {
 	identity := wireUnionIdentity{
-		attribute:   attribute,
 		declaration: codegen.NewUnionDeclarationID(attribute),
 		owner: wireUnionOwner{
 			authored: attribute.AuthoredAttribute(),
@@ -1677,7 +1675,6 @@ func (c *wireTypeCatalog) applyResolvedDeclarations(attribute *expr.AttributeExp
 			c.applyResolvedDeclarations(branch.Attribute, use, declarations, index)
 		}
 		identity := wireUnionIdentity{
-			attribute:   attribute,
 			declaration: codegen.NewUnionDeclarationID(attribute),
 			owner: wireUnionOwner{
 				authored: attribute.AuthoredAttribute(),
@@ -1993,16 +1990,7 @@ func (c *wireTypeCatalog) findUnionOwner(owner wireUnionOwner) *wireUnionRecord 
 // wireUnionIdentitiesEqual reports whether two copies come from the same OneOf,
 // serve the same HTTP use, and emit the same branch declarations.
 func wireUnionIdentitiesEqual(left, right wireUnionIdentity) bool {
-	if left.owner != right.owner || !slices.Equal(left.declarations, right.declarations) {
-		return false
-	}
-	if left.declaration == right.declaration {
-		return true
-	}
-	// Copies can unfold the same recursive union differently before reaching
-	// a back edge. Compare paired definitions once the wire references agree.
-	comparison := &wireComparison{seen: make(map[wireAttributePair]struct{})}
-	return comparison.attributes(left.attribute, right.attribute) == 0 && !comparison.unordered
+	return left.declaration == right.declaration && left.owner == right.owner && slices.Equal(left.declarations, right.declarations)
 }
 
 // nameFor returns the exact public name for one union in this HTTP body role.

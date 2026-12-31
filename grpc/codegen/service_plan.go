@@ -282,6 +282,8 @@ func copyGRPCMethod(source *expr.MethodExpr, service *expr.ServiceExpr) *expr.Me
 
 // copyGRPCServiceAttribute copies a service value while preserving Goa's
 // built-in error type, which conversion code identifies by its shared value.
+// The copy keeps each view of a result type separate. expr.DupAtt would replace
+// every view with the first one, and conversions would lose the other fields.
 func copyGRPCServiceAttribute(source *expr.AttributeExpr) *expr.AttributeExpr {
 	result := expr.NewAttributeGraphCopier().Copy(source)
 	if expr.IsErrorResult(source.Type) {
