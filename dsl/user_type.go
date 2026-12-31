@@ -81,7 +81,7 @@ func Type(name string, args ...any) expr.UserType {
 	}
 	switch a := args[0].(type) {
 	case expr.DataType:
-		base = emptyAsObject(a)
+		base = a
 		if len(args) == 2 {
 			d, ok := args[1].(func())
 			if !ok {
@@ -104,11 +104,11 @@ func Type(name string, args ...any) expr.UserType {
 
 	t := &expr.UserTypeExpr{
 		TypeName: name,
-		AttributeExpr: &expr.AttributeExpr{
+		AttributeExpr: emptyAsObject(&expr.AttributeExpr{
 			Type:    base,
 			DSLFunc: fn,
 			Meta:    expr.MetaExpr{"openapi:typename": []string{name}},
-		},
+		}),
 	}
 	expr.Root.Types = append(expr.Root.Types, t)
 	return t
@@ -156,11 +156,11 @@ func ArrayOf(v any, fn ...func()) *expr.Array {
 		eval.TooManyArgError()
 		return &expr.Array{ElemType: &expr.AttributeExpr{Type: expr.String}}
 	}
-	at := expr.AttributeExpr{Type: emptyAsObject(t)}
+	at := expr.AttributeExpr{Type: t}
 	if len(fn) == 1 {
 		eval.Execute(fn[0], &at)
 	}
-	return &expr.Array{ElemType: &at}
+	return &expr.Array{ElemType: emptyAsObject(&at)}
 }
 
 // ArrayOfRequired creates an array type from its element type where elements
@@ -240,12 +240,13 @@ func MapOf(k, v any, fn ...func()) *expr.Map {
 		return &expr.Map{KeyType: &expr.AttributeExpr{Type: expr.String}, ElemType: &expr.AttributeExpr{Type: expr.String}}
 	}
 	kat := expr.AttributeExpr{Type: tk}
-	vat := expr.AttributeExpr{Type: emptyAsObject(tv)}
+	vat := expr.AttributeExpr{Type: tv}
 	m := &expr.Map{KeyType: &kat, ElemType: &vat}
 	if len(fn) == 1 {
 		mat := expr.AttributeExpr{Type: m}
 		eval.Execute(fn[0], &mat)
 	}
+	m.ElemType = emptyAsObject(m.ElemType)
 	return m
 }
 
@@ -305,9 +306,11 @@ func Elem(fn func()) {
 
 // emptyAsObject gives a value declaration its own empty object. The Empty
 // singleton represents an omitted method or transport value.
-func emptyAsObject(dataType expr.DataType) expr.DataType {
-	if dataType == expr.Empty {
-		return &expr.Object{}
+func emptyAsObject(attribute *expr.AttributeExpr) *expr.AttributeExpr {
+	if attribute.Type != expr.Empty {
+		return attribute
 	}
-	return dataType
+	value := expr.DupAttShallow(attribute)
+	value.Type = &expr.Object{}
+	return value
 }

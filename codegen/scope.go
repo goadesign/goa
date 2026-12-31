@@ -278,6 +278,9 @@ func (s *NameScope) goTypeDefWithPkgOverride(att *expr.AttributeExpr, ptr, useDe
 		}
 		return s.GoFullTypeName(att, "")
 	case *expr.Object:
+		if len(*actual) == 0 {
+			return "struct {}"
+		}
 		ss := []string{"struct {"}
 		for _, nat := range *actual {
 			var (
@@ -336,7 +339,7 @@ func (*NameScope) GoVar(varName string, dt expr.DataType) string {
 // given attribute type.
 func (s *NameScope) GoTypeRef(att *expr.AttributeExpr) string {
 	name := s.GoTypeName(att)
-	return goTypeRef(name, att.Type)
+	return goAttributeTypeRef(name, att)
 }
 
 // GoTypeRefWithDefaults returns the Go code that refers to the Go type which
@@ -346,14 +349,14 @@ func (s *NameScope) GoTypeRef(att *expr.AttributeExpr) string {
 // for default values may cause child attributes to use non-pointer fields.
 func (s *NameScope) GoTypeRefWithDefaults(att *expr.AttributeExpr) string {
 	name := s.GoTypeNameWithDefaults(att)
-	return goTypeRef(name, att.Type)
+	return goAttributeTypeRef(name, att)
 }
 
 // GoFullTypeRef returns the Go code that refers to the Go type which matches
 // the given attribute type defined in the given package if a user type.
 func (s *NameScope) GoFullTypeRef(att *expr.AttributeExpr, pkg string) string {
 	name := s.GoFullTypeName(att, pkg)
-	return goTypeRef(name, att.Type)
+	return goAttributeTypeRef(name, att)
 }
 
 // GoTypeName returns the Go type name of the given attribute type.
@@ -477,6 +480,13 @@ func (s *NameScope) metaTypeName(attribute *expr.AttributeExpr) string {
 	preferred := spec.preferredName()
 	selected := s.importName(spec.Path, preferred)
 	return rebindMetaTypeQualifier(typeName, preferred, selected)
+}
+
+func goAttributeTypeRef(name string, att *expr.AttributeExpr) string {
+	if att.IsEmptyValueObject() {
+		return "*" + name
+	}
+	return goTypeRef(name, att.Type)
 }
 
 func goTypeRef(name string, dt expr.DataType) string {
