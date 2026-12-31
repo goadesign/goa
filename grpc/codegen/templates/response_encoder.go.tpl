@@ -8,7 +8,7 @@ func {{ .ServerEncodeDeclaration.Name }}(ctx context.Context, v any, hdr, trlr *
 	}
 	result := vres.Projected
 {{- else if .ServerResultRef }}
-	result, ok := v.({{ .ServerResultRef }})
+	{{ if or .Response.ServerConvert.Init.Args .Response.Headers .Response.Trailers }}result{{ else }}_{{ end }}, ok := v.({{ .ServerResultRef }})
 	if !ok {
 		return nil, goagrpc.ErrInvalidType("{{ .ServiceName }}", "{{ .Method.Name }}", "{{ .ServerResultRef }}", v)
 	}

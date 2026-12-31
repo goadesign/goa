@@ -1405,7 +1405,7 @@ func namedExampleValue(example any, name string) (any, bool) {
 //
 // svr param indicates that the convert data is generated for server side.
 func (d *ServicesData) buildRequestConvertData(request, payload *expr.AttributeExpr, md []*MetadataData, e *expr.GRPCEndpointExpr, sd *ServiceData, svr bool) *ConvertData {
-	if svr && isEmpty(payload.Type) {
+	if svr && payload.Type == expr.Empty {
 		return nil
 	}
 	if !svr && e.MethodExpr.IsPayloadStreaming() && isEmpty(request.Type) {
@@ -1447,7 +1447,7 @@ func (d *ServicesData) buildRequestConvertData(request, payload *expr.AttributeE
 		TgtRef:  protoBufGoFullTypeRef(request, sd.ClientProtobufPkgName, sd),
 		Init:    data,
 	}
-	if !isEmpty(payload.Type) {
+	if payload.Type != expr.Empty {
 		conversion.SrcName = svcCtx.Scope.Name(payload, svcCtx.Pkg(payload), svcCtx.Pointer, svcCtx.UseDefault)
 		conversion.SrcRef = svcCtx.Scope.Ref(payload, svcCtx.Pkg(payload))
 	}
@@ -1531,7 +1531,7 @@ func (d *ServicesData) buildServerResponseConvertData(response, result *expr.Att
 // view the client may receive. Results without views have one unnamed
 // conversion.
 func (d *ServicesData) buildClientResponseConverts(response *expr.AttributeExpr, validations map[string]*expr.AttributeExpr, result *expr.AttributeExpr, svcCtx *codegen.AttributeContext, hdrs, trlrs []*MetadataData, e *expr.GRPCEndpointExpr, sd *ServiceData) []*ViewConvertData {
-	if e.MethodExpr.IsStreaming() || isEmpty(e.MethodExpr.Result.Type) {
+	if e.MethodExpr.IsStreaming() || e.MethodExpr.Result.Type == expr.Empty {
 		return nil
 	}
 	views := []string{""}
@@ -2374,7 +2374,7 @@ func (d *ServicesData) resultContext(e *expr.GRPCEndpointExpr, sd *ServiceData, 
 	return result, d.serviceTypeContext(sd, side).Enter(result)
 }
 
-// isEmpty returns true if given type is empty.
+// isEmpty reports whether a type has no fields to carry in a message.
 func isEmpty(dt expr.DataType) bool {
 	if dt == expr.Empty {
 		return true

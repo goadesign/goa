@@ -22,7 +22,7 @@ func (s *{{ .Declaration.Name }}) {{ .SendName }}(res {{ .SendRef }}) error {
 	switch view {
 	{{- range .SendConverts }}
 	case {{ printf "%q" .View }}{{ if eq .View "default" }}, ""{{ end }}:
-		v = {{ .Convert.Init.Declaration.Name }}(vres.Projected)
+		v = {{ .Convert.Init.Declaration.Name }}({{ if .Convert.Init.Args }}vres.Projected{{ end }})
 	{{- end }}
 	{{- if and .Endpoint.Method.ViewedResult (eq .Type "server") (not .Endpoint.Method.ViewedResult.ViewName) }}
 	default:
@@ -30,7 +30,7 @@ func (s *{{ .Declaration.Name }}) {{ .SendName }}(res {{ .SendRef }}) error {
 	{{- end }}
 	}
 	{{- else }}
-	v := {{ .SendConvert.Init.Declaration.Name }}({{ if and .Endpoint.Method.ViewedResult (eq .Type "server") }}vres.Projected{{ else }}res{{ end }})
+	v := {{ .SendConvert.Init.Declaration.Name }}({{ if .SendConvert.Init.Args }}{{ if and .Endpoint.Method.ViewedResult (eq .Type "server") }}vres.Projected{{ else }}res{{ end }}{{ end }})
 	{{- end }}
 	{{- if and .Endpoint.Method.ViewedResult (eq .Type "server") (not .Endpoint.Method.ViewedResult.ViewName) }}
 	if s.sentView == "" {
