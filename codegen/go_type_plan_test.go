@@ -255,13 +255,13 @@ func TestGoTypePlanRetainsPointerAndDefaultPolicy(t *testing.T) {
 		{
 			name: "Goa service policy",
 			want: []bool{false, true, false, false, true},
-			def:  "struct {\n\tRequired string\n\tOptional *int\n\tDefaulted string\n\tBytes []byte\n\tNested *struct {\n}\n}",
+			def:  "struct {\n\tRequired string\n\tOptional *int\n\tDefaulted string\n\tBytes []byte\n\tNested *struct {}\n}",
 		},
 		{
 			name:    "forced primitive pointers",
 			pointer: true,
 			want:    []bool{true, true, true, false, true},
-			def:     "struct {\n\tRequired *string\n\tOptional *int\n\tDefaulted *string\n\tBytes []byte\n\tNested *struct {\n}\n}",
+			def:     "struct {\n\tRequired *string\n\tOptional *int\n\tDefaulted *string\n\tBytes []byte\n\tNested *struct {}\n}",
 		},
 	}
 	for _, test := range tests {
@@ -473,9 +473,9 @@ func TestGoTypePlanFormatsContainersAndUnions(t *testing.T) {
 			name:     "array of raw structs",
 			att:      &expr.AttributeExpr{Type: &expr.Array{ElemType: &expr.AttributeExpr{Type: &expr.Object{}}}},
 			kind:     GoArray,
-			wantName: "[]struct {\n}",
-			wantDef:  "[]*struct {\n}",
-			wantRef:  "[]struct {\n}",
+			wantName: "[]struct {}",
+			wantDef:  "[]*struct {}",
+			wantRef:  "[]struct {}",
 		},
 	}
 	for _, test := range tests {
