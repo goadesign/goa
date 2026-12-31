@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"goa.design/goa/v3/codegen/template"
+	"goa.design/goa/v3/internal/transformtemplate"
 )
 
 // Template constants
@@ -123,7 +124,9 @@ var httpTemplates = &template.TemplateReader{FS: templateFS}
 // httpImportLocals collects fixed names from the headers of the templates
 // that declare them. Import planning reserves these names before freeze.
 var httpImportLocals = sync.OnceValue(func() map[string][]string {
-	return httpTemplates.ImportLocals("transport", "example client", "example server")
+	locals := httpTemplates.ImportLocals("transport", "example client", "example server")
+	locals["transport"] = append(locals["transport"], transformtemplate.ImportLocals()...)
+	return locals
 })
 
 // ReadTemplate returns the source of the HTTP codegen template with the given

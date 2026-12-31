@@ -754,6 +754,8 @@ type (
 		StringSlice bool
 		// Slice is true if the attribute type is an array.
 		Slice bool
+		// cliAttribute carries the wire type and validation used by the flag.
+		cliAttribute *expr.AttributeExpr
 	}
 
 	// ParamData describes a HTTP request parameter (query string or path
@@ -1077,6 +1079,9 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 
 	for _, httpEndpoint := range httpSvc.HTTPEndpoints {
 		method := svc.Method(httpEndpoint.MethodExpr.Name)
+		methodPayload := httpEndpoint.MethodExpr.Payload
+		serverContext := sds.serviceTypeContext(sd, "server").Enter(methodPayload)
+		clientContext := sds.serviceTypeContext(sd, "client").Enter(methodPayload)
 
 		routesCap := 0
 		for _, r := range httpEndpoint.Routes {
@@ -1095,7 +1100,8 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 					init *InitData
 				)
 				{
-					initArgs := make([]*InitArgData, len(params))
+					serverArgs := make([]*InitArgData, len(params))
+					clientArgs := make([]*InitArgData, len(params))
 					pathParams := httpEndpoint.PathParams()
 					pathParamsObj := expr.AsObject(pathParams.Type)
 					declaration := endpointSymbols.serverPaths[pathCount]
@@ -1110,13 +1116,11 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 						att := WireAttribute(patt)
 						pointer := httpEndpoint.Params.IsPrimitivePointer(arg, true)
 						fieldName := codegen.Goify(arg, true)
-						if expr.IsObject(httpEndpoint.MethodExpr.Payload.Type) {
+						if expr.IsObject(methodPayload.Type) {
 							// URL inputs are required, but the service field may be optional.
 							// Use the service's field name so authored renames reach the URL.
-							payload := httpEndpoint.MethodExpr.Payload
-							pointer = payload.IsPrimitivePointer(arg, true)
-							payloadContext := sds.serviceTypeContext(sd, "client").Enter(payload)
-							fieldName = payloadContext.Scope.Field(payload.Find(arg), arg, true)
+							pointer = methodPayload.IsPrimitivePointer(arg, true)
+							fieldName = clientContext.Scope.Field(methodPayload.Find(arg), arg, true)
 						}
 						name := variables[j]
 						var vcode string
@@ -1124,7 +1128,7 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 							ctx := httpContext(sd.Scope, true, false)
 							vcode = codegen.AttributeValidationCode(att, nil, ctx, true, expr.IsAlias(att.Type), name, arg)
 						}
-						initArgs[j] = &InitArgData{
+						serverArgs[j] = &InitArgData{
 							Ref: name,
 							AttributeData: &AttributeData{
 								Name:        arg,
@@ -1132,45 +1136,37 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 								Description: att.Description,
 								FieldName:   fieldName,
 								FieldType:   patt.Type,
-								TypeName:    sd.Scope.GoTypeName(att),
-								TypeRef:     sd.Scope.GoTypeRef(att),
+								TypeName:    serverContext.Scope.Name(att, "", false, serverContext.UseDefault),
+								TypeRef:     serverContext.Scope.Ref(att, ""),
 								Type:        att.Type,
 								Pointer:     pointer,
 								Required:    true,
-								Example:     sds.FieldExample(att, httpEndpoint.MethodExpr.Payload, arg, expr.MethodPayloadExampleIdentity(httpEndpoint.MethodExpr)),
+								Example:     sds.FieldExample(att, methodPayload, arg, expr.MethodPayloadExampleIdentity(httpEndpoint.MethodExpr)),
 								Validate:    vcode,
 							},
 						}
+						clientAttribute := *serverArgs[j].AttributeData
+						clientAttribute.TypeName = clientContext.Scope.Name(att, "", false, clientContext.UseDefault)
+						clientAttribute.TypeRef = clientContext.Scope.Ref(att, "")
+						clientArgs[j] = &InitArgData{Ref: name, AttributeData: &clientAttribute}
 					}
 
 					var buffer bytes.Buffer
 					pf := expr.HTTPWildcardRegex.ReplaceAllString(rpath, "%v")
 					err := pathInitTmpl.Execute(&buffer, map[string]any{
-						"Args":       initArgs,
+						"Args":       serverArgs,
 						"PathParams": pathParamsObj,
 						"PathFormat": pf,
 					})
 					if err != nil {
 						panic(err)
 					}
-					// The request builder construction below renames the
-					// client-side arguments in place (VarName, Ref,
-					// IsAliased and ServiceTypeRef) so the client args
-					// must not alias the server args.
-					clientArgs := make([]*InitArgData, len(initArgs))
-					for j, arg := range initArgs {
-						attCopy := *arg.AttributeData
-						clientArgs[j] = &InitArgData{
-							AttributeData: &attCopy,
-							Ref:           arg.Ref,
-						}
-					}
 					init = &InitData{
 						Declaration:       declaration,
 						ClientDeclaration: endpointSymbols.clientPaths[pathCount],
 						Name:              name,
 						Description:       fmt.Sprintf("%s returns the URL path to the %s service %s HTTP endpoint. ", name, svc.Name, method.Name),
-						ServerArgs:        initArgs,
+						ServerArgs:        serverArgs,
 						ClientArgs:        clientArgs,
 						ReturnTypeName:    "string",
 						ReturnTypeRef:     "string",
@@ -1226,7 +1222,6 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			pkg        string
 		)
 		{
-			svcctx := sds.serviceTypeContext(sd, "client").Enter(httpEndpoint.MethodExpr.Payload)
 			s := codegen.NewNameScope()
 			s.Unique("rawPath")
 			s.Unique("c") // 'c' is reserved as the client's receiver name.
@@ -1235,24 +1230,25 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			s.Unique("strings")
 			for _, ca := range routes[0].PathInit.ClientArgs {
 				if ca.FieldName != "" {
-					ca.VarName = s.Unique(ca.VarName)
-					ca.Ref = ca.VarName
-					// Populate service-aware type resolution fields
-					_, ca.IsAliased = ca.FieldType.(expr.UserType)
-					if ca.IsAliased {
-						attribute := &expr.AttributeExpr{Type: ca.FieldType}
-						ca.ServiceTypeRef = svcctx.Scope.Ref(attribute, svcctx.Pkg(attribute))
+					// The request builder declares its own locals. The path helper
+					// keeps the parameter names used by its already rendered body.
+					argument := *ca.AttributeData
+					argument.VarName = s.Unique(argument.VarName)
+					_, argument.IsAliased = argument.FieldType.(expr.UserType)
+					if argument.IsAliased {
+						attribute := &expr.AttributeExpr{Type: argument.FieldType}
+						argument.ServiceTypeRef = clientContext.Scope.Ref(attribute, clientContext.Pkg(attribute))
 					}
-					args = append(args, ca)
+					args = append(args, &InitArgData{Ref: argument.VarName, AttributeData: &argument})
 				}
 			}
 			pkg = svc.PkgName
-			if len(routes[0].PathInit.ClientArgs) > 0 && httpEndpoint.MethodExpr.Payload.Type != expr.Empty {
+			if len(routes[0].PathInit.ClientArgs) > 0 && methodPayload.Type != expr.Empty {
 				payloadPkg := ""
-				if attributeUsesServiceType(httpEndpoint.MethodExpr.Payload, make(map[expr.UserType]struct{})) {
-					payloadPkg = svcctx.Pkg(httpEndpoint.MethodExpr.Payload)
+				if attributeUsesServiceType(methodPayload, make(map[expr.UserType]struct{})) {
+					payloadPkg = clientContext.Pkg(methodPayload)
 				}
-				payloadRef = svcctx.Scope.Ref(httpEndpoint.MethodExpr.Payload, payloadPkg)
+				payloadRef = clientContext.Scope.Ref(methodPayload, payloadPkg)
 			}
 		}
 		data := map[string]any{
@@ -2268,8 +2264,8 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 			clientBodyData = sds.buildRequestBodyType(httpBody, payload, e, wireRequestBody, false, sd, payloadOwner, bodyOwner)
 			paramsData     = sds.extractPathParams(e.PathParams(), payload, sd, names.element, payloadOwner)
 			queryData      = sds.extractQueryParams(e.QueryParams(), payload, sd, names.element, payloadOwner)
-			headersData    = sds.extractHeaders(e.Headers, payload, svcsvrctx, sd.Scope, names.element, payloadOwner)
-			cookiesData    = sds.extractCookies(e.Cookies, payload, svcsvrctx, sd.Scope, names.element, payloadOwner)
+			headersData    = sds.extractHeaders(e.Headers, payload, svcsvrctx, names.element, payloadOwner)
+			cookiesData    = sds.extractCookies(e.Cookies, payload, svcsvrctx, names.element, payloadOwner)
 			mustValidate   bool
 			mustHaveBody   = e.RequestBodyRequired()
 		)
@@ -2526,6 +2522,23 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 
 			attribute := *arg.AttributeData
 			attribute.VarName = commandName
+			if flagAttribute := element.cliAttribute; flagAttribute != nil {
+				layout, err := svcclictx.Scope.(codegen.GoTypeLayoutResolver).GoTypeLayout(flagAttribute, svcclictx.LayoutPolicy())
+				if err != nil {
+					sds.recordLinkError(err)
+					return
+				}
+				attribute.TypeName = layout.Name()
+				attribute.TypeRef = layout.RefWithPointer(attribute.Pointer || layout.ReferenceIsPointer())
+				attribute.ValueTypeRef = layout.Ref()
+				attribute.CLIPlan = cli.NewFlagPlan(flagAttribute, attribute.TypeName, attribute.ValueTypeRef,
+					cliValidationRenderer(attribute.Validate != "", flagAttribute, svcclictx, attribute.Name))
+				field := payload
+				if isObject {
+					field = payload.Find(attribute.Name)
+				}
+				attribute.ServiceTypeRef = svcclictx.Scope.Ref(field, "")
+			}
 			clientArg := &InitArgData{Ref: commandName, AttributeData: &attribute}
 			clientArgs = append(clientArgs, clientArg)
 			authoredCLIArgs = append(authoredCLIArgs, cliArgument{source: string(kind), arg: clientArg})
@@ -3002,8 +3015,8 @@ func (sds *ServicesData) buildResponses(e *expr.HTTPEndpointExpr, result *expr.A
 				resAttr = result
 			)
 			{
-				headersData = sds.extractHeaders(resp.Headers, result, svcctx, scope, scopedElementNames(scope), resultOwner)
-				cookiesData = sds.extractCookies(resp.Cookies, result, svcctx, scope, scopedElementNames(scope), resultOwner)
+				headersData = sds.extractHeaders(resp.Headers, result, svcctx, scopedElementNames(scope), resultOwner)
+				cookiesData = sds.extractCookies(resp.Cookies, result, svcctx, scopedElementNames(scope), resultOwner)
 				if respBody.Type != expr.Empty {
 					// If design uses Body("name") syntax we need to use the
 					// corresponding attribute in the result type for body
@@ -3335,8 +3348,8 @@ func (sds *ServicesData) buildErrorsData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 			name = declaration.Name()
 			desc = fmt.Sprintf("%s builds a %s service %s endpoint %s error.",
 				name, svc.Name, e.Name(), v.ErrorExpr.Name)
-			headers := sds.extractHeaders(v.Response.Headers, errorAttribute, errctx, sd.Scope, scopedElementNames(sd.Scope), errorOwner)
-			cookies := sds.extractCookies(v.Response.Cookies, errorAttribute, errctx, sd.Scope, scopedElementNames(sd.Scope), errorOwner)
+			headers := sds.extractHeaders(v.Response.Headers, errorAttribute, errctx, scopedElementNames(sd.Scope), errorOwner)
+			cookies := sds.extractCookies(v.Response.Cookies, errorAttribute, errctx, scopedElementNames(sd.Scope), errorOwner)
 			argsCap := len(headers) + len(cookies)
 			if body != expr.Empty {
 				argsCap++
@@ -3421,8 +3434,8 @@ func (sds *ServicesData) buildErrorsData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 				clientBodyData = sds.buildResponseBodyType(respBody, errorAttribute, e, false, nil, sd, nil, errorOwner, bodyOwner)
 			}
 
-			headers := sds.extractHeaders(v.Response.Headers, errorAttribute, errctx, sd.Scope, scopedElementNames(sd.Scope), errorOwner)
-			cookies := sds.extractCookies(v.Response.Cookies, errorAttribute, errctx, sd.Scope, scopedElementNames(sd.Scope), errorOwner)
+			headers := sds.extractHeaders(v.Response.Headers, errorAttribute, errctx, scopedElementNames(sd.Scope), errorOwner)
+			cookies := sds.extractCookies(v.Response.Cookies, errorAttribute, errctx, scopedElementNames(sd.Scope), errorOwner)
 			var mustValidate bool
 			for _, h := range headers {
 				if h.Validate != "" || h.Required || needConversion(h.Type) {
@@ -3905,7 +3918,7 @@ func (sds *ServicesData) buildResponseBodyType(
 func (sds *ServicesData) extractPathParams(a *expr.MappedAttributeExpr, service *expr.AttributeExpr, sd *ServiceData, variable elementNamer, owner expr.ExampleIdentity) []*ParamData {
 	var params []*ParamData
 	svcctx := sds.serviceTypeContext(sd, "server").Enter(service)
-	sds.extractElements(pathElement, a, service, svcctx, sd.Scope, variable, owner, func(el *Element, _ *expr.AttributeExpr) {
+	sds.extractElements(pathElement, a, service, svcctx, variable, owner, func(el *Element, _ *expr.AttributeExpr) {
 		params = append(params, &ParamData{
 			Map:            false,
 			MapStringSlice: false,
@@ -3918,7 +3931,7 @@ func (sds *ServicesData) extractPathParams(a *expr.MappedAttributeExpr, service 
 func (sds *ServicesData) extractQueryParams(a *expr.MappedAttributeExpr, service *expr.AttributeExpr, sd *ServiceData, variable elementNamer, owner expr.ExampleIdentity) []*ParamData {
 	var params []*ParamData
 	svcctx := sds.serviceTypeContext(sd, "server").Enter(service)
-	sds.extractElements(queryElement, a, service, svcctx, sd.Scope, variable, owner, func(el *Element, att *expr.AttributeExpr) {
+	sds.extractElements(queryElement, a, service, svcctx, variable, owner, func(el *Element, att *expr.AttributeExpr) {
 		mp := expr.AsMap(att.Type)
 		params = append(params, &ParamData{
 			Map: mp != nil,
@@ -3932,9 +3945,9 @@ func (sds *ServicesData) extractQueryParams(a *expr.MappedAttributeExpr, service
 	return params
 }
 
-func (sds *ServicesData) extractHeaders(a *expr.MappedAttributeExpr, svcAtt *expr.AttributeExpr, svcCtx *codegen.AttributeContext, scope *codegen.NameScope, variable elementNamer, owner expr.ExampleIdentity) []*HeaderData {
+func (sds *ServicesData) extractHeaders(a *expr.MappedAttributeExpr, svcAtt *expr.AttributeExpr, svcCtx *codegen.AttributeContext, variable elementNamer, owner expr.ExampleIdentity) []*HeaderData {
 	var headers []*HeaderData
-	sds.extractElements(headerElement, a, svcAtt, svcCtx, scope, variable, owner, func(el *Element, _ *expr.AttributeExpr) {
+	sds.extractElements(headerElement, a, svcAtt, svcCtx, variable, owner, func(el *Element, _ *expr.AttributeExpr) {
 		headers = append(headers, &HeaderData{
 			CanonicalName: http.CanonicalHeaderKey(el.HTTPName),
 			PreserveEmpty: preservesEmptyHeader(a.Find(el.Name)),
@@ -3944,9 +3957,9 @@ func (sds *ServicesData) extractHeaders(a *expr.MappedAttributeExpr, svcAtt *exp
 	return headers
 }
 
-func (sds *ServicesData) extractCookies(a *expr.MappedAttributeExpr, svcAtt *expr.AttributeExpr, svcCtx *codegen.AttributeContext, scope *codegen.NameScope, variable elementNamer, owner expr.ExampleIdentity) []*CookieData {
+func (sds *ServicesData) extractCookies(a *expr.MappedAttributeExpr, svcAtt *expr.AttributeExpr, svcCtx *codegen.AttributeContext, variable elementNamer, owner expr.ExampleIdentity) []*CookieData {
 	var cookies []*CookieData
-	sds.extractElements(cookieElement, a, svcAtt, svcCtx, scope, variable, owner, func(el *Element, _ *expr.AttributeExpr) {
+	sds.extractElements(cookieElement, a, svcAtt, svcCtx, variable, owner, func(el *Element, _ *expr.AttributeExpr) {
 		c := &CookieData{Element: el}
 		for n, v := range a.Meta {
 			switch n {
@@ -4005,7 +4018,7 @@ func (sds *ServicesData) extractCookies(a *expr.MappedAttributeExpr, svcAtt *exp
 //     the service expression to compute field pointer semantics,
 //
 //   - cookies do not track slice information (cookie values are scalars).
-func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAttributeExpr, svcAtt *expr.AttributeExpr, svcCtx *codegen.AttributeContext, scope *codegen.NameScope, variable elementNamer, owner expr.ExampleIdentity, add func(el *Element, att *expr.AttributeExpr)) {
+func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAttributeExpr, svcAtt *expr.AttributeExpr, svcCtx *codegen.AttributeContext, variable elementNamer, owner expr.ExampleIdentity, add func(el *Element, att *expr.AttributeExpr)) {
 	codegen.WalkMappedAttr(a, func(name, elem string, required bool, c *expr.AttributeExpr) error { // nolint: errcheck
 		if kind == pathElement {
 			required = true
@@ -4037,6 +4050,7 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 		}
 		var (
 			varn        = variable(kind, name)
+			typeName    = layout.Name()
 			typeRef     = layout.Ref()
 			elemTypeRef string
 			ft          = svcAtt.Type
@@ -4107,9 +4121,10 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 			validate = codegen.AttributeValidationCode(validationAttribute, nil, decodedCtx, required, expr.IsAlias(att.Type), varn+"Raw", name)
 		}
 		add(&Element{
-			HTTPName:    elem,
-			Slice:       slice,
-			StringSlice: stringSlice,
+			HTTPName:     elem,
+			Slice:        slice,
+			StringSlice:  stringSlice,
+			cliAttribute: validationAttribute,
 			AttributeData: &AttributeData{
 				Name:           name,
 				Description:    att.Description,
@@ -4120,7 +4135,7 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 				VarName:        varn,
 				Required:       required,
 				Type:           att.Type,
-				TypeName:       scope.GoTypeName(att),
+				TypeName:       typeName,
 				TypeRef:        typeRef,
 				ValueTypeRef:   valueTypeRef,
 				ElemTypeRef:    elemTypeRef,
@@ -4128,7 +4143,7 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 				Validate:       validate,
 				CLIPlan: cli.NewFlagPlan(
 					validationAttribute,
-					scope.GoTypeName(validationAttribute),
+					typeName,
 					valueTypeRef,
 					cliValidationRenderer(validate != "", validationAttribute, svcCtx, name),
 				),

@@ -4,6 +4,7 @@ package generator
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -141,6 +142,104 @@ func TestGeneratedTransportServiceQualifiersAvoidLocals(t *testing.T) {
 			runGeneratedTests(t, dir)
 		})
 	}
+}
+
+// TestGeneratedHTTPExternalParamTypesUseFrozenAliases compiles public path
+// helpers, request codecs, and CLI flags using a custom Go type for both parameters.
+func TestGeneratedHTTPExternalParamTypesUseFrozenAliases(t *testing.T) {
+	root := codegen.RunDSL(t, func() {
+		dsl.Service("catalog", func() {
+			dsl.Method("Show", func() {
+				dsl.Payload(func() {
+					for _, name := range []string{"rawPath", "filter"} {
+						dsl.Attribute(name, dsl.String, func() {
+							dsl.Meta("struct:field:type", "data.ID", "generated.local/data")
+						})
+					}
+					dsl.Required("rawPath")
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/items/{id}")
+					dsl.Param("rawPath:id")
+					dsl.Param("filter")
+					dsl.Response(dsl.StatusNoContent)
+				})
+			})
+		})
+	})
+	// Force the two transport packages to select different aliases.
+	reserve := func(plan *Plan) error {
+		pkg, err := plan.Generation().ClaimPackage("generated.local/gen/http/catalog/server")
+		if err != nil {
+			return err
+		}
+		return pkg.ReserveImportLocals("data2")
+	}
+	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planServiceData, reserve, planTransportData)
+	files, err := testServiceFiles(plan)
+	require.NoError(t, err)
+	transport, err := testTransportFiles(plan)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	writeGeneratedModule(t, dir, "generated.local")
+	data := filepath.Join(dir, "data")
+	require.NoError(t, os.Mkdir(data, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(data, "id.go"), []byte(`package data
+
+type ID string
+
+func (id *ID) UnmarshalText(text []byte) error {
+	*id = ID(text)
+	return nil
+}
+
+func (id ID) MarshalText() ([]byte, error) {
+	return []byte(id), nil
+}
+`), 0o600))
+	renderGeneratedFiles(t, dir, append(files, transport...))
+	runGeneratedTests(t, dir)
+}
+
+// TestGeneratedTransformQualifiersAvoidLocals compiles transport conversions
+// that reference a service package from a union branch or streaming payload.
+func TestGeneratedTransformQualifiersAvoidLocals(t *testing.T) {
+	root := codegen.RunDSL(t, func() {
+		dsl.Service("actual", func() {
+			dsl.Method("Convert", func() {
+				dsl.Payload(func() {
+					dsl.OneOf("choice", func() {
+						dsl.Field(1, "text", dsl.String)
+						dsl.Field(2, "number", dsl.Int)
+					})
+					dsl.Required("choice")
+				})
+				dsl.HTTP(func() {
+					dsl.POST("/convert")
+					dsl.Response(dsl.StatusNoContent)
+				})
+			})
+		})
+		token := dsl.Type("Token", dsl.String)
+		dsl.Service("spayload", func() {
+			dsl.Method("Convert", func() {
+				dsl.StreamingPayload(func() {
+					dsl.Field(1, "token", token)
+				})
+				dsl.StreamingResult(dsl.String)
+				dsl.GRPC(func() {})
+			})
+		})
+	})
+	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planServiceData, planTransportData)
+	files, err := testServiceFiles(plan)
+	require.NoError(t, err)
+	transport, err := testTransportFiles(plan)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	writeGeneratedModule(t, dir, "generated.local")
+	renderGeneratedFiles(t, dir, append(files, transport...))
+	runGeneratedTests(t, dir)
 }
 
 // TestGeneratedStreamingAndRawServiceQualifiersAvoidLocals compiles
