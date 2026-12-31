@@ -150,6 +150,14 @@ func TestHTTPEndpointValidation(t *testing.T) {
 			DSL:   testdata.EndpointMapParamsScalarPayloadAttribute,
 			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload has no attribute "filter"`,
 		},
+		"endpoint-map-params-referenced-attribute": {
+			DSL: testdata.EndpointMapParamsReferencedAttribute,
+			Error: `service "Service" HTTP endpoint "Map": MapParams is set but payload has no attribute "filter"
+service "Service" HTTP endpoint "Object": MapParams is set but payload has no attribute "filter"`,
+		},
+		"endpoint-map-params-extended-attribute": {
+			DSL: testdata.EndpointMapParamsExtendedAttribute,
+		},
 		"endpoint-map-params-not-map": {
 			DSL:   testdata.EndpointMapParamsNotMap,
 			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload attribute "filter" is not a map`,

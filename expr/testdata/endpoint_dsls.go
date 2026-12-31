@@ -589,6 +589,50 @@ var EndpointMapParamsScalarPayloadAttribute = func() {
 	})
 }
 
+var EndpointMapParamsReferencedAttribute = func() {
+	filters := Type("Filters", func() {
+		Attribute("filter", MapOf(String, String))
+	})
+	Service("Service", func() {
+		Method("Map", func() {
+			Payload(MapOf(String, String), func() {
+				Reference(filters)
+			})
+			HTTP(func() {
+				GET("/map")
+				MapParams("filter")
+			})
+		})
+		Method("Object", func() {
+			Payload(func() {
+				Reference(filters)
+				Attribute("other", String)
+			})
+			HTTP(func() {
+				GET("/object")
+				MapParams("filter")
+			})
+		})
+	})
+}
+
+var EndpointMapParamsExtendedAttribute = func() {
+	filters := Type("Filters", func() {
+		Attribute("filter", MapOf(String, String))
+	})
+	Service("Service", func() {
+		Method("Method", func() {
+			Payload(func() {
+				Extend(filters)
+			})
+			HTTP(func() {
+				GET("/")
+				MapParams("filter")
+			})
+		})
+	})
+}
+
 var EndpointMapParamsNotMap = func() {
 	Service("Service", func() {
 		Method("Method", func() {

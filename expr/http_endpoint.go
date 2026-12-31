@@ -905,7 +905,15 @@ func (e *HTTPEndpointExpr) validateMapParams() *eval.ValidationErrors {
 	}
 	subject, selected := "payload", payload
 	if name := *e.MapQueryParams; name != "" {
-		subject, selected = fmt.Sprintf("payload attribute %q", name), payload.Find(name)
+		// Apply Extend and Reference to a copy because the design is not
+		// finalized yet. Find would also return attributes that exist only in
+		// a type given to Reference, which adds no attribute to the payload.
+		resolved := NewAttributeGraphCopier().Copy(payload)
+		resolved.resolveInheritance(make(map[*AttributeExpr]struct{}))
+		subject, selected = fmt.Sprintf("payload attribute %q", name), nil
+		if object := AsObject(resolved.Type); object != nil {
+			selected = object.Attribute(name)
+		}
 		if selected == nil {
 			verr.Add(e, "MapParams is set but payload has no attribute %q", name)
 			return verr
