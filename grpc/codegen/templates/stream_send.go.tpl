@@ -11,10 +11,8 @@ func (s *{{ .Declaration.Name }}) {{ .SendName }}(res {{ .SendRef }}) error {
 		return goa.InvalidEnumValueError("view", view, []any{s.sentView})
 	}
 	{{- end }}
-	{{- if .Endpoint.Method.ViewedResult.ViewName }}
-		vres := {{ .Endpoint.ServerServicePkgName }}.{{ .Endpoint.Method.ViewedResult.Init.Declaration.Name }}(res, {{ printf "%q" .Endpoint.Method.ViewedResult.ViewName }})
-	{{- else }}
-		vres := {{ .Endpoint.ServerServicePkgName }}.{{ .Endpoint.Method.ViewedResult.Init.Declaration.Name }}(res, view)
+	{{- if .SendConvert.Init.Args }}
+		vres := {{ .Endpoint.ServerServicePkgName }}.{{ .Endpoint.Method.ViewedResult.Init.Declaration.Name }}(res, {{ if .Endpoint.Method.ViewedResult.ViewName }}{{ printf "%q" .Endpoint.Method.ViewedResult.ViewName }}{{ else }}view{{ end }})
 	{{- end }}
 {{- end }}
 	{{- if gt (len .SendConverts) 1 }}

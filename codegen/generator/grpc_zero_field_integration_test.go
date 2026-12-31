@@ -14,6 +14,9 @@ func TestGenerateGRPCZeroFieldServiceValues(t *testing.T) {
 	codegen.RunDSL(t, func() {
 		request := dsl.Type("Request", dsl.Empty)
 		result := dsl.Type("Result", func() {})
+		marker := dsl.ResultType("application/vnd.example.marker", func() {
+			dsl.TypeName("Marker")
+		})
 		missing := dsl.Type("Missing", func() {})
 		label := dsl.Type("Label", func() {
 			dsl.Field(1, "value", dsl.String)
@@ -50,6 +53,14 @@ func TestGenerateGRPCZeroFieldServiceValues(t *testing.T) {
 			dsl.Method("fail", func() {
 				dsl.Error("missing", missing)
 				dsl.GRPC(func() { dsl.Response("missing", dsl.CodeNotFound) })
+			})
+			dsl.Method("viewed", func() {
+				dsl.Result(marker, func() { dsl.View("default") })
+				dsl.GRPC(func() {})
+			})
+			dsl.Method("viewed-stream", func() {
+				dsl.StreamingResult(marker, func() { dsl.View("default") })
+				dsl.GRPC(func() {})
 			})
 		})
 	})
@@ -130,6 +141,14 @@ func (service) Fail(context.Context) error {
 	return &zero.Missing{}
 }
 
+func (service) Viewed(context.Context) (*zero.Marker, error) {
+	return &zero.Marker{}, nil
+}
+
+func (service) ViewedStream(_ context.Context, stream zero.ViewedStreamServerStream) error {
+	return stream.Send(&zero.Marker{})
+}
+
 func TestZeroFieldRoundTrip(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -159,7 +178,10 @@ func TestZeroFieldRoundTrip(t *testing.T) {
 		}
 	})
 	rpc := client.NewClient(conn)
-	c := zero.NewClient(rpc.Exchange(), rpc.Stream(), rpc.StreamWithPayload(), rpc.Metadata(), rpc.Fail())
+	c := zero.NewClient(
+		rpc.Exchange(), rpc.Stream(), rpc.StreamWithPayload(), rpc.Metadata(),
+		rpc.Fail(), rpc.Viewed(), rpc.ViewedStream(),
+	)
 	for _, payload := range []*zero.Request{nil, {}} {
 		if result, err := c.Exchange(ctx, payload); err != nil || result == nil {
 			t.Fatalf("Exchange(%#v) returned %#v, %v", payload, result, err)
@@ -196,6 +218,19 @@ func TestZeroFieldRoundTrip(t *testing.T) {
 	var missing *zero.Missing
 	if err := c.Fail(ctx); !errors.As(err, &missing) || missing == nil {
 		t.Fatalf("Fail returned %T %v, want a typed error", err, err)
+	}
+	if result, err := c.Viewed(ctx); err != nil || result == nil {
+		t.Fatalf("viewed result returned %#v, %v", result, err)
+	}
+	viewed, err := c.ViewedStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := viewed.Recv(); err != nil || result == nil {
+		t.Fatalf("viewed stream result returned %#v, %v", result, err)
+	}
+	if _, err := viewed.Recv(); !errors.Is(err, io.EOF) {
+		t.Fatalf("viewed stream completion returned %v, want EOF", err)
 	}
 }
 `
