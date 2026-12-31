@@ -358,10 +358,15 @@ func (p *TransformProgram) Plan(source, target *expr.AttributeExpr, prefix strin
 // PlanWithLayouts is Plan for a caller that knows the complete Go types of
 // source and target. The plan holds one function for all calls that convert the
 // same types with the same rules between the same Go types, however many routes
-// lead to them.
+// lead to them. It returns an error when the program's hooks do not define
+// SameHelperDefinition: only the hooks know whether they would write the same
+// body for two calls.
 func (p *TransformProgram) PlanWithLayouts(source, target *expr.AttributeExpr, prefix string, layouts TransformLayouts) (*TransformPlan, error) {
 	if p == nil {
 		return nil, fmt.Errorf("transform program must not be nil")
+	}
+	if p.hooks.SameHelperDefinition == nil {
+		return nil, fmt.Errorf("transform program must define SameHelperDefinition to plan with layouts")
 	}
 	if layouts == nil {
 		return nil, fmt.Errorf("transform layouts must not be nil")

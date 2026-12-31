@@ -694,8 +694,10 @@ of a plan. A plan made with `PlanWithLayouts` or `NewTransformPlanWithLayouts`
 knows the complete Go types of its source and target. It plans one helper for
 all calls that convert the same types with the same rules between the same Go
 types, so types that refer to each other through many routes need only one body
-each. This is the comparison the registry below makes between plans. A plan
-made without layouts cannot tell whether two routes to one design type use the
+each. This is the comparison the registry below makes between plans. Custom
+hooks must define `SameHelperDefinition` to use `PlanWithLayouts`, because only
+they know whether they would write the same body for two calls. A plan made
+without layouts cannot tell whether two routes to one design type use the
 same Go types. There, only a call inside a helper's own body can use that
 helper, and every other call gets its own.
 

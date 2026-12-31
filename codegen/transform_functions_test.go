@@ -147,6 +147,34 @@ func TestTransformPlanWithLayoutsSeparatesRules(t *testing.T) {
 	require.Len(t, plan.helpers, 2)
 }
 
+// TestTransformPlanWithLayoutsRefusesUnknownFacts checks that a plan cannot be
+// made without what it needs to decide which calls share a function.
+func TestTransformPlanWithLayoutsRefusesUnknownFacts(t *testing.T) {
+	attribute := &expr.AttributeExpr{Type: expr.String}
+	layouts := func() (*GoTypePlan, *GoTypePlan, error) {
+		layout := transformTestLayout(t, attribute, GoLayoutPolicy{})
+		return layout, layout, nil
+	}
+	undecided, err := NewTransformProgram(&TransformHooks{})
+	require.NoError(t, err)
+	decided, err := NewTransformProgram(&TransformHooks{
+		SameHelperDefinition: func(_, _, _, _ *expr.AttributeExpr) bool {
+			return false
+		},
+	})
+	require.NoError(t, err)
+	var missing *TransformProgram
+
+	_, err = NewTransformPlanWithLayouts(attribute, attribute, "", nil)
+	require.EqualError(t, err, "transform layouts must not be nil")
+	_, err = decided.PlanWithLayouts(attribute, attribute, "", nil)
+	require.EqualError(t, err, "transform layouts must not be nil")
+	_, err = missing.PlanWithLayouts(attribute, attribute, "", layouts)
+	require.EqualError(t, err, "transform program must not be nil")
+	_, err = undecided.PlanWithLayouts(attribute, attribute, "", layouts)
+	require.EqualError(t, err, "transform program must define SameHelperDefinition to plan with layouts")
+}
+
 // TestTransformPlanWithLayoutsEndsRecursion checks that planning a recursive
 // type ends when one of its fields has a default that is not equal to itself.
 func TestTransformPlanWithLayoutsEndsRecursion(t *testing.T) {
