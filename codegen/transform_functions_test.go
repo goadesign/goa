@@ -210,6 +210,37 @@ func TestTransformPlanWithLayoutsEndsRecursion(t *testing.T) {
 	})
 }
 
+// TestTransformHelperRegistryAsksHooksAboutOneField checks that a plan made
+// without layouts keeps a function for each route when its hooks never let two
+// calls share one, even for routes that end at the same field.
+func TestTransformHelperRegistryAsksHooksAboutOneField(t *testing.T) {
+	root := &expr.AttributeExpr{Type: transformTestFields{
+		"Root":       {{"left", "Child"}, {"right", "Child"}},
+		"Child":      {{"sub", "Grandchild"}},
+		"Grandchild": {{"id", ""}},
+	}.types(false)["Root"]}
+	for _, share := range []bool{false, true} {
+		program, err := NewTransformProgram(&TransformHooks{
+			SameHelperDefinition: func(_, _, _, _ *expr.AttributeExpr) bool {
+				return share
+			},
+		})
+		require.NoError(t, err)
+		plan, err := program.Plan(root, root, "")
+		require.NoError(t, err)
+		layout := transformTestLayout(t, root, GoLayoutPolicy{UseDefault: true})
+		registry := NewTransformHelperRegistry()
+		require.NoError(t, registry.Collect(plan, layout, layout, transformTestOrderFactory("").order))
+		groups, err := registry.Finalize()
+		require.NoError(t, err)
+		want := 4
+		if share {
+			want = 2
+		}
+		require.Len(t, groups, want, "share=%v", share)
+	}
+}
+
 // TestTransformPlanWithLayoutsReadsLayoutsOnDemand checks that a conversion
 // without functions does not build the Go types of its values.
 func TestTransformPlanWithLayoutsReadsLayoutsOnDemand(t *testing.T) {

@@ -82,7 +82,9 @@ func (f transformEnclosingFunctions) leave(types transformPair) {
 }
 
 // use returns the planned function that converts the same types with the same
-// rules between the same Go types.
+// rules between the same Go types. A field that is reached again uses its own
+// function without asking the hooks. This ends recursive types even when the
+// hooks never let two fields share a function.
 func (f *transformSharedFunctions) use(types transformPair, next TransformHelper) (TransformHelperID, error) {
 	if f.sourceLayout == nil {
 		source, target, err := f.layouts()
@@ -106,7 +108,9 @@ func (f *transformSharedFunctions) use(types transformPair, next TransformHelper
 		signature: transformPair{source: next.Source.Type, target: next.Target.Type},
 	}
 	for _, function := range f.planned[key] {
-		if transformFunctionFactsEqual(f.plan.program, function.facts, facts) {
+		sameField := function.facts.source == facts.source && function.facts.target == facts.target
+		if transformFunctionLayoutsEqual(function.facts, facts) &&
+			(sameField || transformFunctionRulesEqual(f.plan.program, function.facts, facts)) {
 			return function.id, nil
 		}
 	}
@@ -121,20 +125,29 @@ func (*transformSharedFunctions) leave(transformPair) {}
 // the same code whenever they call the same functions. Different Go types
 // reject sharing before transport hooks walk source and target fields.
 func transformFunctionFactsEqual(program *TransformProgram, left, right transformFunctionFacts) bool {
+	return transformFunctionLayoutsEqual(left, right) && transformFunctionRulesEqual(program, left, right)
+}
+
+// transformFunctionLayoutsEqual reports whether two functions accept and return
+// the same Go types.
+func transformFunctionLayoutsEqual(left, right transformFunctionFacts) bool {
 	return transformGoLayoutsEqual(left.sourceLayout, right.sourceLayout, true, make(map[transformGoLayoutPair]struct{})) &&
-		transformGoLayoutsEqual(left.targetLayout, right.targetLayout, true, make(map[transformGoLayoutPair]struct{})) &&
-		transformProgramFactsEqual(program, left, right) &&
+		transformGoLayoutsEqual(left.targetLayout, right.targetLayout, true, make(map[transformGoLayoutPair]struct{}))
+}
+
+// transformFunctionRulesEqual reports whether program converts both functions'
+// attributes in the same way.
+func transformFunctionRulesEqual(program *TransformProgram, left, right transformFunctionFacts) bool {
+	return transformProgramFactsEqual(program, left, right) &&
 		transformSemanticAttributesEqual(left.source, right.source, make(map[transformSemanticAttributePair]struct{})) &&
 		transformSemanticAttributesEqual(left.target, right.target, make(map[transformSemanticAttributePair]struct{}))
 }
 
 // transformProgramFactsEqual asks the hooks of a custom program whether two
 // functions have the same conversion inputs. Hooks that do not say must see the
-// same complete attributes. One pair of attributes is always the same as
-// itself, so a recursive field uses its own function even when the hooks never
-// let two fields share one.
+// same complete attributes.
 func transformProgramFactsEqual(program *TransformProgram, left, right transformFunctionFacts) bool {
-	if program == nil || left.source == right.source && left.target == right.target {
+	if program == nil {
 		return true
 	}
 	if program.hooks.SameHelperDefinition == nil {
