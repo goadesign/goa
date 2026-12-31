@@ -591,8 +591,7 @@ func (m *Map) IsCompatible(val any) bool {
 
 // Example returns a random example value.
 func (m *Map) Example(r *ExampleGenerator) any {
-	if IsObject(m.KeyType.Type) || IsArray(m.KeyType.Type) || IsMap(m.KeyType.Type) {
-		// not much we can do for non hashable Go types
+	if mapExampleKeyType(m.KeyType.Type) == nil {
 		return nil
 	}
 	count := r.Int()%3 + 1
@@ -600,13 +599,23 @@ func (m *Map) Example(r *ExampleGenerator) any {
 	for i := range count {
 		// Derive per-entry value streams from the entry index so entries
 		// get distinct yet design-stable keys and values.
-		k := m.KeyType.Example(r.MapKey(i))
+		k, comparable := m.exampleKey(r.MapKey(i))
+		if !comparable {
+			return nil
+		}
 		v := m.ElemType.Example(r.MapValue(i))
 		if k != nil && v != nil {
 			pair[k] = v
 		}
 	}
 	return m.MakeMap(pair)
+}
+
+// exampleKey reports whether the example can be inserted as a Go map key.
+// An Any key can have an authored slice or map example at runtime.
+func (m *Map) exampleKey(r *ExampleGenerator) (any, bool) {
+	key := m.KeyType.Example(r)
+	return key, key == nil || reflect.ValueOf(key).Comparable()
 }
 
 // MakeMap examines the key type from a Map and create a map with builtin type
@@ -850,15 +859,25 @@ func toReflectType(dtype DataType) reflect.Type {
 		return reflect.SliceOf(toReflectType(dtype.(*Array).ElemType.Type))
 	case MapKind:
 		m := dtype.(*Map)
-		// avoid complication: not allow object as the map key
-		var ktype reflect.Type
-		if m.KeyType.Type.Kind() != ObjectKind {
-			ktype = toReflectType(m.KeyType.Type)
-		} else {
-			ktype = reflect.TypeOf([]any{}).Elem()
+		ktype := mapExampleKeyType(m.KeyType.Type)
+		if ktype == nil {
+			// A parent collection may still need an empty placeholder.
+			ktype = reflect.TypeFor[any]()
 		}
 		return reflect.MapOf(ktype, toReflectType(m.ElemType.Type))
 	default:
 		return reflect.TypeOf([]any{}).Elem()
+	}
+}
+
+// mapExampleKeyType returns the Go type used for example keys, or nil when
+// their example values are slices or maps and cannot be used as Go map keys.
+func mapExampleKeyType(dtype DataType) reflect.Type {
+	base := unalias(dtype)
+	switch base.Kind() {
+	case ArrayKind, BytesKind, MapKind, ObjectKind, UnionKind:
+		return nil
+	default:
+		return toReflectType(base)
 	}
 }
