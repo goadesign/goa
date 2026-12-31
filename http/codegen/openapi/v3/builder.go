@@ -313,6 +313,14 @@ func buildOperation(key string, r *expr.RouteExpr, bodies *EndpointBodies, rand 
 	responses := make(map[string]*ResponseRef, len(e.Responses))
 	responseBodyIndexes := make(map[int]int)
 	for i, r := range e.Responses {
+		// Every route of the endpoint shares bodies, which lists each body under
+		// the status written in the design. Read it before changing the status.
+		var body *openapi.Schema
+		if r.Body.Type != expr.Empty {
+			bodyIndex := responseBodyIndexes[r.StatusCode]
+			body = bodies.ResponseBodies[r.StatusCode][bodyIndex]
+			responseBodyIndexes[r.StatusCode]++
+		}
 		var resultCT string
 		switch {
 		case e.UsesWebSocket():
@@ -320,22 +328,13 @@ func buildOperation(key string, r *expr.RouteExpr, bodies *EndpointBodies, rand 
 			// definition. So it is okay to change the first successful
 			// response to a HTTP 101 response for OpenAPI docs.
 			if _, ok := responses[strconv.Itoa(expr.StatusSwitchingProtocols)]; !ok {
-				b := bodies.ResponseBodies[r.StatusCode]
-				delete(bodies.ResponseBodies, r.StatusCode)
 				r = r.Dup()
 				r.StatusCode = expr.StatusSwitchingProtocols
-				bodies.ResponseBodies[r.StatusCode] = b
 			}
 		case e.UsesSSE():
 			resultCT = openapi.ResponseContentType(r)
 			r = r.Dup()
 			r.ContentType = "text/event-stream"
-		}
-		var body *openapi.Schema
-		if r.Body.Type != expr.Empty {
-			bodyIndex := responseBodyIndexes[r.StatusCode]
-			body = bodies.ResponseBodies[r.StatusCode][bodyIndex]
-			responseBodyIndexes[r.StatusCode]++
 		}
 		owner := expr.MethodResultExampleIdentity(m)
 		bodyOwner := expr.ResponseBodyExampleIdentity(e, e.Responses[i])

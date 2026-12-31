@@ -341,6 +341,8 @@ func TestStreamingResponseStatusCodes(t *testing.T) {
 	require.Nil(t, spec.Paths["/websocket"].Get.RequestBody)
 }
 
+// TestWebSocketStreamingPayload checks the schemas of the frames sent in each
+// direction, and that every route of a method documents the same responses.
 func TestWebSocketStreamingPayload(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -372,6 +374,7 @@ func TestWebSocketStreamingPayload(t *testing.T) {
 						dsl.StreamingResult(serverFrame)
 						dsl.HTTP(func() {
 							dsl.GET("/roles/{role}/terminal")
+							dsl.GET("/terminals/{role}")
 							dsl.Response(dsl.StatusOK)
 						})
 					})
@@ -397,6 +400,7 @@ func TestWebSocketStreamingPayload(t *testing.T) {
 			require.NotNil(t, respMedia)
 			require.Equal(t, "#/components/schemas/ServerFrame", respMedia.Schema.Ref)
 			require.Contains(t, spec.Components.Schemas, "ServerFrame")
+			require.Equal(t, op.Responses, spec.Paths["/terminals/{role}"].Get.Responses)
 
 			raw, err := json.Marshal(spec)
 			require.NoError(t, err)
