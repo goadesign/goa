@@ -470,12 +470,20 @@ func (c *wireTypeCatalog) Declare() error {
 	registry := codegen.NewTransformHelperRegistry()
 	records := make(map[wireNameOrder]*wireTransformHelperRecord)
 	for _, transform := range c.transforms {
-		helpers := transform.plan.Helpers()
+		plan, err := codegen.NewTransformPlanWithLayouts(transform.source, transform.target, "",
+			func() (*codegen.GoTypePlan, *codegen.GoTypePlan, error) {
+				if err := c.planTransformLayouts(transform); err != nil {
+					return nil, nil, err
+				}
+				return transform.sourceLayout, transform.targetLayout, nil
+			})
+		if err != nil {
+			return err
+		}
+		transform.plan = plan
+		helpers := plan.Helpers()
 		if len(helpers) == 0 {
 			continue
-		}
-		if err := c.planTransformLayouts(transform); err != nil {
-			return err
 		}
 		orders := make(map[codegen.TransformHelperDefinitionLocation]wireNameOrder, len(helpers))
 		for _, helper := range helpers {
@@ -536,25 +544,19 @@ func (c *wireTypeCatalog) Declare() error {
 }
 
 // collectTransform records one request or response conversion before Goa
-// chooses the names of any extra conversion functions. The returned handle
-// selects this record when the caller later writes the conversion.
+// chooses the names of any extra conversion functions. Declare plans it once
+// the Go types on both sides are known. The returned handle selects this record
+// when the caller later writes the conversion.
 func (c *wireTypeCatalog) collectTransform(source, target *expr.AttributeExpr, prefix, owner string, layout wireTransformLayout) wireTransformHandle {
 	if c.declared {
 		panic("cannot collect an HTTP conversion after package declarations are submitted")
 	}
-	source = expr.DupAtt(source)
-	target = expr.DupAtt(target)
-	plan, err := codegen.NewTransformPlan(source, target, "", nil)
-	if err != nil {
-		panic(err)
-	}
 	record := &wireTransformRecord{
-		source: source,
-		target: target,
+		source: expr.DupAtt(source),
+		target: expr.DupAtt(target),
 		prefix: prefix,
 		owner:  owner,
 		layout: layout,
-		plan:   plan,
 	}
 	c.transforms = append(c.transforms, record)
 	return wireTransformHandle{catalog: c, record: record}

@@ -33,13 +33,17 @@ func BenchmarkTransformHelperRegistryDistinctDeclarations(b *testing.B) {
 			for index := range candidates {
 				plan := &TransformPlan{program: program, operations: []*transformOperation{{}, {}}}
 				candidates[index] = &transformHelperCandidate{
-					index:        index,
-					plan:         plan,
-					helper:       TransformHelper{ID: TransformHelperID{plan: plan}, Source: attribute, Target: attribute},
-					definition:   TransformHelperDefinition{Source: attribute, Target: attribute},
-					order:        testNameOrder{value: fmt.Sprint(index)},
-					sourceLayout: &GoTypePlan{declaration: NewExactName(NameType, fmt.Sprintf("Value%d", index))},
-					targetLayout: &GoTypePlan{},
+					transformFunctionFacts: transformFunctionFacts{
+						source:       attribute,
+						target:       attribute,
+						sourceLayout: &GoTypePlan{declaration: NewExactName(NameType, fmt.Sprintf("Value%d", index))},
+						targetLayout: &GoTypePlan{},
+					},
+					index:      index,
+					plan:       plan,
+					helper:     TransformHelper{ID: TransformHelperID{plan: plan}, Source: attribute, Target: attribute},
+					definition: TransformHelperDefinition{Source: attribute, Target: attribute},
+					order:      testNameOrder{value: fmt.Sprint(index)},
 				}
 			}
 			b.ReportAllocs()
@@ -99,13 +103,17 @@ func TestTransformHelperRegistryPreservesConservativeComparison(t *testing.T) {
 		attribute := &expr.AttributeExpr{Type: expr.Int, Description: name, DefaultValue: value}
 		plan := &TransformPlan{program: program, operations: []*transformOperation{{}, {}}}
 		candidates[index] = &transformHelperCandidate{
-			index:        index,
-			plan:         plan,
-			helper:       TransformHelper{ID: TransformHelperID{plan: plan}, Source: attribute, Target: attribute},
-			definition:   TransformHelperDefinition{Source: attribute, Target: attribute},
-			order:        testNameOrder{value: name},
-			sourceLayout: &GoTypePlan{},
-			targetLayout: &GoTypePlan{},
+			transformFunctionFacts: transformFunctionFacts{
+				source:       attribute,
+				target:       attribute,
+				sourceLayout: &GoTypePlan{},
+				targetLayout: &GoTypePlan{},
+			},
+			index:      index,
+			plan:       plan,
+			helper:     TransformHelper{ID: TransformHelperID{plan: plan}, Source: attribute, Target: attribute},
+			definition: TransformHelperDefinition{Source: attribute, Target: attribute},
+			order:      testNameOrder{value: name},
 		}
 	}
 	// A calls X while B and C call Y. Once child calls separate A from B,

@@ -14,8 +14,11 @@ import (
 // transformAttributesEqual compares the expression facts that conversion
 // planning and rendering consume. It follows paired recursive attributes once.
 func transformAttributesEqual(left, right *expr.AttributeExpr, seen map[transformAttributePair]struct{}) bool {
+	if left == right {
+		return true
+	}
 	if left == nil || right == nil {
-		return left == right
+		return false
 	}
 	pair := transformAttributePair{source: left, target: right}
 	if _, compared := seen[pair]; compared {

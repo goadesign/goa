@@ -1012,7 +1012,10 @@ func planGRPCConversion(generation *codegen.Generation, input PlanInput, method 
 		source, target = serviceAttribute, planned
 		sourceLayout, targetLayout = serviceLayout, protobufLayout
 	}
-	transform, err := grpcTransformProgram(proto).Plan(source, target, prefix)
+	transform, err := grpcTransformProgram(proto).PlanWithLayouts(source, target, prefix,
+		func() (*codegen.GoTypePlan, *codegen.GoTypePlan, error) {
+			return sourceLayout, targetLayout, nil
+		})
 	if err != nil {
 		return nil, nil, nil, err
 	}
