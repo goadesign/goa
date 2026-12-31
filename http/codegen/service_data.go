@@ -305,6 +305,10 @@ type (
 		// ResponseDecoderDeclaration is the generated Go function name used to
 		// decode this endpoint's response.
 		ResponseDecoderDeclaration *codegen.NameDeclaration
+		// ResponseErrorDecoderDeclaration is the unexported helper that takes the
+		// fallback error decoder. The exported decoder delegates to it so its
+		// signature stays the two arguments callers already use.
+		ResponseErrorDecoderDeclaration *codegen.NameDeclaration
 		// MultipartRequestEncoder indicates the request encoder for
 		// multipart content type.
 		MultipartRequestEncoder *MultipartData
@@ -1323,39 +1327,40 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 		}
 
 		ed := &EndpointData{
-			Method:                     method,
-			IsJSONRPC:                  httpEndpoint.IsJSONRPC(),
-			IsJSONRPCNotification:      httpEndpoint.IsJSONRPCNotification(),
-			JSONRPCRequestID:           payload.JSONRPCRequestID,
-			ServiceName:                svc.Name,
-			ServiceVarName:             svc.VarName,
-			ServicePkgName:             svc.PkgName,
-			Payload:                    payload,
-			clientPayload:              clientPayload,
-			Result:                     sds.buildResultData(httpEndpoint, sd),
-			Errors:                     sds.buildErrorsData(httpEndpoint, sd),
-			HeaderSchemes:              hsch,
-			BodySchemes:                bosch,
-			QuerySchemes:               qsch,
-			BasicScheme:                basch,
-			Routes:                     routes,
-			MountHandler:               endpointSymbols.mountHandler.Name(),
-			MountHandlerDeclaration:    endpointSymbols.mountHandler,
-			HandlerInit:                endpointSymbols.handlerInit.Name(),
-			HandlerInitDeclaration:     endpointSymbols.handlerInit,
-			RequestDecoderDeclaration:  endpointSymbols.requestDecoder,
-			ResponseEncoderDeclaration: endpointSymbols.responseEncoder,
-			ErrorEncoderDeclaration:    endpointSymbols.errorEncoder,
-			DiscardStreamDeclaration:   endpointSymbols.discardStream,
-			ClientStruct:               symbols.clientStruct.Name(),
-			ClientStructDeclaration:    symbols.clientStruct,
-			EndpointInit:               method.VarName,
-			RequestInit:                requestInit,
-			HasMixedResults:            httpEndpoint.MethodExpr.HasMixedResults(),
-			RequestEncoderDeclaration:  endpointSymbols.requestEncoder,
-			ResponseDecoder:            endpointSymbols.responseDecoder.Name(),
-			ResponseDecoderDeclaration: endpointSymbols.responseDecoder,
-			Requirements:               reqs,
+			Method:                          method,
+			IsJSONRPC:                       httpEndpoint.IsJSONRPC(),
+			IsJSONRPCNotification:           httpEndpoint.IsJSONRPCNotification(),
+			JSONRPCRequestID:                payload.JSONRPCRequestID,
+			ServiceName:                     svc.Name,
+			ServiceVarName:                  svc.VarName,
+			ServicePkgName:                  svc.PkgName,
+			Payload:                         payload,
+			clientPayload:                   clientPayload,
+			Result:                          sds.buildResultData(httpEndpoint, sd),
+			Errors:                          sds.buildErrorsData(httpEndpoint, sd),
+			HeaderSchemes:                   hsch,
+			BodySchemes:                     bosch,
+			QuerySchemes:                    qsch,
+			BasicScheme:                     basch,
+			Routes:                          routes,
+			MountHandler:                    endpointSymbols.mountHandler.Name(),
+			MountHandlerDeclaration:         endpointSymbols.mountHandler,
+			HandlerInit:                     endpointSymbols.handlerInit.Name(),
+			HandlerInitDeclaration:          endpointSymbols.handlerInit,
+			RequestDecoderDeclaration:       endpointSymbols.requestDecoder,
+			ResponseEncoderDeclaration:      endpointSymbols.responseEncoder,
+			ErrorEncoderDeclaration:         endpointSymbols.errorEncoder,
+			DiscardStreamDeclaration:        endpointSymbols.discardStream,
+			ClientStruct:                    symbols.clientStruct.Name(),
+			ClientStructDeclaration:         symbols.clientStruct,
+			EndpointInit:                    method.VarName,
+			RequestInit:                     requestInit,
+			HasMixedResults:                 httpEndpoint.MethodExpr.HasMixedResults(),
+			RequestEncoderDeclaration:       endpointSymbols.requestEncoder,
+			ResponseDecoder:                 endpointSymbols.responseDecoder.Name(),
+			ResponseDecoderDeclaration:      endpointSymbols.responseDecoder,
+			ResponseErrorDecoderDeclaration: endpointSymbols.responseErrorDecoder,
+			Requirements:                    reqs,
 		}
 		if declaration := endpointSymbols.requestDecoder; declaration != nil {
 			ed.RequestDecoder = declaration.Name()

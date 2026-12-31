@@ -3,6 +3,14 @@
 // endpoint. restoreBody controls whether the response body should be restored
 // after having been read.
 func DecodeMethodHeaderStringImplicitResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return decodeMethodHeaderStringImplicitResponse(decoder, restoreBody, nil)
+}
+
+// decodeMethodHeaderStringImplicitResponse decodes a response like
+// DecodeMethodHeaderStringImplicitResponse and calls responseErrorDecoder for
+// a response no generated case recognizes. A nil responseErrorDecoder, or one
+// that returns a nil error, keeps the invalid response fallback.
+func decodeMethodHeaderStringImplicitResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool, responseErrorDecoder func(*http.Response) error) func(*http.Response) (any, error) {
 	return func(resp *http.Response) (result any, decodeErr error) {
 		responseBody := resp.Body
 		if restoreBody {
@@ -41,6 +49,13 @@ func DecodeMethodHeaderStringImplicitResponse(decoder func(*http.Response) goaht
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				return nil, goahttp.ErrDecodingError("ServiceHeaderStringImplicit", "MethodHeaderStringImplicit", err)
+			}
+			if responseErrorDecoder != nil {
+				errResp := *resp
+				errResp.Body = io.NopCloser(bytes.NewReader(body))
+				if err := responseErrorDecoder(&errResp); err != nil {
+					return nil, err
+				}
 			}
 			return nil, goahttp.ErrInvalidResponse("ServiceHeaderStringImplicit", "MethodHeaderStringImplicit", resp.StatusCode, string(body))
 		}
