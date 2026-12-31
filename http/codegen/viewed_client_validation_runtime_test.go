@@ -239,7 +239,7 @@ func TestDynamicResponseUsesSelectedView(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			result, err := DecodeDynamicResponse(goahttp.ResponseDecoder, false)(response(test.view, test.body))
+			result, err := DecodeDynamicResponse(goahttp.ResponseDecoder, false, nil)(response(test.view, test.body))
 			if test.wantError == "" {
 				require.NoError(t, err)
 				require.NotNil(t, result)
@@ -252,23 +252,23 @@ func TestDynamicResponseUsesSelectedView(t *testing.T) {
 }
 
 func TestFixedResponseKeepsFixedView(t *testing.T) {
-	result, err := DecodeFixedResponse(goahttp.ResponseDecoder, false)(response("", ` + "`" + `{"id":"valid"}` + "`" + `))
+	result, err := DecodeFixedResponse(goahttp.ResponseDecoder, false, nil)(response("", ` + "`" + `{"id":"valid"}` + "`" + `))
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
-	result, err = DecodeFixedResponse(goahttp.ResponseDecoder, false)(response("", ` + "`" + `{"id":"x"}` + "`" + `))
+	result, err = DecodeFixedResponse(goahttp.ResponseDecoder, false, nil)(response("", ` + "`" + `{"id":"x"}` + "`" + `))
 	require.Nil(t, result)
 	require.ErrorContains(t, err, "id")
 }
 
 func TestDynamicCollectionUsesSelectedView(t *testing.T) {
-	result, err := DecodeDynamicCollectionResponse(goahttp.ResponseDecoder, false)(
+	result, err := DecodeDynamicCollectionResponse(goahttp.ResponseDecoder, false, nil)(
 		response("tiny", ` + "`" + `[{"id":"valid"}]` + "`" + `),
 	)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
-	result, err = DecodeDynamicCollectionResponse(goahttp.ResponseDecoder, false)(
+	result, err = DecodeDynamicCollectionResponse(goahttp.ResponseDecoder, false, nil)(
 		response("default", ` + "`" + `[{"id":"valid"}]` + "`" + `),
 	)
 	require.Nil(t, result)
@@ -288,7 +288,7 @@ func TestMixedOrdinaryResponseUsesSelectedView(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			result, err := DecodeMixedResponse(goahttp.ResponseDecoder, false)(response(test.view, test.body))
+			result, err := DecodeMixedResponse(goahttp.ResponseDecoder, false, nil)(response(test.view, test.body))
 			if test.wantError == "" {
 				require.NoError(t, err)
 				require.NotNil(t, result)
@@ -370,7 +370,7 @@ func TestExplicitBodyWebSocketKeepsOneBodyShape(t *testing.T) {
 }
 
 func TestSelectedFieldResponseKeepsOneBodyShape(t *testing.T) {
-	decode := DecodeSelectedResponse(goahttp.ResponseDecoder, false)
+	decode := DecodeSelectedResponse(goahttp.ResponseDecoder, false, nil)
 	result, err := decode(response("", ` + "`" + `"valid"` + "`" + `))
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -390,7 +390,7 @@ func TestSelectedFieldResponseKeepsOneBodyShape(t *testing.T) {
 }
 
 func TestOrdinaryResponseStillValidatesFullBody(t *testing.T) {
-	decode := DecodeOrdinaryResponse(goahttp.ResponseDecoder, false)
+	decode := DecodeOrdinaryResponse(goahttp.ResponseDecoder, false, nil)
 	result, err := decode(response("", ` + "`" + `{"id":"valid"}` + "`" + `))
 	require.Nil(t, result)
 	require.ErrorContains(t, err, "details")

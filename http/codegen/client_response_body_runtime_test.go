@@ -184,7 +184,7 @@ func TestRestoreBodyReturnsReadFailureAndClosesOriginal(t *testing.T) {
 	body := &controlledBody{reader: strings.NewReader("ignored"), readErr: readErr}
 	response := response(http.StatusOK, body)
 
-	_, err := DecodeReadResponse(goahttp.ResponseDecoder, true)(response)
+	_, err := DecodeReadResponse(goahttp.ResponseDecoder, true, nil)(response)
 
 	assertDecodingError(t, err)
 	require.ErrorIs(t, err, readErr)
@@ -196,7 +196,7 @@ func TestDecoderReturnsCloseFailureAfterSuccess(t *testing.T) {
 	body := &controlledBody{reader: strings.NewReader(` + "`" + `{"value":"ready"}` + "`" + `), closeErr: closeErr}
 	response := response(http.StatusOK, body)
 
-	result, err := DecodeReadResponse(goahttp.ResponseDecoder, false)(response)
+	result, err := DecodeReadResponse(goahttp.ResponseDecoder, false, nil)(response)
 
 	require.NotNil(t, result)
 	assertDecodingError(t, err)
@@ -215,7 +215,7 @@ func TestDecoderReturnsDecodeAndCloseFailures(t *testing.T) {
 		})
 	}
 
-	_, err := DecodeReadResponse(decoder, false)(response)
+	_, err := DecodeReadResponse(decoder, false, nil)(response)
 
 	assertDecodingError(t, err)
 	require.ErrorIs(t, err, decodeErr)
@@ -228,7 +228,7 @@ func TestRestoreBodyLeavesReadableCopyAndClosesOriginal(t *testing.T) {
 	body := &controlledBody{reader: strings.NewReader(encoded)}
 	response := response(http.StatusOK, body)
 
-	result, err := DecodeReadResponse(goahttp.ResponseDecoder, true)(response)
+	result, err := DecodeReadResponse(goahttp.ResponseDecoder, true, nil)(response)
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -243,7 +243,7 @@ func TestUnexpectedStatusReturnsReadFailure(t *testing.T) {
 	body := &controlledBody{reader: strings.NewReader("ignored"), readErr: readErr}
 	response := response(http.StatusTeapot, body)
 
-	_, err := DecodeReadResponse(goahttp.ResponseDecoder, false)(response)
+	_, err := DecodeReadResponse(goahttp.ResponseDecoder, false, nil)(response)
 
 	assertDecodingError(t, err)
 	require.ErrorIs(t, err, readErr)
@@ -256,7 +256,7 @@ func TestRawBodyRemainsCallerOwned(t *testing.T) {
 			body := &controlledBody{reader: strings.NewReader("raw bytes")}
 			response := response(http.StatusOK, body)
 
-			_, err := DecodeRawResponse(goahttp.ResponseDecoder, restoreBody)(response)
+			_, err := DecodeRawResponse(goahttp.ResponseDecoder, restoreBody, nil)(response)
 
 			require.NoError(t, err)
 			require.Same(t, body, response.Body)
@@ -364,9 +364,36 @@ func TestRawEndpointReturnsDecoderAndCloseFailures(t *testing.T) {
 	require.Equal(t, 1, body.closeCalls)
 }
 
+// TestResponseErrorDecoderReplacesUnexpectedStatus checks the optional hook
+// on the generated client. A response the decoder does not recognize goes to
+// the hook before the generic invalid response error, and a hook that returns
+// nil keeps that fallback. A client without a hook behaves as before.
+func TestResponseErrorDecoderReplacesUnexpectedStatus(t *testing.T) {
+	decoded := errors.New("decoded validation error")
+	doer := doerFunc(func(*http.Request) (*http.Response, error) {
+		return response(http.StatusBadRequest, io.NopCloser(strings.NewReader(` + "`" + `{"message":"missing field"}` + "`" + `))), nil
+	})
+
+	client := NewClient("http", "example.test", doer, goahttp.RequestEncoder, goahttp.ResponseDecoder, false)
+	client.ResponseErrorDecoder = func(*http.Response) error { return decoded }
+	_, err := client.Read()(context.Background(), nil)
+	require.ErrorIs(t, err, decoded)
+
+	client.ResponseErrorDecoder = func(*http.Response) error { return nil }
+	_, err = client.Read()(context.Background(), nil)
+	var clientErr *goahttp.ClientError
+	require.ErrorAs(t, err, &clientErr)
+	require.Equal(t, "invalid_response", clientErr.Name)
+
+	client.ResponseErrorDecoder = nil
+	_, err = client.Read()(context.Background(), nil)
+	require.ErrorAs(t, err, &clientErr)
+	require.Equal(t, "invalid_response", clientErr.Name)
+}
+
 func TestResponseWithoutValueReturnsDeclaredType(t *testing.T) {
 	decode := func(status int) (any, error) {
-		return emptyclient.DecodeFindResponse(goahttp.ResponseDecoder, false)(response(status, http.NoBody))
+		return emptyclient.DecodeFindResponse(goahttp.ResponseDecoder, false, nil)(response(status, http.NoBody))
 	}
 
 	result, err := decode(http.StatusNoContent)

@@ -81,7 +81,7 @@ func TestHTTPNamesAndInternalSerialization(t *testing.T) {
 			assertSchemaAccepts(t, operation.Responses.Status(200).Value.Content["application/json"].Schema.Value, recorder.Body.Bytes())
 			response := recorder.Result()
 			response.Request = request
-			result, err := genclient.DecodeExchangeResponse(goahttp.ResponseDecoder, false)(response)
+			result, err := genclient.DecodeExchangeResponse(goahttp.ResponseDecoder, false, nil)(response)
 			require.NoError(t, err)
 			require.NoError(t, response.Body.Close())
 			require.Equal(t, test.value, result)
@@ -112,7 +112,7 @@ func TestExplicitPublicNamePreservesGoFieldName(t *testing.T) {
 	require.JSONEq(t, want, recorder.Body.String())
 	response := recorder.Result()
 	response.Request = request
-	result, err := genclient.DecodeMappedResponse(goahttp.ResponseDecoder, false)(response)
+	result, err := genclient.DecodeMappedResponse(goahttp.ResponseDecoder, false, nil)(response)
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())
 	require.Equal(t, value, result)

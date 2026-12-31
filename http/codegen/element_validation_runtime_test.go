@@ -207,7 +207,7 @@ func decodeResponseHeader(v values) (any, error) {
 	for name, value := range v {
 		w.Header().Set(name, value)
 	}
-	r, err := DecodeHeaderResponse(goahttp.ResponseDecoder, false)(w.Result())
+	r, err := DecodeHeaderResponse(goahttp.ResponseDecoder, false, nil)(w.Result())
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func decodeResponseCookie(v values) (any, error) {
 	for name, value := range v {
 		http.SetCookie(w, &http.Cookie{Name: name, Value: value})
 	}
-	r, err := DecodeCookieResponse(goahttp.ResponseDecoder, false)(w.Result())
+	r, err := DecodeCookieResponse(goahttp.ResponseDecoder, false, nil)(w.Result())
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +231,7 @@ func decodeViewedHeader(v values) (*genproducts.Page, error) {
 	for name, value := range v {
 		w.Header().Set(name, value)
 	}
-	r, err := DecodeViewedHeaderResponse(goahttp.ResponseDecoder, false)(w.Result())
+	r, err := DecodeViewedHeaderResponse(goahttp.ResponseDecoder, false, nil)(w.Result())
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +243,7 @@ func decodeViewedCookie(v values) (*genproducts.Page, error) {
 	for name, value := range v {
 		http.SetCookie(w, &http.Cookie{Name: name, Value: value})
 	}
-	r, err := DecodeViewedCookieResponse(goahttp.ResponseDecoder, false)(w.Result())
+	r, err := DecodeViewedCookieResponse(goahttp.ResponseDecoder, false, nil)(w.Result())
 	if err != nil {
 		return nil, err
 	}

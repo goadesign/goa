@@ -1,7 +1,9 @@
 // DecodeMethodAResponse returns a decoder for responses returned by the
 // ServiceWithHeadersBlockViewedResult MethodA endpoint. restoreBody controls
 // whether the response body should be restored after having been read.
-func DecodeMethodAResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+// responseErrorDecoder decodes a response the generated cases do not recognize;
+// a nil decoder or a nil error keeps the invalid response fallback.
+func DecodeMethodAResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool, responseErrorDecoder func(*http.Response) error) func(*http.Response) (any, error) {
 	return func(resp *http.Response) (result any, decodeErr error) {
 		responseBody := resp.Body
 		if restoreBody {
@@ -126,6 +128,11 @@ func DecodeMethodAResponse(decoder func(*http.Response) goahttp.Decoder, restore
 				return nil, goahttp.ErrValidationError("ServiceWithHeadersBlockViewedResult", "MethodA", goa.InvalidEnumValueError("view", view, []any{"tiny", "default"}))
 			}
 		default:
+			if responseErrorDecoder != nil {
+				if err := responseErrorDecoder(resp); err != nil {
+					return nil, err
+				}
+			}
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				return nil, goahttp.ErrDecodingError("ServiceWithHeadersBlockViewedResult", "MethodA", err)
