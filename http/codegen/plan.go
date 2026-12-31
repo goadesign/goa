@@ -15,6 +15,7 @@ import (
 	"goa.design/goa/v3/codegen/cli"
 	"goa.design/goa/v3/codegen/example"
 	"goa.design/goa/v3/codegen/service"
+	"goa.design/goa/v3/eval"
 	"goa.design/goa/v3/expr"
 )
 
@@ -767,6 +768,7 @@ func NewPlans(generation *codegen.Generation, inputs ...PlanInput) ([]*Plan, err
 
 // NewJSONRPCPlans requests the HTTP body, encoder, and decoder names used by
 // every JSON-RPC design in inputs. JSON-RPC writes its files from these plans.
+// It returns an error for each JSON-RPC service that has no methods.
 func NewJSONRPCPlans(generation *codegen.Generation, inputs ...PlanInput) ([]*Plan, error) {
 	return newPlans(generation, jsonrpcTransport, inputs)
 }
@@ -1727,6 +1729,11 @@ func newPlans(generation *codegen.Generation, transport transportKind, inputs []
 	if len(inputs) != len(owned) {
 		return nil, fmt.Errorf("%s planning requires all %d transport roots, got %d", transportLabel(transport), len(owned), len(inputs))
 	}
+	if transport == jsonrpcTransport {
+		if err := requireJSONRPCMethods(inputs); err != nil {
+			return nil, err
+		}
+	}
 	packages := make(map[string]*wireTypeCatalog)
 	plans := make([]*Plan, len(inputs))
 	for index, input := range inputs {
@@ -1752,6 +1759,24 @@ func newPlans(generation *codegen.Generation, transport transportKind, inputs []
 		}
 	}
 	return plans, nil
+}
+
+// requireJSONRPCMethods reports every JSON-RPC service that has no methods.
+// Plugins can add methods to a service while they prepare the design, so this
+// is checked during planning and not while the design is evaluated.
+func requireJSONRPCMethods(inputs []PlanInput) error {
+	verr := new(eval.ValidationErrors)
+	for _, input := range inputs {
+		for _, service := range input.Root.API.JSONRPC.Services {
+			if len(service.HTTPEndpoints) == 0 {
+				verr.Add(service, "JSON-RPC configuration has no JSON-RPC methods. Add JSONRPC to a method or remove the service's JSONRPC block")
+			}
+		}
+	}
+	if len(verr.Errors) > 0 {
+		return verr
+	}
+	return nil
 }
 
 // newPlan records one design's HTTP services and submits every function name
