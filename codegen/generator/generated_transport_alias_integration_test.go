@@ -363,6 +363,87 @@ func TestGeneratedHTTPResponseElementAliases(t *testing.T) {
 	runGeneratedTests(t, dir)
 }
 
+// TestGeneratedHTTPTransportLocals compiles HTTP clients whose path and response
+// fields use names needed by raw requests, WebSocket URLs, and SSE decoding.
+func TestGeneratedHTTPTransportLocals(t *testing.T) {
+	root := codegen.RunDSL(t, func() {
+		label := dsl.Type("Label", dsl.String)
+		count := dsl.Type("Count", dsl.Int)
+		dsl.Service("path", func() {
+			dsl.Method("Upload", func() {
+				dsl.Payload(func() {
+					for _, field := range []string{"body", "p", "ok", "rd"} {
+						dsl.Attribute(field, dsl.String)
+						dsl.Required(field)
+					}
+				})
+				dsl.HTTP(func() {
+					dsl.POST("/upload/{body}/{p}/{ok}/{rd}")
+					dsl.SkipRequestBodyEncodeDecode()
+				})
+			})
+			dsl.Method("Socket", func() {
+				dsl.Payload(func() {
+					for _, field := range []string{"scheme", "p", "ok"} {
+						dsl.Attribute(field, dsl.String)
+						dsl.Required(field)
+					}
+				})
+				dsl.StreamingPayload(dsl.String)
+				dsl.StreamingResult(dsl.String)
+				dsl.HTTP(func() {
+					dsl.GET("/socket/{scheme}/{p}/{ok}")
+				})
+			})
+		})
+		dsl.Service("strings", func() {
+			dsl.Method("Counts", func() {
+				dsl.StreamingResult(count)
+				dsl.HTTP(func() {
+					dsl.GET("/counts")
+					dsl.ServerSentEvents()
+				})
+			})
+			dsl.Method("Labels", func() {
+				dsl.StreamingResult(label)
+				dsl.HTTP(func() {
+					dsl.GET("/labels")
+					dsl.ServerSentEvents()
+					dsl.Response(dsl.StatusBadRequest, func() {
+						dsl.Body(dsl.Empty)
+					})
+				})
+			})
+			dsl.Method("Watch", func() {
+				dsl.StreamingResult(func() {
+					dsl.Attribute("strings", dsl.String, func() {
+						dsl.MinLength(1)
+					})
+					dsl.Attribute("message", dsl.String)
+					dsl.Required("strings", "message")
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/watch")
+					dsl.ServerSentEvents("message")
+					// Streaming success responses disallow header mappings.
+					dsl.Response(dsl.StatusBadRequest, func() {
+						dsl.Header("strings:X-Stream-Label")
+					})
+				})
+			})
+		})
+	})
+	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planServiceData, planTransportData)
+	files, err := testServiceFiles(plan)
+	require.NoError(t, err)
+	transport, err := testTransportFiles(plan)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	writeGeneratedModule(t, dir, "generated.local")
+	renderGeneratedFiles(t, dir, append(files, transport...))
+	runGeneratedTests(t, dir)
+}
+
 // TestGeneratedTransformQualifiersAvoidLocals compiles transport conversions
 // that reference a service package from a union branch or streaming payload.
 func TestGeneratedTransformQualifiersAvoidLocals(t *testing.T) {

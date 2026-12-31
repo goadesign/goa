@@ -198,6 +198,8 @@ type (
 		Payload *PayloadData
 		// clientPayload holds the payload and constructor as named by the client.
 		clientPayload *PayloadData
+		// clientSSE holds the HTTP stream types as named by the client.
+		clientSSE *SSEData
 		// Result describes the method HTTP result.
 		Result *ResultData
 		// Errors describes the method HTTP errors.
@@ -1228,7 +1230,14 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			pkg        string
 		)
 		{
-			s := sds.functionScope(sd, []string{"client/encode_decode.go"}, "ctx", "rawPath", "u", "req", "err")
+			locals := []string{"ctx", "rawPath", "u", "req", "err", "p", "ok"}
+			if httpEndpoint.SkipRequestBodyEncodeDecode {
+				locals = append(locals, "body", "rd")
+			}
+			if httpEndpoint.UsesWebSocket() {
+				locals = append(locals, "scheme")
+			}
+			s := sds.functionScope(sd, []string{"client/encode_decode.go"}, locals...)
 			for _, ca := range routes[0].PathInit.ClientArgs {
 				if ca.FieldName != "" {
 					// The request builder declares its own locals. The path helper
@@ -1362,7 +1371,7 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 		}
 		if httpEndpoint.MethodExpr.IsStreaming() {
 			sds.initWebSocketData(ed, httpEndpoint, sd)
-			sds.initSSEData(ed, httpEndpoint, sd)
+			event := sds.initSSEData(ed, httpEndpoint, sd)
 			if ed.ServerWebSocket != nil {
 				ed.ServerWebSocket.VarDeclaration = endpointSymbols.serverStream
 				ed.ServerWebSocket.VarName = endpointSymbols.serverStream.Name()
@@ -1377,6 +1386,9 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 				ed.SSE.ClientInterfaceDeclaration = endpointSymbols.sseClientInterface
 				ed.SSE.ClientStructDeclaration = endpointSymbols.sseClientStruct
 				ed.SSE.ClientInitDeclaration = endpointSymbols.sseClientInit
+				if !ed.IsJSONRPC {
+					ed.clientSSE = sds.clientSSEData(sd, ed.SSE, event, httpEndpoint.SSE)
+				}
 			}
 		}
 
@@ -3017,6 +3029,10 @@ func (sds *ServicesData) buildResponses(e *expr.HTTPEndpointExpr, result *expr.A
 			scope = svc.ViewScope
 			svcctx = sds.viewTypeContext(sd, "client").Enter(result)
 		}
+		var streamFiles []string
+		if !sds.jsonrpc && e.UsesSSE() && !e.MethodExpr.HasMixedResults() {
+			streamFiles = []string{"client/sse.go"}
+		}
 		defaultResponseIndex := -1
 		for _, resp := range e.Responses {
 			respBody := sd.bodies.response(resp)
@@ -3039,7 +3055,7 @@ func (sds *ServicesData) buildResponses(e *expr.HTTPEndpointExpr, result *expr.A
 				resAttr = result
 			)
 			{
-				names := sds.responseElementNames(sd, scope)
+				names := sds.responseElementNames(sd, scope, streamFiles...)
 				headersData = sds.extractHeaders(resp.Headers, result, svcctx, names, resultOwner)
 				cookiesData = sds.extractCookies(resp.Cookies, result, svcctx, names, resultOwner)
 				if respBody.Type != expr.Empty {

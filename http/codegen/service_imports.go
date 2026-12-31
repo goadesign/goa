@@ -196,15 +196,7 @@ func httpCodecValidationImports(
 		imports = appendValidationRuntimeImports(imports, seen, attribute, policy)
 	}
 	addMapped := func(mapped *expr.MappedAttributeExpr) {
-		if mapped == nil || mapped.IsEmpty() {
-			return
-		}
-		if err := codegen.WalkMappedAttr(mapped, func(_ string, _ string, _ bool, attribute *expr.AttributeExpr) error {
-			add(attribute, codegen.GoLayoutPolicy{})
-			return nil
-		}); err != nil {
-			panic(err) // The callback above cannot return an error.
-		}
+		imports = appendMappedValidationRuntimeImports(imports, seen, mapped)
 	}
 	for _, endpoint := range service.HTTPEndpoints {
 		if client {
@@ -242,21 +234,46 @@ func httpCodecValidationImports(
 }
 
 // httpSSEValidationImports returns the Go packages used by the checks a client
-// Server-Sent Events reader writes for each event body it decodes.
+// Server-Sent Events reader writes for event bodies and mapped response values.
 func httpSSEValidationImports(service *expr.HTTPServiceExpr, bodies *shapedBodies) []*codegen.ImportSpec {
 	seen := make(map[string]struct{})
 	var imports []*codegen.ImportSpec
 	for _, endpoint := range httpSSEEndpoints(service) {
 		if !endpoint.MethodExpr.HasMixedResults() {
-			// The reader decodes the body of the ordinary success response.
+			// Non-mixed streams use the method's HTTP response to decode events.
 			for _, response := range endpoint.Responses {
 				imports = appendClientResponseBodyImports(imports, seen, bodies.response(response), endpoint.MethodExpr.Result)
+				imports = appendMappedValidationRuntimeImports(imports, seen, response.Headers)
+				imports = appendMappedValidationRuntimeImports(imports, seen, response.Cookies)
+				if !response.Headers.IsEmpty() || !response.Cookies.IsEmpty() {
+					goa := codegen.GoaImport("")
+					if _, ok := seen[goa.Path]; !ok {
+						// Requiredness and conversion errors also use Goa's error helpers.
+						imports = append(imports, goa)
+						seen[goa.Path] = struct{}{}
+					}
+				}
 			}
 			continue
 		}
 		// A mixed method streams a result of its own, and that result carries
 		// the body written for every event.
 		imports = appendClientResponseBodyImports(imports, seen, bodies.streamingResult(endpoint), endpoint.MethodExpr.StreamingResult)
+	}
+	return imports
+}
+
+// appendMappedValidationRuntimeImports adds the validation imports for values
+// decoded from HTTP parameters, headers, or cookies.
+func appendMappedValidationRuntimeImports(imports []*codegen.ImportSpec, seen map[string]struct{}, mapped *expr.MappedAttributeExpr) []*codegen.ImportSpec {
+	if mapped == nil || mapped.IsEmpty() {
+		return imports
+	}
+	if err := codegen.WalkMappedAttr(mapped, func(_ string, _ string, _ bool, attribute *expr.AttributeExpr) error {
+		imports = appendValidationRuntimeImports(imports, seen, attribute, codegen.GoLayoutPolicy{})
+		return nil
+	}); err != nil {
+		panic(err) // The callback above cannot return an error.
 	}
 	return imports
 }
