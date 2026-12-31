@@ -81,7 +81,7 @@ func Type(name string, args ...any) expr.UserType {
 	}
 	switch a := args[0].(type) {
 	case expr.DataType:
-		base = a
+		base = emptyAsObject(a)
 		if len(args) == 2 {
 			d, ok := args[1].(func())
 			if !ok {
@@ -156,7 +156,7 @@ func ArrayOf(v any, fn ...func()) *expr.Array {
 		eval.TooManyArgError()
 		return &expr.Array{ElemType: &expr.AttributeExpr{Type: expr.String}}
 	}
-	at := expr.AttributeExpr{Type: t}
+	at := expr.AttributeExpr{Type: emptyAsObject(t)}
 	if len(fn) == 1 {
 		eval.Execute(fn[0], &at)
 	}
@@ -240,7 +240,7 @@ func MapOf(k, v any, fn ...func()) *expr.Map {
 		return &expr.Map{KeyType: &expr.AttributeExpr{Type: expr.String}, ElemType: &expr.AttributeExpr{Type: expr.String}}
 	}
 	kat := expr.AttributeExpr{Type: tk}
-	vat := expr.AttributeExpr{Type: tv}
+	vat := expr.AttributeExpr{Type: emptyAsObject(tv)}
 	m := &expr.Map{KeyType: &kat, ElemType: &vat}
 	if len(fn) == 1 {
 		mat := expr.AttributeExpr{Type: m}
@@ -301,4 +301,13 @@ func Elem(fn func()) {
 	default:
 		eval.IncompatibleDSL()
 	}
+}
+
+// emptyAsObject gives a value declaration its own empty object. The Empty
+// singleton represents an omitted method or transport value.
+func emptyAsObject(dataType expr.DataType) expr.DataType {
+	if dataType == expr.Empty {
+		return &expr.Object{}
+	}
+	return dataType
 }

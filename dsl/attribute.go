@@ -170,6 +170,7 @@ func Attribute(name string, args ...any) {
 	}
 
 	if obj, ok := parent.Type.(*expr.Object); ok {
+		attr.Type = emptyAsObject(attr.Type)
 		obj.Set(name, attr)
 		return
 	}
@@ -178,6 +179,9 @@ func Attribute(name string, args ...any) {
 		att := expr.DupAttShallow(attr)
 		attr.Type = &expr.UserTypeExpr{AttributeExpr: att, TypeName: union.TypeName + expr.Title(name)}
 	}
+	// Empty already supplies a branch with an anonymous Go type. Keep the
+	// branch anonymous while giving its expression an ordinary object body.
+	attr.Type = emptyAsObject(attr.Type)
 	union.Values = append(union.Values, &expr.NamedAttributeExpr{Name: name, Attribute: attr})
 }
 

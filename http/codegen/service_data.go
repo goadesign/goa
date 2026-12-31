@@ -4413,11 +4413,13 @@ func clientSelectsResponseBodyByView(e *expr.HTTPEndpointExpr, resp *expr.HTTPRe
 		(!e.MethodExpr.IsStreaming() || e.MethodExpr.HasMixedResults())
 }
 
-func buildHTTPUnionTypeData(u *expr.Union, scope codegen.Attributor, record *wireUnionRecord) *service.UnionTypeData {
+func buildHTTPUnionTypeData(record *wireUnionRecord, pkg *codegen.GeneratedPackage) *service.UnionTypeData {
+	u := record.attribute.Type.(*expr.Union)
+	branches := record.layout.Branches()
 	fields := make([]*service.UnionFieldData, len(u.Values))
 	for i, nat := range u.Values {
 		fieldName := codegen.Goify(nat.Name, true)
-		fieldType := scope.Ref(nat.Attribute, scope.Package(nat.Attribute))
+		fieldType := branches[i].Link(pkg.ImportPath(), pkg.ImportName).Ref()
 		fields[i] = &service.UnionFieldData{
 			Name:                   nat.Name,
 			KindConst:              record.kindConsts[i],

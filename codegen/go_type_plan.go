@@ -754,6 +754,10 @@ func (p goTypePlanner) plan(attribute *expr.AttributeExpr, owner, fieldName stri
 			if err != nil {
 				return nil, err
 			}
+			if child.kind == GoStruct {
+				child.referencePointer = true
+				child.referenceNilable = true
+			}
 			plan.branches[index] = child
 		}
 	default:
