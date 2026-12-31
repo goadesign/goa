@@ -783,10 +783,37 @@ func (a *goTypeLayoutAttributor) UnionConstructor(attribute *expr.AttributeExpr,
 	return resolver.UnionConstructor(attribute, branch)
 }
 
-// find returns one retained type for attribute and rejects different planned
-// references for the same expression.
+// find resolves the current value and its immediate children before looking
+// deeper. An inherited field can appear again below a recursive named type
+// whose package owns a different declaration for the same expression.
 func (a *goTypeLayoutAttributor) find(attribute *expr.AttributeExpr) (LinkedGoType, bool) {
-	layouts := a.findAll(attribute)
+	current := a.layout.plan
+	for {
+		if current.occurrence == attribute {
+			return a.layout.Enter(current), true
+		}
+		if current.value == nil {
+			break
+		}
+		current = current.value
+	}
+	var layouts []LinkedGoType
+	match := func(child *GoTypePlan) {
+		if child != nil && child.occurrence == attribute {
+			layouts = append(layouts, a.layout.Enter(child))
+		}
+	}
+	for _, field := range current.fields {
+		match(field)
+	}
+	for _, branch := range current.branches {
+		match(branch)
+	}
+	match(current.key)
+	match(current.element)
+	if len(layouts) == 0 {
+		layouts = a.findAll(attribute)
+	}
 	if len(layouts) == 0 {
 		return LinkedGoType{}, false
 	}

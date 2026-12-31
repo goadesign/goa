@@ -247,19 +247,20 @@ func copyGRPCService(source *expr.GRPCServiceExpr) (*grpcServicePlan, error) {
 	return result, nil
 }
 
-// copyGRPCMethod copies the method fields read by the gRPC transport.
+// copyGRPCMethod copies the method fields read by the gRPC transport. Each
+// service value retains the shared nodes and recursive edges of its design.
 func copyGRPCMethod(source *expr.MethodExpr, service *expr.ServiceExpr) *expr.MethodExpr {
 	method := &expr.MethodExpr{
 		Name:             source.Name,
 		Description:      source.Description,
-		Payload:          expr.DupAtt(source.Payload),
-		Result:           expr.DupAtt(source.Result),
+		Payload:          expr.NewAttributeGraphCopier().Copy(source.Payload),
+		Result:           expr.NewAttributeGraphCopier().Copy(source.Result),
 		Requirements:     copyGRPCRequirements(source.Requirements),
 		Service:          service,
 		Meta:             copyGRPCMeta(source.Meta),
 		Idempotent:       source.Idempotent,
 		Stream:           source.Stream,
-		StreamingPayload: expr.DupAtt(source.StreamingPayload),
+		StreamingPayload: expr.NewAttributeGraphCopier().Copy(source.StreamingPayload),
 	}
 	switch {
 	case source.StreamingResult == nil:
@@ -267,7 +268,7 @@ func copyGRPCMethod(source *expr.MethodExpr, service *expr.ServiceExpr) *expr.Me
 	case source.StreamingResult == source.Result:
 		method.StreamingResult = method.Result
 	default:
-		method.StreamingResult = expr.DupAtt(source.StreamingResult)
+		method.StreamingResult = expr.NewAttributeGraphCopier().Copy(source.StreamingResult)
 	}
 	method.Errors = make([]*expr.ErrorExpr, len(source.Errors))
 	for index, sourceError := range source.Errors {
@@ -282,7 +283,7 @@ func copyGRPCMethod(source *expr.MethodExpr, service *expr.ServiceExpr) *expr.Me
 // copyGRPCServiceAttribute copies a service value while preserving Goa's
 // built-in error type, which conversion code identifies by its shared value.
 func copyGRPCServiceAttribute(source *expr.AttributeExpr) *expr.AttributeExpr {
-	result := expr.DupAtt(source)
+	result := expr.NewAttributeGraphCopier().Copy(source)
 	if expr.IsErrorResult(source.Type) {
 		result.Type = expr.ErrorResult
 	}
