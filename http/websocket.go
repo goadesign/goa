@@ -9,16 +9,8 @@ import (
 
 type (
 	// WebSocketPreparer is implemented by generated HTTP server streams.
-	// A handler can use a type assertion to start connection hooks such as
-	// heartbeats while it waits for the first message. Call Prepare after
-	// application checks and any SetView call: a successful upgrade commits
-	// the response and fixes the result view.
-	//
-	//	if p, ok := stream.(goahttp.WebSocketPreparer); ok {
-	//		if err := p.Prepare(); err != nil {
-	//			return err
-	//		}
-	//	}
+	// Handlers should use PrepareWebSocket so that preparation also works
+	// when server interceptors wrap the stream.
 	WebSocketPreparer interface {
 		// Prepare upgrades and configures the connection without sending a
 		// message. Repeated calls reuse the result of the first upgrade.
@@ -42,3 +34,27 @@ type (
 	// invoked in the configure function.
 	ConnConfigureFunc func(conn *websocket.Conn, cancel context.CancelFunc) *websocket.Conn
 )
+
+// PrepareWebSocket starts connection hooks such as heartbeats before the
+// first message. Call it after application checks and any SetView call.
+// A successful upgrade commits the response and fixes the result view.
+//
+// PrepareWebSocket follows the Unwrap methods of server stream interceptors
+// and returns the first WebSocketPreparer's result. It returns nil for
+// streams that do not support WebSocket preparation.
+//
+//	if err := goahttp.PrepareWebSocket(stream); err != nil {
+//		return err
+//	}
+func PrepareWebSocket(stream any) error {
+	for {
+		switch s := stream.(type) {
+		case WebSocketPreparer:
+			return s.Prepare()
+		case interface{ Unwrap() any }:
+			stream = s.Unwrap()
+		default:
+			return nil
+		}
+	}
+}
