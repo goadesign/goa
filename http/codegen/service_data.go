@@ -198,9 +198,8 @@ type (
 		Payload *PayloadData
 		// clientPayload holds the payload and constructor as named by the client.
 		clientPayload *PayloadData
-		// clientSSEEventName and clientSSEEventRef use the HTTP client's import aliases.
-		clientSSEEventName string
-		clientSSEEventRef  string
+		// clientSSE holds the HTTP stream types as named by the client.
+		clientSSE *SSEData
 		// Result describes the method HTTP result.
 		Result *ResultData
 		// Errors describes the method HTTP errors.
@@ -1231,9 +1230,9 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			pkg        string
 		)
 		{
-			locals := []string{"ctx", "rawPath", "u", "req", "err"}
+			locals := []string{"ctx", "rawPath", "u", "req", "err", "p", "ok"}
 			if httpEndpoint.SkipRequestBodyEncodeDecode {
-				locals = append(locals, "body")
+				locals = append(locals, "body", "rd")
 			}
 			if httpEndpoint.UsesWebSocket() {
 				locals = append(locals, "scheme")
@@ -1372,7 +1371,7 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 		}
 		if httpEndpoint.MethodExpr.IsStreaming() {
 			sds.initWebSocketData(ed, httpEndpoint, sd)
-			sds.initSSEData(ed, httpEndpoint, sd)
+			event := sds.initSSEData(ed, httpEndpoint, sd)
 			if ed.ServerWebSocket != nil {
 				ed.ServerWebSocket.VarDeclaration = endpointSymbols.serverStream
 				ed.ServerWebSocket.VarName = endpointSymbols.serverStream.Name()
@@ -1387,6 +1386,9 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 				ed.SSE.ClientInterfaceDeclaration = endpointSymbols.sseClientInterface
 				ed.SSE.ClientStructDeclaration = endpointSymbols.sseClientStruct
 				ed.SSE.ClientInitDeclaration = endpointSymbols.sseClientInit
+				if !ed.IsJSONRPC {
+					ed.clientSSE = sds.clientSSEData(sd, ed.SSE, event, httpEndpoint.SSE)
+				}
 			}
 		}
 

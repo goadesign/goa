@@ -127,10 +127,10 @@ type (
 	}
 )
 
-// initSSEData initializes the SSE related data in ed.
-func (sds *ServicesData) initSSEData(ed *EndpointData, e *expr.HTTPEndpointExpr, sd *ServiceData) {
+// initSSEData plans the stream and returns the service attribute it streams.
+func (sds *ServicesData) initSSEData(ed *EndpointData, e *expr.HTTPEndpointExpr, sd *ServiceData) *expr.AttributeExpr {
 	if !e.UsesSSE() {
-		return
+		return nil
 	}
 
 	md := ed.Method
@@ -193,7 +193,7 @@ func (sds *ServicesData) initSSEData(ed *EndpointData, e *expr.HTTPEndpointExpr,
 				layout, err := fieldctx.Scope.(codegen.GoTypeLayoutResolver).GoTypeLayout(nat.Attribute, fieldctx.LayoutPolicy())
 				if err != nil {
 					sds.recordLinkError(err)
-					return
+					return nil
 				}
 				dataFieldTypeRef = layout.Ref()
 				dataFieldParamsTypeRef = dataFieldTypeRef
@@ -214,11 +214,6 @@ func (sds *ServicesData) initSSEData(ed *EndpointData, e *expr.HTTPEndpointExpr,
 		ridPtr = e.MethodExpr.Payload.IsPrimitivePointer(e.SSE.RequestIDField, true)
 	}
 
-	if !e.IsJSONRPC() {
-		client := sds.serviceTypeContext(sd, "client").Enter(eventAttr)
-		ed.clientSSEEventRef = client.Scope.Ref(eventAttr, client.Pkg(eventAttr))
-		ed.clientSSEEventName = client.Scope.Name(eventAttr, client.Pkg(eventAttr), false, true)
-	}
 	ed.SSE = &SSEData{
 		Interface:           fmt.Sprintf("%s.%s", svc.PkgName, md.ServerStream.Interface),
 		SendName:            md.ServerStream.SendName,
@@ -321,7 +316,7 @@ func (sds *ServicesData) initSSEData(ed *EndpointData, e *expr.HTTPEndpointExpr,
 		ed.SSE.Data = sseValueData(eventAttr, dataField, dataFieldTypeRef, e.SSE.DataField)
 		setSSEClientField(&ed.SSE.Data, clientObject, e.SSE.DataField)
 		setJSONRPCSSEParams(ed, e, eventAttr, dataField, dataFieldParamsTypeRef)
-		return
+		return eventAttr
 	}
 	if len(ed.Result.Responses) > 0 {
 		ed.SSE.Response = ed.Result.Responses[0]
@@ -355,6 +350,39 @@ func (sds *ServicesData) initSSEData(ed *EndpointData, e *expr.HTTPEndpointExpr,
 		setSSEClientField(&ed.SSE.Data, expr.AsObject(sd.bodies.response(e.Responses[0]).Type), e.SSE.DataField)
 	}
 	setJSONRPCSSEParams(ed, e, eventAttr, dataField, dataFieldParamsTypeRef)
+	return eventAttr
+}
+
+// clientSSEData qualifies service values assigned by the client stream reader.
+// Its response body still uses the transport field types planned for decoding.
+func (sds *ServicesData) clientSSEData(sd *ServiceData, source *SSEData, event *expr.AttributeExpr, mapping *expr.HTTPSSEExpr) *SSEData {
+	context := sds.serviceTypeContext(sd, "client").Enter(event)
+	fieldTypeRef := func(name string) string {
+		attribute := event.Find(name)
+		field := context.Enter(attribute)
+		return field.Scope.Ref(attribute, field.Pkg(attribute))
+	}
+	clientField := func(value *SSEValueData, name string) *SSEValueData {
+		if value == nil {
+			return nil
+		}
+		field := *value
+		field.TypeRef = fieldTypeRef(name)
+		return &field
+	}
+	stream := *source
+	pkg := context.Pkg(event)
+	stream.EventTypeRef = context.Scope.Ref(event, pkg)
+	stream.EventTypeName = context.Scope.Name(event, pkg, false, true)
+	stream.Data.TypeRef = stream.EventTypeRef
+	if mapping.DataField != "" {
+		stream.Data.TypeRef = fieldTypeRef(mapping.DataField)
+		stream.DataFieldTypeRef = stream.Data.TypeRef
+	}
+	stream.Retry = clientField(stream.Retry, mapping.RetryField)
+	stream.ID = clientField(stream.ID, mapping.IDField)
+	stream.Event = clientField(stream.Event, mapping.EventField)
+	return &stream
 }
 
 // setJSONRPCSSEParams records the one-element params array used for a string,

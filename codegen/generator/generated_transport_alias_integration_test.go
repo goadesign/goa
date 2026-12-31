@@ -367,30 +367,45 @@ func TestGeneratedHTTPResponseElementAliases(t *testing.T) {
 // fields use names needed by raw requests, WebSocket URLs, and SSE decoding.
 func TestGeneratedHTTPTransportLocals(t *testing.T) {
 	root := codegen.RunDSL(t, func() {
+		label := dsl.Type("Label", dsl.String)
 		dsl.Service("path", func() {
 			dsl.Method("Upload", func() {
 				dsl.Payload(func() {
-					dsl.Attribute("body", dsl.String)
-					dsl.Required("body")
+					for _, field := range []string{"body", "p", "ok", "rd"} {
+						dsl.Attribute(field, dsl.String)
+						dsl.Required(field)
+					}
 				})
 				dsl.HTTP(func() {
-					dsl.POST("/upload/{body}")
+					dsl.POST("/upload/{body}/{p}/{ok}/{rd}")
 					dsl.SkipRequestBodyEncodeDecode()
 				})
 			})
 			dsl.Method("Socket", func() {
 				dsl.Payload(func() {
-					dsl.Attribute("scheme", dsl.String)
-					dsl.Required("scheme")
+					for _, field := range []string{"scheme", "p", "ok"} {
+						dsl.Attribute(field, dsl.String)
+						dsl.Required(field)
+					}
 				})
 				dsl.StreamingPayload(dsl.String)
 				dsl.StreamingResult(dsl.String)
 				dsl.HTTP(func() {
-					dsl.GET("/socket/{scheme}")
+					dsl.GET("/socket/{scheme}/{p}/{ok}")
 				})
 			})
 		})
 		dsl.Service("strings", func() {
+			dsl.Method("Labels", func() {
+				dsl.StreamingResult(label)
+				dsl.HTTP(func() {
+					dsl.GET("/labels")
+					dsl.ServerSentEvents()
+					dsl.Response(dsl.StatusBadRequest, func() {
+						dsl.Body(dsl.Empty)
+					})
+				})
+			})
 			dsl.Method("Watch", func() {
 				dsl.StreamingResult(func() {
 					dsl.Attribute("strings", dsl.String, func() {
