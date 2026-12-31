@@ -368,6 +368,7 @@ func TestGeneratedHTTPResponseElementAliases(t *testing.T) {
 func TestGeneratedHTTPTransportLocals(t *testing.T) {
 	root := codegen.RunDSL(t, func() {
 		label := dsl.Type("Label", dsl.String)
+		count := dsl.Type("Count", dsl.Int)
 		dsl.Service("path", func() {
 			dsl.Method("Upload", func() {
 				dsl.Payload(func() {
@@ -396,6 +397,13 @@ func TestGeneratedHTTPTransportLocals(t *testing.T) {
 			})
 		})
 		dsl.Service("strings", func() {
+			dsl.Method("Counts", func() {
+				dsl.StreamingResult(count)
+				dsl.HTTP(func() {
+					dsl.GET("/counts")
+					dsl.ServerSentEvents()
+				})
+			})
 			dsl.Method("Labels", func() {
 				dsl.StreamingResult(label)
 				dsl.HTTP(func() {

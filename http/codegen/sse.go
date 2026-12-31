@@ -378,6 +378,8 @@ func (sds *ServicesData) clientSSEData(sd *ServiceData, source *SSEData, event *
 	if mapping.DataField != "" {
 		stream.Data.TypeRef = fieldTypeRef(mapping.DataField)
 		stream.DataFieldTypeRef = stream.Data.TypeRef
+	} else if body := stream.Response.ClientBody; body != nil {
+		stream.Data.ClientTypeRef = body.VarName
 	}
 	stream.Retry = clientField(stream.Retry, mapping.RetryField)
 	stream.ID = clientField(stream.ID, mapping.IDField)
