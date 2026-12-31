@@ -74,9 +74,9 @@ func (p *GeneratedImportPlan) AddRecursiveTypeReferences(attributes ...*expr.Att
 	if err := p.ensurePlanning(); err != nil {
 		return err
 	}
-	seen := make(map[expr.UserType]struct{})
+	visited := make(map[expr.UserType]struct{})
 	for _, attribute := range attributes {
-		if err := walkAttributeImports(p.output, attribute, true, seen, p.addAttributeImport); err != nil {
+		if err := walkAttributeImports(p.output, attribute, true, visited, p.addAttributeImport); err != nil {
 			return err
 		}
 	}
@@ -215,12 +215,14 @@ func (p *GeneratedImportPlan) addAttributeImport(spec *ImportSpec, generated boo
 	return p.AddDesign(spec)
 }
 
-// walkAttributeImports visits packages named by one generated type shape.
+// walkAttributeImports visits packages named by one generated type shape. When
+// expandNamed is true it also enters named types, each exact copy once: copies
+// of one designed type may name different packages.
 func walkAttributeImports(
 	output *GeneratedPackage,
 	attribute *expr.AttributeExpr,
 	expandNamed bool,
-	seen map[expr.UserType]struct{},
+	visited map[expr.UserType]struct{},
 	visit func(*ImportSpec, bool) error,
 ) error {
 	if attribute == nil || attribute.Type == nil || attribute.Type == expr.Empty {
@@ -250,29 +252,27 @@ func walkAttributeImports(
 		if !expandNamed {
 			return nil
 		}
-		origin := actual.Origin()
-		if _, exists := seen[origin]; exists {
+		if _, exists := visited[actual]; exists {
 			return nil
 		}
-		seen[origin] = struct{}{}
-		defer delete(seen, origin)
-		return walkAttributeImports(output, actual.Attribute(), true, seen, visit)
+		visited[actual] = struct{}{}
+		return walkAttributeImports(output, actual.Attribute(), true, visited, visit)
 	case *expr.Object:
 		for _, field := range *actual {
-			if err := walkAttributeImports(output, field.Attribute, expandNamed, seen, visit); err != nil {
+			if err := walkAttributeImports(output, field.Attribute, expandNamed, visited, visit); err != nil {
 				return err
 			}
 		}
 	case *expr.Array:
-		return walkAttributeImports(output, actual.ElemType, expandNamed, seen, visit)
+		return walkAttributeImports(output, actual.ElemType, expandNamed, visited, visit)
 	case *expr.Map:
-		if err := walkAttributeImports(output, actual.KeyType, expandNamed, seen, visit); err != nil {
+		if err := walkAttributeImports(output, actual.KeyType, expandNamed, visited, visit); err != nil {
 			return err
 		}
-		return walkAttributeImports(output, actual.ElemType, expandNamed, seen, visit)
+		return walkAttributeImports(output, actual.ElemType, expandNamed, visited, visit)
 	case *expr.Union:
 		for _, branch := range actual.Values {
-			if err := walkAttributeImports(output, branch.Attribute, expandNamed, seen, visit); err != nil {
+			if err := walkAttributeImports(output, branch.Attribute, expandNamed, visited, visit); err != nil {
 				return err
 			}
 		}

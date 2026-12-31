@@ -325,7 +325,7 @@ func (c *wireTypeCatalog) collectWithReleasedNames(attribute *expr.AttributeExpr
 		root = api[0]
 	}
 	use := wireUnionUse{role: role, view: policy.view}
-	record, _ := c.collectRecursive(attribute, role, policy, use, preferred, suffix, root, true, releasedNames, make(map[expr.UserType]struct{}), make(map[expr.UserType]struct{}))
+	record := c.collectRecursive(attribute, role, policy, use, preferred, suffix, root, true, releasedNames, make(map[expr.UserType]struct{}))
 	return record
 }
 
@@ -344,10 +344,10 @@ func (c *wireTypeCatalog) collectChildrenWithReleasedNames(attribute *expr.Attri
 		root = api[0]
 	}
 	if userType, ok := attribute.Type.(expr.UserType); ok {
-		c.collectRecursive(userType.Attribute(), wireAttribute, policy, use, "", suffix, root, false, releasedNames, make(map[expr.UserType]struct{}), make(map[expr.UserType]struct{}))
+		c.collectRecursive(userType.Attribute(), wireAttribute, policy, use, "", suffix, root, false, releasedNames, make(map[expr.UserType]struct{}))
 		return
 	}
-	c.collectRecursive(attribute, wireAttribute, policy, use, "", suffix, root, false, releasedNames, make(map[expr.UserType]struct{}), make(map[expr.UserType]struct{}))
+	c.collectRecursive(attribute, wireAttribute, policy, use, "", suffix, root, false, releasedNames, make(map[expr.UserType]struct{}))
 }
 
 // Declare requests every type and function name this HTTP package can write.
@@ -1162,23 +1162,22 @@ func (c *wireTypeCatalog) applyNames(attribute *expr.AttributeExpr, role wireTyp
 	c.applyNamesRecursive(attribute, role, policy, use, make(map[expr.UserType]struct{}))
 }
 
-// applyNamesRecursive follows each named field once, including fields that
-// refer back to an outer type.
-func (c *wireTypeCatalog) applyNamesRecursive(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, seen map[expr.UserType]struct{}) {
+// applyNamesRecursive names every field but enters each copied type once.
+// Copies of one designed type are entered separately because their fields may
+// differ.
+func (c *wireTypeCatalog) applyNamesRecursive(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, visited map[expr.UserType]struct{}) {
 	if attribute.Type == expr.Empty {
 		return
 	}
 	if userType, ok := attribute.Type.(expr.UserType); ok {
 		c.lookupUser(attribute, role, policy, use)
-		origin := userType.Origin()
-		if _, ok := seen[origin]; ok {
+		if _, ok := visited[userType]; ok {
 			return
 		}
-		seen[origin] = struct{}{}
+		visited[userType] = struct{}{}
 		nestedPolicy := policy
 		nestedPolicy.view = ""
-		c.applyNamesRecursive(userType.Attribute(), wireAttribute, nestedPolicy, use, seen)
-		delete(seen, origin)
+		c.applyNamesRecursive(userType.Attribute(), wireAttribute, nestedPolicy, use, visited)
 		return
 	}
 	nestedPolicy := policy
@@ -1186,13 +1185,13 @@ func (c *wireTypeCatalog) applyNamesRecursive(attribute *expr.AttributeExpr, rol
 	switch actual := attribute.Type.(type) {
 	case *expr.Object:
 		for _, named := range *actual {
-			c.applyNamesRecursive(named.Attribute, wireAttribute, nestedPolicy, use, seen)
+			c.applyNamesRecursive(named.Attribute, wireAttribute, nestedPolicy, use, visited)
 		}
 	case *expr.Array:
-		c.applyNamesRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, seen)
+		c.applyNamesRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, visited)
 	case *expr.Map:
-		c.applyNamesRecursive(actual.KeyType, wireAttribute, nestedPolicy, use, seen)
-		c.applyNamesRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, seen)
+		c.applyNamesRecursive(actual.KeyType, wireAttribute, nestedPolicy, use, visited)
+		c.applyNamesRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, visited)
 	case *expr.Union:
 		if record := c.unionBindings[wireUnionBinding{union: actual, use: use}]; record != nil {
 			c.applyUnionRecord(attribute, record)
@@ -1337,18 +1336,15 @@ func (r *wireTypeRecord) errorDescription() string {
 	return description.String()
 }
 
-// collectRecursive records named types and stops when a type refers back to one
-// it is already reading. Released names are kept separately from current type
-// identity so several old declarations can share one current declaration.
-// Each occurrence still records its name and validation requirements. After an
-// exact copied definition's children have been collected, later references in
-// this walk reuse that work. Separate copies with the same origin are visited
-// independently because they may contain different fields or authored unions.
-// The boolean result is false when an active ancestor stopped any descendants;
-// that definition must be visited again if it occurs outside that ancestor.
-func (c *wireTypeCatalog) collectRecursive(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, preferred, releasedSuffix, api string, root bool, releasedNames map[expr.UserType]string, seen, completed map[expr.UserType]struct{}) (*wireTypeRecord, bool) {
+// collectRecursive records every named type below attribute. Released names are
+// kept separately from current type identity so several old declarations can
+// share one current declaration. Each field records its name and validation
+// requirements, but the walk enters each copied type once. Copies of one
+// designed type are entered separately because they may contain different
+// fields or authored unions.
+func (c *wireTypeCatalog) collectRecursive(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, preferred, releasedSuffix, api string, root bool, releasedNames map[expr.UserType]string, visited map[expr.UserType]struct{}) *wireTypeRecord {
 	if attribute.Type == expr.Empty {
-		return nil, true
+		return nil
 	}
 	var record *wireTypeRecord
 	if userType, ok := attribute.Type.(expr.UserType); ok {
@@ -1363,22 +1359,14 @@ func (c *wireTypeCatalog) collectRecursive(attribute *expr.AttributeExpr, role w
 			released += releasedSuffix
 		}
 		record.addReleasedName(released)
-		origin := userType.Origin()
-		if _, ok := seen[origin]; ok {
-			return record, false
+		if _, ok := visited[userType]; ok {
+			return record
 		}
-		if _, ok := completed[userType]; ok {
-			return record, true
-		}
-		seen[origin] = struct{}{}
+		visited[userType] = struct{}{}
 		nestedPolicy := policy
 		nestedPolicy.view = ""
-		_, visitedAll := c.collectRecursive(userType.Attribute(), wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-		delete(seen, origin)
-		if visitedAll {
-			completed[userType] = struct{}{}
-		}
-		return record, visitedAll
+		c.collectRecursive(userType.Attribute(), wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
+		return record
 	}
 	if preferred != "" {
 		identity := newWireTypeIdentity(attribute, role, policy, use, preferred)
@@ -1386,27 +1374,22 @@ func (c *wireTypeCatalog) collectRecursive(attribute *expr.AttributeExpr, role w
 		record = c.findOrAppend(identity)
 		record.addReleasedName(preferred)
 	}
-	visitedAll := true
 	switch actual := attribute.Type.(type) {
 	case *expr.Object:
 		nestedPolicy := policy
 		nestedPolicy.view = ""
 		for _, named := range sortedWireAttributes(*actual) {
-			_, visited := c.collectRecursive(named.Attribute, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-			visitedAll = visitedAll && visited
+			c.collectRecursive(named.Attribute, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
 		}
 	case *expr.Array:
 		nestedPolicy := policy
 		nestedPolicy.view = ""
-		_, visited := c.collectRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-		visitedAll = visitedAll && visited
+		c.collectRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
 	case *expr.Map:
 		nestedPolicy := policy
 		nestedPolicy.view = ""
-		_, visited := c.collectRecursive(actual.KeyType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-		visitedAll = visitedAll && visited
-		_, visited = c.collectRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-		visitedAll = visitedAll && visited
+		c.collectRecursive(actual.KeyType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
+		c.collectRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
 	case *expr.Union:
 		nestedPolicy := policy
 		nestedPolicy.view = ""
@@ -1417,11 +1400,10 @@ func (c *wireTypeCatalog) collectRecursive(attribute *expr.AttributeExpr, role w
 			policy:    policy,
 		})
 		for _, named := range actual.Values {
-			_, visited := c.collectRecursive(named.Attribute, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-			visitedAll = visitedAll && visited
+			c.collectRecursive(named.Attribute, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
 		}
 	}
-	return record, visitedAll
+	return record
 }
 
 // addReleasedName records one spelling used before HTTP types were retained.
@@ -1710,8 +1692,9 @@ func (c *wireTypeCatalog) bindOccurrence(attribute *expr.AttributeExpr, record *
 }
 
 // applyReleasedNames gives a copied composite body the public nested type
-// names used to build its released constructor name.
-func (c *wireTypeCatalog) applyReleasedNames(attribute *expr.AttributeExpr, policy wireTypePolicy, use wireUnionUse, seen map[expr.UserType]struct{}) {
+// names used to build its released constructor name. It enters each copied type
+// once.
+func (c *wireTypeCatalog) applyReleasedNames(attribute *expr.AttributeExpr, policy wireTypePolicy, use wireUnionUse, visited map[expr.UserType]struct{}) {
 	if attribute.Type == expr.Empty {
 		return
 	}
@@ -1722,15 +1705,13 @@ func (c *wireTypeCatalog) applyReleasedNames(attribute *expr.AttributeExpr, poli
 			panic(fmt.Sprintf("HTTP type %q was not submitted before its constructor name was built", preferred))
 		}
 		userType.Attribute().AddMeta("struct:type:name", record.preferredName())
-		origin := userType.Origin()
-		if _, ok := seen[origin]; ok {
+		if _, ok := visited[userType]; ok {
 			return
 		}
-		seen[origin] = struct{}{}
+		visited[userType] = struct{}{}
 		nestedPolicy := policy
 		nestedPolicy.view = ""
-		c.applyReleasedNames(userType.Attribute(), nestedPolicy, use, seen)
-		delete(seen, origin)
+		c.applyReleasedNames(userType.Attribute(), nestedPolicy, use, visited)
 		return
 	}
 	nestedPolicy := policy
@@ -1738,16 +1719,16 @@ func (c *wireTypeCatalog) applyReleasedNames(attribute *expr.AttributeExpr, poli
 	switch actual := attribute.Type.(type) {
 	case *expr.Object:
 		for _, named := range *actual {
-			c.applyReleasedNames(named.Attribute, nestedPolicy, use, seen)
+			c.applyReleasedNames(named.Attribute, nestedPolicy, use, visited)
 		}
 	case *expr.Array:
-		c.applyReleasedNames(actual.ElemType, nestedPolicy, use, seen)
+		c.applyReleasedNames(actual.ElemType, nestedPolicy, use, visited)
 	case *expr.Map:
-		c.applyReleasedNames(actual.KeyType, nestedPolicy, use, seen)
-		c.applyReleasedNames(actual.ElemType, nestedPolicy, use, seen)
+		c.applyReleasedNames(actual.KeyType, nestedPolicy, use, visited)
+		c.applyReleasedNames(actual.ElemType, nestedPolicy, use, visited)
 	case *expr.Union:
 		for _, named := range actual.Values {
-			c.applyReleasedNames(named.Attribute, nestedPolicy, use, seen)
+			c.applyReleasedNames(named.Attribute, nestedPolicy, use, visited)
 		}
 	}
 }
