@@ -424,12 +424,18 @@ const generatedSSEClientWireTest = `package client
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+
+	goahttp "goa.design/goa/v3/http"
 )
 
 func TestOptionalPrimitiveDataAllocatesOnlyWhenPresent(t *testing.T) {
@@ -587,6 +593,162 @@ func TestEventIDPersistsUntilAnEmptyValidIDResetsIt(t *testing.T) {
 		require.Equal(t, test.id, *event.ID)
 		require.Equal(t, []byte(test.data), event.Data)
 	}
+}
+
+func TestCloseEndsABlockedReceive(t *testing.T) {
+	stream, blocked := openIdleStream(t)
+	received := make(chan error, 1)
+	go func() {
+		_, err := stream.Recv()
+		received <- err
+	}()
+	<-blocked
+
+	closed := make(chan error, 1)
+	go func() {
+		closed <- stream.Close()
+	}()
+	require.NoError(t, waitForResult(t, closed))
+	require.ErrorIs(t, waitForResult(t, received), io.EOF)
+	require.NoError(t, stream.Close())
+}
+
+func TestContextEndsABlockedReceive(t *testing.T) {
+	stream, blocked := openIdleStream(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	received := make(chan error, 1)
+	go func() {
+		_, err := stream.RecvWithContext(ctx)
+		received <- err
+	}()
+	<-blocked
+
+	cancel()
+	require.ErrorIs(t, waitForResult(t, received), context.Canceled)
+	_, err := stream.Recv()
+	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestDeadlineEndsABlockedReceive(t *testing.T) {
+	stream, _ := openIdleStream(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	received := make(chan error, 1)
+	go func() {
+		_, err := stream.RecvWithContext(ctx)
+		received <- err
+	}()
+	require.ErrorIs(t, waitForResult(t, received), context.DeadlineExceeded)
+}
+
+func TestContextEndingAfterReceiveKeepsStreamOpen(t *testing.T) {
+	stream := &OptionalStreamImpl{
+		resp: &http.Response{Body: io.NopCloser(&chunkReader{chunks: [][]byte{
+			[]byte("data: first\n\n"),
+			[]byte("data: second\n\n"),
+		}})},
+	}
+	for _, expected := range []string{"first", "second"} {
+		ctx, cancel := context.WithCancel(context.Background())
+		event, err := stream.RecvWithContext(ctx)
+		cancel()
+		require.NoError(t, err)
+		require.Equal(t, expected, *event.Value)
+	}
+}
+
+func TestContextEndingDuringReceiveDeliversNoLaterEvent(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stream := &OptionalStreamImpl{
+		resp: &http.Response{Body: io.NopCloser(readFunc(func(buffer []byte) (int, error) {
+			cancel()
+			return copy(buffer, "data: first\n\ndata: second\n\n"), nil
+		}))},
+	}
+	_, err := stream.RecvWithContext(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = stream.Recv()
+	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestConcurrentReceivesReadOneAtATime(t *testing.T) {
+	var reading atomic.Bool
+	stream := &OptionalStreamImpl{
+		resp: &http.Response{Body: io.NopCloser(readFunc(func(buffer []byte) (int, error) {
+			if !reading.CompareAndSwap(false, true) {
+				return 0, errors.New("concurrent read")
+			}
+			defer reading.Store(false)
+			time.Sleep(time.Millisecond)
+			return copy(buffer, "data: event\n\n"), nil
+		}))},
+	}
+	received := make(chan error, 20)
+	for range cap(received) {
+		go func() {
+			_, err := stream.Recv()
+			received <- err
+		}()
+	}
+	for range cap(received) {
+		require.NoError(t, waitForResult(t, received))
+	}
+}
+
+// openIdleStream connects to a server that sends response headers and no
+// events. The channel receives a value when the client starts reading.
+func openIdleStream(t *testing.T) (OptionalClientStream, <-chan struct{}) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(func() {
+		server.CloseClientConnections()
+		server.Close()
+	})
+	resp, err := server.Client().Get(server.URL)
+	require.NoError(t, err)
+	body := &signalingBody{ReadCloser: resp.Body, reading: make(chan struct{}, 1)}
+	resp.Body = body
+	return NewOptionalStream(resp, goahttp.ResponseDecoder), body.reading
+}
+
+// waitForResult fails the test when a stream call does not return.
+func waitForResult(t *testing.T, result <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "stream call did not return")
+		return nil
+	}
+}
+
+// readFunc uses a function as a response reader.
+type readFunc func([]byte) (int, error)
+
+func (f readFunc) Read(buffer []byte) (int, error) {
+	return f(buffer)
+}
+
+// signalingBody reports when a read starts.
+type signalingBody struct {
+	io.ReadCloser
+	reading chan struct{}
+}
+
+func (b *signalingBody) Read(buffer []byte) (int, error) {
+	select {
+	case b.reading <- struct{}{}:
+	default:
+	}
+	return b.ReadCloser.Read(buffer)
 }
 
 type chunkReader struct {
