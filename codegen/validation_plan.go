@@ -169,17 +169,23 @@ func NewValidationPlan(attribute *expr.AttributeExpr, layout *GoTypePlan, option
 	}, nil
 }
 
-// NeedsValidation reports whether Goa would generate at least one validation
-// check for attribute with the given Go field layout.
+// NeedsValidation reports whether the supplied Go shape contains any checks.
+// Use NeedsViewValidation when planning service views that still need projection.
 func NeedsValidation(attribute *expr.AttributeExpr, policy GoLayoutPolicy) bool {
-	return attributeNeedsValidation(attribute, policy, nil, false, make(map[validationVisit]struct{}))
+	return attributeNeedsValidation(attribute, policy, nil, true, make(map[validationVisit]struct{}))
 }
 
 // NeedsValidationExcept is NeedsValidation for a layout where unchecked reports
 // the values that have no generated checks, such as values of a Go type that
 // Goa does not generate.
 func NeedsValidationExcept(attribute *expr.AttributeExpr, policy GoLayoutPolicy, unchecked func(*expr.AttributeExpr) bool) bool {
-	return attributeNeedsValidation(attribute, policy, unchecked, false, make(map[validationVisit]struct{}))
+	return attributeNeedsValidation(attribute, policy, unchecked, true, make(map[validationVisit]struct{}))
+}
+
+// NeedsViewValidation reports whether a service view needs a check, following
+// the selected result views on nested fields.
+func NeedsViewValidation(attribute *expr.AttributeExpr, policy GoLayoutPolicy) bool {
+	return attributeNeedsValidation(attribute, policy, nil, false, make(map[validationVisit]struct{}))
 }
 
 // ValidationRuntimeImports returns the Goa and standard library packages used
