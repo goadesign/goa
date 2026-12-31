@@ -37,7 +37,7 @@ type (
 		hasViewedResult           bool
 		hasViewedClientStream     bool
 		hasUnaryViewedResult      bool
-		hasCallerViewedStream     bool
+		hasDynamicViewStream      bool
 		clientCodecUsesMetadata   bool
 		serverCodecUsesGoa        bool
 		responseMetadataUsesGoa   bool
@@ -65,7 +65,8 @@ func collectGRPCImportFacts(servicePlan *grpcServicePlan) grpcImportFacts {
 	facts := grpcImportFacts{hasEndpoints: len(serviceExpr.GRPCEndpoints) > 0}
 	for index, endpoint := range serviceExpr.GRPCEndpoints {
 		method := endpoint.MethodExpr
-		facts.hasStreaming = facts.hasStreaming || method.IsStreaming()
+		streaming := method.IsStreaming()
+		facts.hasStreaming = facts.hasStreaming || streaming
 		if len(endpoint.GRPCErrors) > 0 {
 			facts.hasErrors = true
 			facts.serverFileUsesErrors = true
@@ -77,17 +78,18 @@ func collectGRPCImportFacts(servicePlan *grpcServicePlan) grpcImportFacts {
 		if method.IsPayloadStreaming() && !isEmpty(endpoint.Request.Type) {
 			facts.streamsPayload = true
 		}
-		if method.Payload.Type != expr.Empty || method.Result.Type != expr.Empty || method.IsStreaming() {
+		if method.Payload.Type != expr.Empty || method.Result.Type != expr.Empty || streaming {
 			facts.clientCodecUsesMetadata = true
 		}
 
 		viewed := grpcMethodHasViewedResult(method)
 		facts.hasViewedResult = facts.hasViewedResult || viewed
-		facts.hasViewedClientStream = facts.hasViewedClientStream || viewed && method.IsResultStreaming()
-		facts.hasUnaryViewedResult = facts.hasUnaryViewedResult || viewed && !method.IsResultStreaming()
-		callerView := grpcMethodUsesCallerSelectedView(method)
-		facts.hasCallerViewedStream = facts.hasCallerViewedStream || callerView && method.IsResultStreaming()
-		facts.serverCodecUsesGoa = facts.serverCodecUsesGoa || callerView
+		// A client-streaming call converts its final response in CloseAndRecv.
+		facts.hasViewedClientStream = facts.hasViewedClientStream || viewed && streaming
+		facts.hasUnaryViewedResult = facts.hasUnaryViewedResult || viewed && !streaming
+		dynamicView := grpcMethodHasDynamicView(method)
+		facts.hasDynamicViewStream = facts.hasDynamicViewStream || dynamicView && streaming
+		facts.serverCodecUsesGoa = facts.serverCodecUsesGoa || dynamicView
 
 		plannedMetadata := servicePlan.endpoints[index].metadata
 		request := collectGRPCMetadataImportFacts(plannedMetadata[endpoint.Metadata])
@@ -320,7 +322,7 @@ func planGRPCImports(generation *codegen.Generation, plan *Plan) error {
 		if facts.streamsPayload {
 			serverFileRequired = append(serverFileRequired, codegen.SimpleImport("io"))
 		}
-		if facts.hasCallerViewedStream {
+		if facts.hasDynamicViewStream {
 			serverFileRequired = append(serverFileRequired, codegen.SimpleImport("google.golang.org/grpc/metadata"))
 		}
 		serverFileGenerated := []*codegen.ImportSpec{servicePlan.packages.service, protobufImport}
@@ -617,9 +619,9 @@ func grpcMethodHasViewedResult(method *expr.MethodExpr) bool {
 	return ok
 }
 
-// grpcMethodUsesCallerSelectedView reports whether the caller supplies the
-// view name for a result type with more than one available view.
-func grpcMethodUsesCallerSelectedView(method *expr.MethodExpr) bool {
+// grpcMethodHasDynamicView reports whether the service can select among
+// several result views when serving the method.
+func grpcMethodHasDynamicView(method *expr.MethodExpr) bool {
 	result, ok := method.Result.Type.(*expr.ResultTypeExpr)
 	if !ok || !result.HasMultipleViews() {
 		return false
