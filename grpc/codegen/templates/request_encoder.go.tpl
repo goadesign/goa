@@ -1,7 +1,7 @@
 {{/* import locals transport: ctx md message ok payload v value valueStr */ -}}
 {{ printf "%s encodes requests sent to %s %s endpoint." .ClientEncodeDeclaration.Name .ServiceName .Method.Name | comment }}
 func {{ .ClientEncodeDeclaration.Name }}(ctx context.Context, v any, md *metadata.MD) (any, error) {
-	payload, ok := v.({{ .ClientPayloadRef }})
+	{{ if or .Request.Metadata (and .Request.ClientConvert .Request.ClientConvert.Init.Args) }}payload{{ else }}_{{ end }}, ok := v.({{ .ClientPayloadRef }})
 	if !ok {
 		return nil, goagrpc.ErrInvalidType("{{ .ServiceName }}", "{{ .Method.Name }}", "{{ .ClientPayloadRef }}", v)
 	}
