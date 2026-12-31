@@ -565,6 +565,34 @@ var EndpointPayloadMissingRequired = func() {
 	})
 }
 
+var EndpointMapParamsNotMap = func() {
+	Service("Service", func() {
+		Method("Method", func() {
+			Payload(func() {
+				Attribute("filter", String)
+			})
+			HTTP(func() {
+				GET("/")
+				MapParams("filter")
+			})
+		})
+	})
+}
+
+var EndpointMapParamsNestedMap = func() {
+	Service("Service", func() {
+		Method("Method", func() {
+			Payload(func() {
+				Attribute("filter", MapOf(String, MapOf(String, String)))
+			})
+			HTTP(func() {
+				GET("/")
+				MapParams("filter")
+			})
+		})
+	})
+}
+
 var EndpointMultipartWithoutBody = func() {
 	Service("Service", func() {
 		Method("Method", func() {

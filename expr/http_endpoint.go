@@ -836,15 +836,7 @@ func (e *HTTPEndpointExpr) Validate() error {
 			if *e.MapQueryParams != "" {
 				verr.Add(e, "MapParams is set to an attribute in the Payload but Payload is a map. Payload must be an object with an attribute of map type")
 			}
-			if !IsPrimitive(pMap.KeyType.Type) {
-				verr.Add(e, "MapParams is set and Payload type is map. But payload key type must be a primitive")
-			}
-			if !IsPrimitive(pMap.ElemType.Type) && !IsArray(pMap.ElemType.Type) {
-				verr.Add(e, "MapParams is set and Payload type is map. But payload element type must be a primitive or array")
-			}
-			if IsArray(pMap.ElemType.Type) && !IsPrimitive(AsArray(pMap.ElemType.Type).ElemType.Type) {
-				verr.Add(e, "MapParams is set and Payload type is map. But array elements in payload element type must be primitive")
-			}
+			verr.Merge(e.validateMapParams("payload", pMap))
 		}
 		if hasParams && e.MultipartRequest {
 			verr.Add(e, "Payload type is map but HTTP endpoint defines MultipartRequest and route/query string parameters. At most one of these must be defined.")
@@ -869,8 +861,10 @@ func (e *HTTPEndpointExpr) Validate() error {
 		if e.MapQueryParams != nil {
 			if pAttr := *e.MapQueryParams; pAttr == "" {
 				verr.Add(e, "MapParams is set to map entire payload but payload is an object. Payload must be a map.")
-			} else if e.MethodExpr.Payload.Find(pAttr) == nil {
+			} else if att := e.MethodExpr.Payload.Find(pAttr); att == nil || !IsMap(att.Type) {
 				verr.Add(e, "MapParams is set to an attribute in Payload. But payload has no attribute with type map and name %s", pAttr)
+			} else {
+				verr.Merge(e.validateMapParams(fmt.Sprintf("payload attribute %q", pAttr), AsMap(att.Type)))
 			}
 		}
 		if e.Body != nil {
@@ -913,6 +907,23 @@ func (e *HTTPEndpointExpr) Validate() error {
 		}
 	}
 
+	return verr
+}
+
+// validateMapParams checks that the keys and values of the map read by
+// MapParams can be written in a query string. name says which map it is.
+func (e *HTTPEndpointExpr) validateMapParams(name string, m *Map) *eval.ValidationErrors {
+	verr := new(eval.ValidationErrors)
+	if !IsPrimitive(m.KeyType.Type) {
+		verr.Add(e, "MapParams is set but %s key type is not a primitive", name)
+	}
+	value := m.ElemType.Type
+	if array := AsArray(value); array != nil {
+		value = array.ElemType.Type
+	}
+	if !IsPrimitive(value) {
+		verr.Add(e, "MapParams is set but %s element type is not a primitive or an array of primitives", name)
+	}
 	return verr
 }
 

@@ -142,6 +142,14 @@ func TestHTTPEndpointValidation(t *testing.T) {
 		"endpoint-body-as-user-type": {
 			DSL: testdata.EndpointBodyAsUserType,
 		},
+		"endpoint-map-params-not-map": {
+			DSL:   testdata.EndpointMapParamsNotMap,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set to an attribute in Payload. But payload has no attribute with type map and name filter`,
+		},
+		"endpoint-map-params-nested-map": {
+			DSL:   testdata.EndpointMapParamsNestedMap,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload attribute "filter" element type is not a primitive or an array of primitives`,
+		},
 		"endpoint-missing-token": {
 			DSL:   testdata.EndpointMissingToken,
 			Error: `service "Service" method "Method": payload of method "Method" of service "Service" does not define a JWT attribute, use Token to define one`,

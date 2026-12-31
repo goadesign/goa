@@ -316,7 +316,6 @@ func makeFlags(e *EndpointData, args []*InitArgData, payload expr.DataType, pack
 			Required:     arg.Required,
 			Example:      arg.Example,
 			DefaultValue: arg.DefaultValue,
-			OmitField:    arg.FieldName == "" && arg.VarName != "body",
 		}
 	}
 
