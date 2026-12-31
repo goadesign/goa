@@ -45,7 +45,7 @@ func nilMetadataDSL() {
 		d.Field(4, "token", d.Bytes)
 		d.Field(5, "namedExtra", namedExtra)
 		d.Field(6, "namedDigest", namedDigest)
-		d.Field(7, "customExtra", d.Any, func() {
+		d.Field(7, "customExtra", d.Bytes, func() {
 			d.Meta("struct:field:type", "string")
 		})
 		d.Field(8, "customDigest", customDigest)
