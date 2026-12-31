@@ -446,9 +446,10 @@ func (a *Array) Example(r *ExampleGenerator) any {
 // builtin type if possible. The idea is to avoid generating []any and
 // produce more precise types.
 func (a *Array) MakeSlice(s []any) any {
-	slice := reflect.MakeSlice(toReflectType(a), 0, len(s))
-	for _, item := range s {
-		slice = reflect.Append(slice, reflect.ValueOf(item))
+	typ := toReflectType(a)
+	slice := reflect.MakeSlice(typ, len(s), len(s))
+	for index, item := range s {
+		slice.Index(index).Set(collectionExampleValue(reflect.ValueOf(item), typ.Elem()))
 	}
 	return slice.Interface()
 }
@@ -612,7 +613,8 @@ func (m *Map) Example(r *ExampleGenerator) any {
 // if possible. The idea is to avoid generating map[any]any,
 // which cannot be handled by json.Marshal.
 func (m *Map) MakeMap(raw map[any]any) any {
-	ma := reflect.MakeMap(toReflectType(m))
+	typ := toReflectType(m)
+	ma := reflect.MakeMapWithSize(typ, len(raw))
 	keys := make([]any, 0, len(raw))
 	for key := range raw {
 		keys = append(keys, key)
@@ -621,7 +623,9 @@ func (m *Map) MakeMap(raw map[any]any) any {
 		return reflect.ValueOf(keys[i]).String() < reflect.ValueOf(keys[j]).String()
 	})
 	for _, key := range keys {
-		ma.SetMapIndex(reflect.ValueOf(key), reflect.ValueOf(raw[key]))
+		mapKey := collectionExampleValue(reflect.ValueOf(key), typ.Key())
+		value := collectionExampleValue(reflect.ValueOf(raw[key]), typ.Elem())
+		ma.SetMapIndex(mapKey, value)
 	}
 	return ma.Interface()
 }
@@ -764,6 +768,51 @@ func QualifiedTypeName(t DataType) string {
 		)
 	}
 	return t.Name()
+}
+
+// collectionExampleValue fits an example into the Go type of its enclosing
+// collection. Authored values can have the same contents in a different Go
+// container type, for example []dsl.Val where the generated value uses
+// []map[string]any. Copy only the containers that need a different type.
+func collectionExampleValue(value reflect.Value, typ reflect.Type) reflect.Value {
+	if !value.IsValid() {
+		switch typ.Kind() {
+		case reflect.Interface, reflect.Map, reflect.Slice:
+			return reflect.Zero(typ)
+		default:
+			panic(fmt.Sprintf("nil example value cannot be assigned to %s", typ))
+		}
+	}
+	if value.Type().AssignableTo(typ) {
+		return value
+	}
+	if value.Kind() == reflect.Interface {
+		return collectionExampleValue(value.Elem(), typ)
+	}
+	switch {
+	case typ.Kind() == reflect.Slice && (value.Kind() == reflect.Array || value.Kind() == reflect.Slice):
+		if value.Kind() == reflect.Slice && value.IsNil() {
+			return reflect.Zero(typ)
+		}
+		slice := reflect.MakeSlice(typ, value.Len(), value.Len())
+		for index := range value.Len() {
+			slice.Index(index).Set(collectionExampleValue(value.Index(index), typ.Elem()))
+		}
+		return slice
+	case typ.Kind() == reflect.Map && value.Kind() == reflect.Map:
+		if value.IsNil() {
+			return reflect.Zero(typ)
+		}
+		mapped := reflect.MakeMapWithSize(typ, value.Len())
+		for entry := value.MapRange(); entry.Next(); {
+			key := collectionExampleValue(entry.Key(), typ.Key())
+			item := collectionExampleValue(entry.Value(), typ.Elem())
+			mapped.SetMapIndex(key, item)
+		}
+		return mapped
+	default:
+		panic(fmt.Sprintf("example value of type %s cannot be assigned to %s", value.Type(), typ))
+	}
 }
 
 // toReflectType converts the DataType to reflect.Type.
