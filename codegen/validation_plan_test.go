@@ -655,9 +655,9 @@ func TestValidationPlanRejectsUnboundNestedValidator(t *testing.T) {
 	require.EqualError(t, err, "plan validation for field \"child\": validator binder must not be nil")
 }
 
-// TestNeedsValidationSelectedResultViews checks that NeedsValidation inspects
-// only the fields included in a nested result type's chosen view.
-func TestNeedsValidationSelectedResultViews(t *testing.T) {
+// TestNeedsViewValidationSelectedResultViews checks that service view planning
+// considers selected fields and wire validation keeps the full shape.
+func TestNeedsViewValidationSelectedResultViews(t *testing.T) {
 	policy := GoLayoutPolicy{Pointer: true, UseDefault: true, SumType: true}
 
 	for _, tc := range []struct {
@@ -829,7 +829,9 @@ func TestNeedsValidationSelectedResultViews(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			attribute := tc.dsl()
-			assert.Equal(t, tc.want, NeedsValidation(attribute, policy))
+			assert.Equal(t, tc.want, NeedsViewValidation(attribute, policy))
+			assert.True(t, NeedsValidation(attribute, policy))
+			assert.True(t, NeedsValidationExcept(attribute, policy, nil))
 		})
 	}
 }
