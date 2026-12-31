@@ -345,10 +345,16 @@ func dummyMultipartFile(svc *expr.HTTPServiceExpr, services *ServicesData) *code
 			}
 			if e.MultipartRequestEncoder != nil {
 				mustGen = true
+				encoder := *e.MultipartRequestEncoder
+				payload := *encoder.Payload
+				att := svc.Endpoint(e.Method.Name).MethodExpr.Payload
+				scope := services.ServiceAttributor(svc.Name(), outputPackage).Enter(att)
+				payload.Ref = scope.Ref(att, "")
+				encoder.Payload = &payload
 				sections = append(sections, &codegen.SectionTemplate{
 					Name:   "dummy-multipart-request-encoder",
 					Source: httpTemplates.Read(dummyMultipartRequestEncoderT),
-					Data:   e.MultipartRequestEncoder,
+					Data:   &encoder,
 				})
 			}
 		}

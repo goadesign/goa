@@ -1,3 +1,4 @@
+{{/* import locals transport: body err ok p prefix rawPath rd req scheme u */ -}}
 {{- if or .Args .RequestStruct }}
 	var (
 	{{- range .Args }}

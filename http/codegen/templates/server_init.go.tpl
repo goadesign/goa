@@ -1,3 +1,4 @@
+{{/* import locals transport: configurer decoder e encoder errhandler formatter mux upgrader */ -}}
 {{ printf "%s instantiates HTTP handlers for all the %s service endpoints using the provided encoder and decoder. The handlers are mounted on the given mux using the HTTP verb and path defined in the design. errhandler is called whenever a response fails to be encoded. formatter is used to format errors returned by the service methods prior to encoding. Both errhandler and formatter are optional and can be nil." .ServerInitDeclaration.Name .Service.Name | comment }}
 func {{ .ServerInitDeclaration.Name }}(
 	e *{{ .Service.PkgName }}.{{ .Service.EndpointsDeclaration.Name }},

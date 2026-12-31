@@ -1,3 +1,7 @@
+{{/* import locals transport:
+body data decoder err eventID eventRetry eventType hasEventID hasEventRetry hasEventType
+parseErr parsed projected representation resp result value view
+*/ -}}
 {{ printf "%s decodes the JSON body selected by the result view for the %s service %s method." .Decode.Name .ServiceName .MethodName | comment }}
 func {{ .Decode.Name }}(decoder func(*http.Response) goahttp.Decoder, resp *http.Response, data json.RawMessage{{ if .SSE }}{{ if .SSE.IDField }}, eventID string, hasEventID bool{{ end }}{{ if .SSE.EventField }}, eventType string, hasEventType bool{{ end }}{{ if .SSE.RetryField }}, eventRetry string, hasEventRetry bool{{ end }}{{ end }}) ({{ .ResultRef }}, error) {
 	{{- if .Variable }}

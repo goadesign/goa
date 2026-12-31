@@ -135,13 +135,13 @@ func serverEncodeDecodeFile(svc *expr.HTTPServiceExpr, services *ServicesData) *
 		if e.Redirect == nil && !IsWebSocketEndpoint(e) && !e.IsJSONRPC {
 			sections = append(sections, &codegen.SectionTemplate{
 				Name:    "response-encoder",
-				FuncMap: transTmplFuncs(svc, services),
+				FuncMap: transTmplFuncs(data),
 				Source:  httpTemplates.Read(responseEncoderT, responseP, headerConversionP),
 				Data:    e,
 			})
 		}
 		if mustDecodeRequest(e) {
-			fm := transTmplFuncs(svc, services)
+			fm := transTmplFuncs(data)
 			fm["mapQueryDecodeData"] = mapQueryDecodeData
 			sections = append(sections, &codegen.SectionTemplate{
 				Name:    "request-decoder",
@@ -151,7 +151,7 @@ func serverEncodeDecodeFile(svc *expr.HTTPServiceExpr, services *ServicesData) *
 			})
 		}
 		if e.MultipartRequestDecoder != nil {
-			fm := transTmplFuncs(svc, services)
+			fm := transTmplFuncs(data)
 			fm["mapQueryDecodeData"] = mapQueryDecodeData
 			sections = append(sections, &codegen.SectionTemplate{
 				Name:    "multipart-request-decoder",
@@ -164,7 +164,7 @@ func serverEncodeDecodeFile(svc *expr.HTTPServiceExpr, services *ServicesData) *
 			sections = append(sections, &codegen.SectionTemplate{
 				Name:    "error-encoder",
 				Source:  httpTemplates.Read(errorEncoderT, responseP, headerConversionP),
-				FuncMap: transTmplFuncs(svc, services),
+				FuncMap: transTmplFuncs(data),
 				Data:    e,
 			})
 		}
@@ -186,10 +186,10 @@ func serverEncodeDecodeFile(svc *expr.HTTPServiceExpr, services *ServicesData) *
 	return &codegen.File{Path: path, SectionTemplates: sections}
 }
 
-func transTmplFuncs(s *expr.HTTPServiceExpr, services *ServicesData) map[string]any {
+func transTmplFuncs(data *ServiceData) map[string]any {
 	return map[string]any{
 		"goTypeRef": func(dt expr.DataType) string {
-			return services.Get(s.Name()).Scope.GoTypeRef(&expr.AttributeExpr{Type: dt})
+			return data.Scope.GoTypeRef(&expr.AttributeExpr{Type: dt})
 		},
 		"isAliased": func(dt expr.DataType) bool {
 			_, ok := dt.(expr.UserType)

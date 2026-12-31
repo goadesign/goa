@@ -1,3 +1,4 @@
+{{/* import locals transport: val */ -}}
 {{- /*
    Generate array transform supporting pointer-to-slice targets.
    When TargetPtr is true, allocate a local slice variable and assign its

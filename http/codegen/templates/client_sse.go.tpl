@@ -1,3 +1,8 @@
+{{/* import locals transport:
+body byts cookie ctx dataContent dataLines err event eventContent eventData field hasData
+hasEvent hasID hasRetry i idContent line projected respBody result retryContent s validRetry
+value view viewed
+*/ -}}
 {{/*
 client_sse.go.tpl writes the HTTP client stream for one SSE endpoint. The plan
 provides the exact data and retry types used to rebuild each service result.

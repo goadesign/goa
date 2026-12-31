@@ -36,6 +36,14 @@ func planJSONRPCFileImports(
 	clientPath := path.Join(base, "client")
 	serverPath := path.Join(base, "server")
 
+	// Reserve names from the native JSON-RPC templates alongside the names
+	// already reserved by the shared HTTP codecs.
+	for _, output := range []*codegen.GeneratedPackage{client, server} {
+		if err := output.ReserveImportLocals(jsonrpcImportLocals()["transport"]...); err != nil {
+			return err
+		}
+	}
+
 	if err := service.recordFileImports(client, path.Join(clientPath, "client.go"), jsonRPCClientImports(service.jsonRPCServiceFacts), nil); err != nil {
 		return err
 	}

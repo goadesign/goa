@@ -1,3 +1,4 @@
+{{/* import locals transport: body encoderFn err mw p r v */ -}}
 {{ printf "%s returns an encoder to encode the multipart request for the %q service %q endpoint." .InitDeclaration.Name .ServiceName .MethodName | comment }}
 func {{ .InitDeclaration.Name }}(encoderFn {{ .FuncDeclaration.Name }}) func(r *http.Request) goahttp.Encoder {
 	return func(r *http.Request) goahttp.Encoder {

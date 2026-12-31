@@ -1,3 +1,4 @@
+{{/* import locals transport: ctxErr err message resp s */ -}}
 
 func (s *{{ .Declaration.Name }}) Close() error {
 {{- if eq .Type "client" }}

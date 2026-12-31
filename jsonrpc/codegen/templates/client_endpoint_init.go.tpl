@@ -1,3 +1,7 @@
+{{/* import locals transport:
+body c closeErr contentType contentTypeErr ctx decodeResponse encodeRequest endpoint err
+mediaType parseErr readErr req requestID resp v
+*/ -}}
 {{- $retry := and .Method.Idempotent (eq .Method.StreamKind 1) (not .Method.SkipRequestBodyEncodeDecode) (not (isSSEEndpoint .)) }}
 {{- if .IsJSONRPCNotification }}
 {{ printf "%s returns an endpoint that sends JSON-RPC notifications to the %s service %s method." .EndpointInit .ServiceName .Method.Name | comment }}

@@ -144,6 +144,11 @@ func planGRPCImports(generation *codegen.Generation, plan *Plan) error {
 		protobufPath := path.Join(generation.GenPkg(), "grpc", pathName, pbPkgName)
 		client := generation.Package(clientPath)
 		server := generation.Package(serverPath)
+		for _, output := range []*codegen.GeneratedPackage{client, server} {
+			if err := output.ReserveImportLocals(grpcImportLocals()["transport"]...); err != nil {
+				return err
+			}
+		}
 		protobufImport := codegen.NewImport(pathName+"pb", protobufPath)
 		allReferences := grpcEndpointAttributes(service.GRPCEndpoints...)
 		errorReferences := grpcErrorAttributes(service.GRPCEndpoints...)
@@ -529,6 +534,9 @@ func planGRPCExampleImports(generation *codegen.Generation, plan *Plan, root *ex
 		if err != nil {
 			return err
 		}
+		if err := serverPackage.ReserveImportLocals(grpcImportLocals()["example server"]...); err != nil {
+			return err
+		}
 		serverImports := grpcFileImportInput{required: []*codegen.ImportSpec{
 			codegen.SimpleImport("context"),
 			codegen.SimpleImport("fmt"),
@@ -569,6 +577,9 @@ func planGRPCExampleImports(generation *codegen.Generation, plan *Plan, root *ex
 		clientPath := path.Join(rootPath, "cmd", server.Dir+"-cli")
 		clientPackage, err := generation.ClaimOutputPackage(clientPath, path.Join("cmd", server.Dir+"-cli"))
 		if err != nil {
+			return err
+		}
+		if err := clientPackage.ReserveImportLocals(grpcImportLocals()["example client"]...); err != nil {
 			return err
 		}
 		clientImports := grpcFileImportInput{required: []*codegen.ImportSpec{

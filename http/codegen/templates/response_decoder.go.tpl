@@ -1,3 +1,6 @@
+{{/* import locals transport:
+b body closeErr decoder en err p readErr res resp responseBody restoreBody tmp view vres
+*/ -}}
 {{ printf "%s returns a decoder for responses returned by the %s %s endpoint. restoreBody controls whether the response body should be restored after having been read." .ResponseDecoderDeclaration.Name .ServiceName .Method.Name | comment }}
 {{- if .Errors }}
 {{ printf "%s may return the following errors:" .ResponseDecoderDeclaration.Name | comment }}

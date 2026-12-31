@@ -14,6 +14,7 @@ import (
 	"text/template"
 
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/transformtemplate"
 )
 
 type (
@@ -68,9 +69,9 @@ func init() {
 		"transformAttribute":  transformAttribute,
 		"transformHelperName": TransformHelperName,
 	}
-	transformGoArrayT = template.Must(template.New("transformGoArray").Funcs(fm).Parse(codegenTemplates.Read(transformGoArrayTmplName)))
-	transformGoMapT = template.Must(template.New("transformGoMap").Funcs(fm).Parse(codegenTemplates.Read(transformGoMapTmplName)))
-	transformGoUnionT = template.Must(template.New("transformGoUnion").Funcs(fm).Parse(codegenTemplates.Read(transformGoUnionTmplName)))
+	transformGoArrayT = template.Must(template.New("transformGoArray").Funcs(fm).Parse(transformtemplate.Read(transformGoArrayTmplName)))
+	transformGoMapT = template.Must(template.New("transformGoMap").Funcs(fm).Parse(transformtemplate.Read(transformGoMapTmplName)))
+	transformGoUnionT = template.Must(template.New("transformGoUnion").Funcs(fm).Parse(transformtemplate.Read(transformGoUnionTmplName)))
 }
 
 // original returns the caller expression that was copied into the plan.

@@ -1,3 +1,4 @@
+{{/* import locals transport: key val */ -}}
 {{- if .TargetPtr -}}
 {{- $m := printf "m%s" .LoopVar -}}
 {{ $m }} := make(map[{{ .KeyTypeRef }}]{{ .ElemTypeRef }}, len({{ .SourceVar }}))

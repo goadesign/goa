@@ -1,3 +1,7 @@
+{{/* import locals transport:
+b body character data encoder err head headStr key keyStr ok p pStr pass req text user v val
+valStr value valueStr values
+*/ -}}
 {{- $returnsID := and .IsJSONRPC (not .IsJSONRPCNotification) }}
 {{- $usesPayload := or (not .IsJSONRPC) .Payload.Request.ClientBody .Payload.Request.Headers .Payload.Request.Cookies .Payload.Request.QueryParams .BasicScheme }}
 {{- with .JSONRPCRequestID }}

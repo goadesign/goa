@@ -1,3 +1,4 @@
+{{/* import locals transport: ctx md message ok payload v value valueStr */ -}}
 {{ printf "%s encodes requests sent to %s %s endpoint." .ClientEncodeDeclaration.Name .ServiceName .Method.Name | comment }}
 func {{ .ClientEncodeDeclaration.Name }}(ctx context.Context, v any, md *metadata.MD) (any, error) {
 	payload, ok := v.({{ .ClientPayloadRef }})

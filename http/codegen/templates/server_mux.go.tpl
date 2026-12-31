@@ -1,3 +1,4 @@
+{{/* import locals example server: mux */ -}}
 
 	// Build the service HTTP request multiplexer and mount debug and profiler
 	// endpoints in debug mode.

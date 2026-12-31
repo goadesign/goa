@@ -1,3 +1,8 @@
+{{/* import locals transport:
+body ctx data decodeErr decoder err eventID eventRetry eventType hasEventID hasEventRetry
+hasEventType message notification nullID ok params parseErr parsed resp response result s
+serviceErr serviceErrorBody serviceErrorName value zero
+*/ -}}
 {{- $checksNullID := false }}
 {{- range .Errors }}
 	{{- if or (eq .StatusCode "-32700") (eq .StatusCode "-32600") }}

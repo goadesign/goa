@@ -1,3 +1,7 @@
+{{/* import locals transport:
+body ctx data decodeParams decoder en encoder endpoint err errhandler mux named outputWriter
+params r req res response strm v viewedRes w
+*/ -}}
 {{ printf "%s creates a JSON-RPC handler which calls the %q service %q endpoint." .HandlerInit .ServiceName .Method.Name | comment }}
 func {{ .HandlerInit }}(
 	endpoint goa.Endpoint,

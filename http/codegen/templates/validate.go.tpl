@@ -1,3 +1,4 @@
+{{/* import locals transport: body err */ -}}
 {{ printf "%s runs the validations defined on %s" .ValidatorDeclaration.Name .Name | comment }}
 func {{ .ValidatorDeclaration.Name }}(body {{ .Ref }}) (err error) {
 	{{ .ValidateDef }}

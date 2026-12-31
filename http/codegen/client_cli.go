@@ -91,8 +91,10 @@ func clientCLIFiles(data *ServicesData) []*codegen.File {
 				Configurer:  sd.ClientConnConfigurerDeclaration,
 			}
 
-			for _, e := range sd.Endpoints {
-				sub := buildSubcommandData(data, sd, e)
+			file := filepath.Join(codegen.Gendir, data.dir(), sd.Service.PathName, "client", "cli.go")
+			client := serviceDataForOutput(sd, data, generatedFileOutputPackage(data, file))
+			for _, e := range client.Endpoints {
+				sub := buildSubcommandData(data, client, e)
 				command.Subcommands = append(command.Subcommands, sub)
 				command.CommandData.Subcommands = append(command.CommandData.Subcommands, sub.SubcommandData)
 			}

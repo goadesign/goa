@@ -1,9 +1,9 @@
 // DecodeOptionalUnionRequest returns a decoder for requests sent to the params
 // optional_union endpoint.
-func DecodeOptionalUnionRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.Decoder) func(*http.Request, *jsonrpc.RawRequest) (*params.OptionalUnionPayload, error) {
-	return func(r *http.Request, req *jsonrpc.RawRequest) (*params.OptionalUnionPayload, error) {
+func DecodeOptionalUnionRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.Decoder) func(*http.Request, *jsonrpc.RawRequest) (*params2.OptionalUnionPayload, error) {
+	return func(r *http.Request, req *jsonrpc.RawRequest) (*params2.OptionalUnionPayload, error) {
 		r.Body = io.NopCloser(bytes.NewReader(req.Params))
-		var payload *params.OptionalUnionPayload
+		var payload *params2.OptionalUnionPayload
 		var (
 			body *OptionalRequestValueRequestBody
 			err  error

@@ -812,6 +812,9 @@ func planExampleFileImports(transport, application *Plan, root *example.Root) er
 		if err != nil {
 			return err
 		}
+		if err := serverOutput.ReserveImportLocals(httpImportLocals()["example server"]...); err != nil {
+			return err
+		}
 		fixed := []*codegen.ImportSpec{
 			codegen.SimpleImport("context"),
 			codegen.SimpleImport("net/http"),
@@ -889,6 +892,9 @@ func planExampleFileImports(transport, application *Plan, root *example.Root) er
 			path.Join("cmd", server.Dir+"-cli"),
 		)
 		if err != nil {
+			return err
+		}
+		if err := clientOutput.ReserveImportLocals(httpImportLocals()["example client"]...); err != nil {
 			return err
 		}
 		fixed = []*codegen.ImportSpec{
@@ -1378,6 +1384,10 @@ func planImports(generation *codegen.Generation, transport transportKind, plans 
 				generation.Package(clientPath),
 				generation.Package(serverPath),
 			} {
+				// JSON-RPC uses the shared HTTP codec templates too.
+				if err := outputPackage.ReserveImportLocals(httpImportLocals()["transport"]...); err != nil {
+					return err
+				}
 				side := "server"
 				if index == 0 {
 					side = "client"
@@ -1421,9 +1431,7 @@ func planImports(generation *codegen.Generation, transport transportKind, plans 
 								continue
 							}
 							for _, parameter := range *expr.AsObject(parameters.Attribute().Type) {
-								if custom, _ := codegen.GetMetaType(parameter.Attribute); custom != "" {
-									definitions = append(definitions, parameter.Attribute)
-								}
+								definitions = append(definitions, WireAttribute(parameter.Attribute))
 							}
 						}
 					}

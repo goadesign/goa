@@ -1,3 +1,4 @@
+{{/* import locals example client: ctx debug doer host scheme stdout timeout */ -}}
 func do{{ .FuncSuffix }}(ctx context.Context, scheme, host string, timeout int, debug bool, stdout io.Writer) error {
 	var (
 		doer goahttp.Doer
