@@ -365,7 +365,7 @@ func (p *TransformProgram) PlanWithLayouts(source, target *expr.AttributeExpr, p
 	if p == nil {
 		return nil, fmt.Errorf("transform program must not be nil")
 	}
-	if p.hooks.SameHelperDefinition == nil {
+	if p.hooks == nil || p.hooks.SameHelperDefinition == nil {
 		return nil, fmt.Errorf("transform program must define SameHelperDefinition to plan with layouts")
 	}
 	if layouts == nil {

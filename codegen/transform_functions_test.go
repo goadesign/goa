@@ -171,12 +171,14 @@ func TestTransformPlanWithLayoutsRefusesUnknownFacts(t *testing.T) {
 	require.EqualError(t, err, "transform layouts must not be nil")
 	_, err = missing.PlanWithLayouts(attribute, attribute, "", layouts)
 	require.EqualError(t, err, "transform program must not be nil")
-	_, err = undecided.PlanWithLayouts(attribute, attribute, "", layouts)
-	require.EqualError(t, err, "transform program must define SameHelperDefinition to plan with layouts")
+	for _, program := range []*TransformProgram{undecided, {}} {
+		_, err = program.PlanWithLayouts(attribute, attribute, "", layouts)
+		require.EqualError(t, err, "transform program must define SameHelperDefinition to plan with layouts")
+	}
 }
 
 // TestTransformPlanWithLayoutsEndsRecursion checks that planning a recursive
-// type ends when one of its fields has a default that is not equal to itself.
+// type ends even when comparing two uses of it never finds them equal.
 func TestTransformPlanWithLayoutsEndsRecursion(t *testing.T) {
 	node := transformTestFields{"Node": {{"next", "Node"}}}.types(false)["Node"]
 	fields := expr.AsObject(node)
@@ -185,8 +187,27 @@ func TestTransformPlanWithLayoutsEndsRecursion(t *testing.T) {
 		Attribute: &expr.AttributeExpr{Type: expr.Float64, DefaultValue: math.NaN()},
 	})
 	root := &expr.AttributeExpr{Type: &expr.Object{{Name: "node", Attribute: &expr.AttributeExpr{Type: node}}}}
-	plan := transformTestPlanWithLayouts(t, root, root, nil)
-	require.Len(t, plan.helpers, 1)
+	t.Run("default not equal to itself", func(t *testing.T) {
+		plan := transformTestPlanWithLayouts(t, root, root, nil)
+		require.Len(t, plan.helpers, 1)
+	})
+	t.Run("hooks never share", func(t *testing.T) {
+		program, err := NewTransformProgram(&TransformHooks{
+			SameHelperDefinition: func(_, _, _, _ *expr.AttributeExpr) bool {
+				return false
+			},
+		})
+		require.NoError(t, err)
+		plan, err := program.PlanWithLayouts(root, root, "", func() (*GoTypePlan, *GoTypePlan, error) {
+			layout := transformTestLayout(t, root, GoLayoutPolicy{UseDefault: true})
+			return layout, layout, nil
+		})
+		require.NoError(t, err)
+		// The fields node and next each get a function. The one for next calls
+		// itself.
+		require.Len(t, plan.helpers, 2)
+		require.Equal(t, plan.helpers[1].ID, plan.operations[2].calls[0].helper)
+	})
 }
 
 // TestTransformPlanWithLayoutsReadsLayoutsOnDemand checks that a conversion

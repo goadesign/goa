@@ -130,9 +130,11 @@ func transformFunctionFactsEqual(program *TransformProgram, left, right transfor
 
 // transformProgramFactsEqual asks the hooks of a custom program whether two
 // functions have the same conversion inputs. Hooks that do not say must see the
-// same complete attributes.
+// same complete attributes. One pair of attributes is always the same as
+// itself, so a recursive field uses its own function even when the hooks never
+// let two fields share one.
 func transformProgramFactsEqual(program *TransformProgram, left, right transformFunctionFacts) bool {
-	if program == nil {
+	if program == nil || left.source == right.source && left.target == right.target {
 		return true
 	}
 	if program.hooks.SameHelperDefinition == nil {
