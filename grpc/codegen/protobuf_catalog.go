@@ -98,15 +98,16 @@ type (
 	// protobufValidationRecord stores one validation function written to a
 	// client or server package.
 	protobufValidationRecord struct {
-		message     *protobufMessageRecord
-		declaration *codegen.NameDeclaration
-		attribute   *expr.AttributeExpr
-		source      protobufValidationSource
-		side        validateKind
-		targetName  string
-		contextName string
-		uses        []*expr.AttributeExpr
-		data        *ValidationData
+		message        *protobufMessageRecord
+		declaration    *codegen.NameDeclaration
+		attribute      *expr.AttributeExpr
+		source         protobufValidationSource
+		sourceSelected bool
+		side           validateKind
+		targetName     string
+		contextName    string
+		uses           []*expr.AttributeExpr
+		data           *ValidationData
 	}
 
 	// protobufValidationSource records the endpoint value and nested field that
@@ -269,15 +270,6 @@ func (c *protobufPackageCatalog) freezeMessageNames() {
 	for _, record := range c.unions {
 		record.name = c.plan.oneofInterfaceName(record)
 	}
-}
-
-// collectValidation records the validation function needed for attribute and
-// every nested protobuf message it can call.
-func (c *protobufPackageCatalog) collectValidation(attribute *expr.AttributeExpr, side validateKind, source protobufValidationSource, targetName, contextName string) {
-	if c.validationsFrozen {
-		panic("cannot collect a protobuf validator after validators freeze")
-	}
-	c.collectValidationRecursive(attribute, side, source, targetName, contextName, make(map[*protobufValidationRecord]struct{}))
 }
 
 // freezeValidations builds each validation function with the name already
@@ -578,77 +570,11 @@ func (c *protobufPackageCatalog) findUnion(owner *protobufMessageRecord, fieldNa
 	return nil
 }
 
-// collectValidationRecursive records one function per message, set of rules,
-// and client or server package, then visits the nested messages it may call.
-func (c *protobufPackageCatalog) collectValidationRecursive(attribute *expr.AttributeExpr, side validateKind, source protobufValidationSource, targetName, contextName string, seen map[*protobufValidationRecord]struct{}) {
-	switch actual := attribute.Type.(type) {
-	case expr.UserType:
-		if expr.IsPrimitive(actual) || isUncheckedExternalMessage(attribute) {
-			return
-		}
-		policy := codegen.GoLayoutPolicy{Pointer: true}
-		if !codegen.NeedsValidationExcept(actual.Attribute(), policy, isUncheckedExternalMessage) {
-			return
-		}
-		message := c.messageRecord(attribute)
-		if message == nil {
-			panic(fmt.Sprintf("no protobuf declaration collected for validation type %q", actual.Name()))
-		}
-		record := c.findValidation(message, attribute, side, source, targetName, contextName)
-		if record == nil {
-			record = &protobufValidationRecord{
-				message:     message,
-				attribute:   attribute,
-				source:      source,
-				side:        side,
-				targetName:  targetName,
-				contextName: contextName,
-			}
-			c.validators = append(c.validators, record)
-		}
-		c.bindValidationUse(attribute, side, record)
-		if _, ok := seen[record]; ok {
-			return
-		}
-		seen[record] = struct{}{}
-		c.collectValidationRecursive(actual.Attribute(), side, source, targetName, contextName, seen)
-		delete(seen, record)
-	case *expr.Object:
-		for _, named := range *actual {
-			c.collectValidationRecursive(named.Attribute, side, source.field(named.Name), codegen.Goify(named.Name, false), named.Name, seen)
-		}
-	case *expr.Array:
-		c.collectValidationRecursive(actual.ElemType, side, source.arrayElement(), "elem", "elem", seen)
-	case *expr.Map:
-		c.collectValidationRecursive(actual.KeyType, side, source.mapKey(), "key", "key", seen)
-		c.collectValidationRecursive(actual.ElemType, side, source.mapValue(), "val", "val", seen)
-	case *expr.Union:
-		for _, named := range actual.Values {
-			c.collectValidationRecursive(named.Attribute, side, source.unionBranch(named.Name), codegen.Goify(named.Name, false), named.Name, seen)
-		}
-	}
-}
-
 // findMessage returns the message written for the same source type, requested
 // name, and protobuf fields.
 func (c *protobufPackageCatalog) findMessage(identity protobufMessageIdentity) *protobufMessageRecord {
 	for _, record := range c.messages {
 		if sameProtobufMessageIdentity(record.identity, identity) {
-			return record
-		}
-	}
-	return nil
-}
-
-// findValidation returns the existing function that checks the same message
-// rules in the same client or server package.
-func (c *protobufPackageCatalog) findValidation(declaration *protobufMessageRecord, attribute *expr.AttributeExpr, side validateKind, source protobufValidationSource, targetName, contextName string) *protobufValidationRecord {
-	for _, record := range c.validators {
-		if record.message == declaration && record.side == side && sameProtobufValidationSource(record.source, source) && record.targetName == targetName && record.contextName == contextName &&
-			sameProtobufValidationAttribute(record.attribute, attribute, make(map[protobufAttributePair]struct{})) {
-			if compareProtobufValidationSources(source, record.source) < 0 {
-				record.source = source
-			}
 			return record
 		}
 	}
@@ -949,66 +875,6 @@ func sameProtobufWireType(left, right expr.DataType, seen map[protobufAttributeP
 		return true
 	default:
 		panic(fmt.Sprintf("unknown protobuf wire type %T", left))
-	}
-}
-
-// sameProtobufValidationAttribute compares the source types and validation
-// rules without comparing the protobuf message name.
-func sameProtobufValidationAttribute(left, right *expr.AttributeExpr, seen map[protobufAttributePair]struct{}) bool {
-	if left == right {
-		return true
-	}
-	if left == nil || right == nil || !reflect.DeepEqual(left.Validation, right.Validation) ||
-		!reflect.DeepEqual(left.DefaultValue, right.DefaultValue) ||
-		!reflect.DeepEqual(left.Meta["struct:field:type"], right.Meta["struct:field:type"]) {
-		return false
-	}
-	pair := protobufAttributePair{left: left, right: right}
-	if _, ok := seen[pair]; ok {
-		return true
-	}
-	seen[pair] = struct{}{}
-	if left.Type.Kind() != right.Type.Kind() {
-		return false
-	}
-	switch left := left.Type.(type) {
-	case expr.Primitive:
-		return left == right.Type.(expr.Primitive)
-	case expr.UserType:
-		right := right.Type.(expr.UserType)
-		return sameProtobufValidationAttribute(left.Attribute(), right.Attribute(), seen)
-	case *expr.Object:
-		right := right.Type.(*expr.Object)
-		if len(*left) != len(*right) {
-			return false
-		}
-		for index, named := range *left {
-			other := (*right)[index]
-			if named.Name != other.Name || !sameProtobufValidationAttribute(named.Attribute, other.Attribute, seen) {
-				return false
-			}
-		}
-		return true
-	case *expr.Array:
-		right := right.Type.(*expr.Array)
-		return left.NonNullableElems == right.NonNullableElems && sameProtobufValidationAttribute(left.ElemType, right.ElemType, seen)
-	case *expr.Map:
-		right := right.Type.(*expr.Map)
-		return sameProtobufValidationAttribute(left.KeyType, right.KeyType, seen) && sameProtobufValidationAttribute(left.ElemType, right.ElemType, seen)
-	case *expr.Union:
-		right := right.Type.(*expr.Union)
-		if len(left.Values) != len(right.Values) {
-			return false
-		}
-		for index, named := range left.Values {
-			other := right.Values[index]
-			if named.Name != other.Name || !sameProtobufValidationAttribute(named.Attribute, other.Attribute, seen) {
-				return false
-			}
-		}
-		return true
-	default:
-		panic(fmt.Sprintf("unknown protobuf validation type %T", left))
 	}
 }
 
