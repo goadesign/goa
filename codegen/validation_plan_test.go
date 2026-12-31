@@ -441,7 +441,8 @@ func TestValidationPlanChecksOnlyRepresentableNullElements(t *testing.T) {
 }
 
 // TestNeedsValidationChecksEverySiblingCopy verifies that one unconstrained
-// copy of a type does not hide rules on another copy of the same type.
+// copy of a type does not hide rules on another copy of the same type, whether
+// the second copy is beside the first one or below it.
 func TestNeedsValidationChecksEverySiblingCopy(t *testing.T) {
 	minLength := 2
 	child := goTypeTestUserType("Child", &expr.Object{
@@ -470,6 +471,14 @@ func TestNeedsValidationChecksEverySiblingCopy(t *testing.T) {
 				{Name: "second", Attribute: unvalidated},
 			},
 		},
+		{
+			name: "validated copy inside unvalidated copy",
+			fields: &expr.Object{
+				{Name: "outer", Attribute: &expr.AttributeExpr{Type: child.Dup(&expr.AttributeExpr{Type: &expr.Object{
+					{Name: "inner", Attribute: validated},
+				}})}},
+			},
+		},
 	}
 	policy := GoLayoutPolicy{Pointer: true, UseDefault: true, SumType: true}
 	for _, test := range tests {
@@ -478,6 +487,47 @@ func TestNeedsValidationChecksEverySiblingCopy(t *testing.T) {
 			require.True(t, NeedsValidation(attribute, policy))
 		})
 	}
+}
+
+// TestNeedsValidationChecksTypeUnderEachPolicy checks that reading a type where
+// the required field below it cannot be missing does not hide the check needed
+// where that field can be missing.
+func TestNeedsValidationChecksTypeUnderEachPolicy(t *testing.T) {
+	leaf := goTypeTestUserType("Leaf", &expr.Object{
+		{Name: "value", Attribute: &expr.AttributeExpr{Type: expr.String}},
+	})
+	leaf.Attribute().Validation = &expr.ValidationExpr{Required: []string{"value"}}
+	child := goTypeTestUserType("Child", &expr.Object{
+		{Name: "leaf", Attribute: &expr.AttributeExpr{Type: leaf}},
+	})
+	// Goa does not use pointers for the fields of values in a OneOf array.
+	choice := &expr.AttributeExpr{Type: &expr.Union{TypeName: "Choice", Values: []*expr.NamedAttributeExpr{
+		{Name: "children", Attribute: &expr.AttributeExpr{Type: &expr.Array{ElemType: &expr.AttributeExpr{Type: child}}}},
+	}}}
+	policy := GoLayoutPolicy{Pointer: true}
+	require.False(t, NeedsValidation(choice, policy))
+	require.True(t, NeedsValidation(&expr.AttributeExpr{Type: &expr.Object{
+		{Name: "choice", Attribute: choice},
+		{Name: "child", Attribute: &expr.AttributeExpr{Type: child}},
+	}}, policy))
+}
+
+// TestNeedsValidationEntersEachTypeOnce checks that types referring to each
+// other are read once each, not once for every route between them.
+func TestNeedsValidationEntersEachTypeOnce(t *testing.T) {
+	const types = 5
+	checked := 0
+	needed := NeedsValidationExcept(
+		&expr.AttributeExpr{Type: mutuallyReferringTypes(types)[0]},
+		GoLayoutPolicy{Pointer: true},
+		func(*expr.AttributeExpr) bool {
+			checked++
+			return false
+		},
+	)
+	require.False(t, needed)
+	// The root, then for each type its definition, token, and other fields.
+	require.Equal(t, 1+types*(1+1+types-1), checked)
 }
 
 // TestValidationPlanPreservesContainersUnionsAndValidatorBindings verifies all

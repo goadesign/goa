@@ -3,6 +3,7 @@
 package codegen
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -93,30 +94,81 @@ func TestWireCollectionSeparateCopiesWithSharedOrigin(t *testing.T) {
 	}
 }
 
-func TestWireCollectionRevisitsDefinitionAfterAncestorStoppedItsChildren(t *testing.T) {
+// TestWireTypesIncludeCopyBelowItsOriginal checks that a copy of a type is
+// collected and named when it is used only below the type it was copied from.
+func TestWireTypesIncludeCopyBelowItsOriginal(t *testing.T) {
 	ancestor := wireCatalogType("Ancestor", "ancestor", "value", false)
-	copy := expr.DupAtt(&expr.AttributeExpr{Type: ancestor}).Type.(expr.UserType)
-	child := wireCatalogType("Child", "child", "value", false)
-	copy.SetAttribute(&expr.AttributeExpr{Type: &expr.Object{
-		{Name: "child", Attribute: &expr.AttributeExpr{Type: child}},
-	}})
-	middle := &expr.UserTypeExpr{TypeName: "Middle", UID: "middle", AttributeExpr: &expr.AttributeExpr{Type: &expr.Object{
-		{Name: "ancestor", Attribute: &expr.AttributeExpr{Type: copy}},
-	}}}
+	copied := expr.DupAtt(&expr.AttributeExpr{Type: ancestor}).Type.(expr.UserType)
+	childType := wireCatalogType("Child", "child", "value", false)
+	child := &expr.AttributeExpr{Type: childType}
+	copied.SetAttribute(&expr.AttributeExpr{Type: &expr.Object{{Name: "child", Attribute: child}}})
 	ancestor.SetAttribute(&expr.AttributeExpr{Type: &expr.Object{
-		{Name: "middle", Attribute: &expr.AttributeExpr{Type: middle}},
+		{Name: "copy", Attribute: &expr.AttributeExpr{Type: copied}},
 	}})
 	body := &expr.AttributeExpr{Type: &expr.Object{
-		{Name: "first", Attribute: &expr.AttributeExpr{Type: ancestor}},
-		{Name: "second", Attribute: &expr.AttributeExpr{Type: middle}},
+		{Name: "ancestor", Attribute: &expr.AttributeExpr{Type: ancestor}},
 	}}
-	catalog := newWireTypeCatalog()
+	catalog, generation := testWireTypeCatalog(t)
 	catalog.collect(body, wireResponseBody, wireTypePolicy{})
-	found := false
-	for _, record := range catalog.records {
-		if record.identity.preferred == "Child" {
-			found = true
+	linkTestWireTypeCatalog(t, generation, catalog)
+	catalog.applyNames(body, wireResponseBody, wireTypePolicy{})
+	require.NotNil(t, catalog.bindings[child])
+	require.Equal(t, "ChildResponseBody", catalog.bindings[child].name)
+
+	catalog.applyReleasedNames(body, wireTypePolicy{}, wireUnionUse{role: wireResponseBody}, make(map[expr.UserType]struct{}))
+	require.Equal(t, []string{"ChildResponseBody"}, childType.Attribute().Meta["struct:type:name"])
+}
+
+// TestWireTypesNameRecursiveFieldOfViewedBody checks that a field referring
+// back to a body written for one view gets the name of the whole type.
+func TestWireTypesNameRecursiveFieldOfViewedBody(t *testing.T) {
+	node := wireCatalogType("Node", "node", "value", false)
+	next := &expr.AttributeExpr{Type: node}
+	expr.AsObject(node).Set("next", next)
+	body := &expr.AttributeExpr{Type: node}
+	policy := wireTypePolicy{view: "tiny"}
+	catalog, generation := testWireTypeCatalog(t)
+	catalog.collect(body, wireResponseBody, policy)
+	linkTestWireTypeCatalog(t, generation, catalog)
+	require.Len(t, catalog.records, 2)
+	catalog.applyNames(body, wireResponseBody, policy)
+	require.Equal(t, "tiny", catalog.bindings[body].identity.policy.view)
+	require.Empty(t, catalog.bindings[next].identity.policy.view)
+}
+
+// TestWireTypesEnterEachTypeOnce checks that types referring to each other are
+// read once each, not once for every route between them.
+func TestWireTypesEnterEachTypeOnce(t *testing.T) {
+	const count = 5
+	types := make([]*expr.UserTypeExpr, count)
+	for index := range types {
+		name := fmt.Sprintf("Type%d", index)
+		types[index] = wireCatalogType(name, name, "value", false)
+		expr.AsObject(types[index]).Set("choice", &expr.AttributeExpr{Type: &expr.Union{
+			TypeName: name + "Choice",
+			Values:   []*expr.NamedAttributeExpr{{Name: "text", Attribute: &expr.AttributeExpr{Type: expr.String}}},
+		}})
+	}
+	for index, userType := range types {
+		for other, field := range types {
+			if other != index {
+				expr.AsObject(userType).Set(fmt.Sprintf("field%d", other), &expr.AttributeExpr{Type: field})
+			}
 		}
 	}
-	require.True(t, found, "the second occurrence must collect the child skipped beneath its ancestor")
+	body := &expr.AttributeExpr{Type: &expr.Array{ElemType: &expr.AttributeExpr{Type: types[0]}}}
+	policy := wireTypePolicy{}
+	catalog, generation := testWireTypeCatalog(t)
+	catalog.collect(body, wireResponseBody, policy)
+	require.Len(t, catalog.unionOccurrences, count)
+
+	linkTestWireTypeCatalog(t, generation, catalog)
+	catalog.applyReleasedNames(body, policy, wireUnionUse{role: wireResponseBody}, make(map[expr.UserType]struct{}))
+	for index, userType := range types {
+		uses := count - 1
+		if index == 0 {
+			uses++ // the array element
+		}
+		require.Len(t, userType.Attribute().Meta["struct:type:name"], uses, userType.Name())
+	}
 }
