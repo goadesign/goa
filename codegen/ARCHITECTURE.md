@@ -808,6 +808,8 @@ collects complete detached request, response, WebSocket, SSE, error, union,
 constructor, validator, codec, and helper declarations before freeze. The plan
 keeps request and response policy in declaration identity, so one authored
 origin can reuse a record only when the complete emitted wire contract agrees.
+One structural comparison decides both whether two copies share a record and
+which record comes first when different copies request the same name.
 
 HTTP transforms enter the service and wire owners independently. Detached HTTP
 bodies do not carry service package metadata. JSON-RPC consumes the exact HTTP

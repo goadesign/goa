@@ -3,6 +3,8 @@
 package codegen
 
 import (
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,6 +13,13 @@ import (
 	"goa.design/goa/v3/dsl"
 	"goa.design/goa/v3/expr"
 )
+
+// samePrintedText is a design value whose String method hides its contents.
+type samePrintedText string
+
+func (samePrintedText) String() string {
+	return "same"
+}
 
 func TestWireTypeCatalogIdentity(t *testing.T) {
 	request := wireTypePolicy{request: true, pointer: true}
@@ -232,6 +241,179 @@ func TestWireTypeCatalogSharesSelectedResponseBodyType(t *testing.T) {
 		}
 		require.ElementsMatch(t, []string{"SelectedResponseBody", "NestedResponseBody", "ChildResponseBody"}, names)
 	}
+}
+
+// TestWireTypeCatalogNamesVariantsOfOneType checks that HTTP copies of one type
+// with different required fields get the same names in any method order.
+func TestWireTypeCatalogNamesVariantsOfOneType(t *testing.T) {
+	want := map[string][]string{
+		"ChildResponseBody":  nil,
+		"ChildResponseBody2": {"leaf"},
+		"ChildResponseBody3": {"other"},
+	}
+	for _, methods := range [][]string{{"", "leaf", "other"}, {"other", "leaf", ""}} {
+		root := expr.RunDSL(t, func() {
+			child := dsl.Type("Child", func() {
+				dsl.Attribute("leaf", dsl.String, func() {
+					dsl.Meta("struct:field:name", "LeafName")
+					dsl.Meta("struct:field:type", "string")
+				})
+				dsl.Attribute("other", dsl.String)
+			})
+			dsl.Service("things", func() {
+				for _, required := range methods {
+					dsl.Method("show_"+required, func() {
+						dsl.Result(func() {
+							dsl.Attribute("child", child)
+							dsl.Attribute("etag", dsl.String)
+						})
+						dsl.HTTP(func() {
+							dsl.GET("/" + required)
+							dsl.Response(dsl.StatusOK, func() {
+								dsl.Header("etag")
+								if required != "" {
+									dsl.Body("child", func() {
+										dsl.Required(required)
+									})
+								}
+							})
+						})
+					})
+				}
+			})
+		})
+
+		data := linkedHTTPPlanForRoot(t, root).services.Get("things")
+		for _, catalog := range []*wireTypeCatalog{data.serverWireTypes, data.clientWireTypes} {
+			got := make(map[string][]string)
+			for _, record := range catalog.records {
+				if record.identity.sourceID != "Child" {
+					continue
+				}
+				got[record.name] = nil
+				if validation := record.identity.attribute.Type.(expr.UserType).Attribute().Validation; validation != nil {
+					got[record.name] = validation.Required
+				}
+			}
+			require.Equal(t, want, got)
+		}
+	}
+}
+
+// TestWireTypeCatalogSeparatesEqualUIDOrigins checks that two copies of one type
+// stay separate when a field uses different declarations that share an ID and
+// fields. Their names must not depend on which copy is collected first.
+func TestWireTypeCatalogSeparatesEqualUIDOrigins(t *testing.T) {
+	holding := func(child expr.UserType) *expr.AttributeExpr {
+		return &expr.AttributeExpr{Type: &expr.UserTypeExpr{
+			AttributeExpr: wireCatalogContainer(child),
+			TypeName:      "Holder",
+			UID:           "holder",
+		}}
+	}
+	first := holding(wireCatalogType("First", "shared", "value", true))
+	second := holding(wireCatalogType("Second", "shared", "value", true))
+	for _, bodies := range [][]*expr.AttributeExpr{{first, second}, {second, first}} {
+		catalog, generation := testWireTypeCatalog(t)
+		for _, body := range bodies {
+			catalog.collect(WireAttribute(body), wireRequestBody, wireTypePolicy{})
+		}
+		linkTestWireTypeCatalog(t, generation, catalog)
+
+		fields := make(map[string]string)
+		for _, record := range catalog.records {
+			if record.identity.sourceID == "holder" {
+				fields[record.name] = firstWireUserType(&expr.AttributeExpr{
+					Type: expr.AsObject(record.identity.attribute.Type),
+				}).Type.Name()
+			}
+		}
+		require.Equal(t, map[string]string{"Holder": "First", "Holder2": "Second"}, fields)
+	}
+
+	// Two declarations with one ID and one name cannot be ordered.
+	catalog, _ := testWireTypeCatalog(t)
+	catalog.collect(WireAttribute(first), wireRequestBody, wireTypePolicy{})
+	catalog.collect(WireAttribute(holding(wireCatalogType("First", "shared", "value", true))), wireRequestBody, wireTypePolicy{})
+	require.ErrorContains(t, catalog.Declare(), "cannot deterministically order")
+}
+
+// TestWireTypeCatalogOrdersTypeAndResultTypeWithOneID checks that a type and a
+// result type with the same ID, name, and fields get the same Go names whatever
+// order they are collected in.
+func TestWireTypeCatalogOrdersTypeAndResultTypeWithOneID(t *testing.T) {
+	plain := wireCatalogType("Shared", "Shared", "value", true)
+	result := &expr.ResultTypeExpr{
+		UserTypeExpr: wireCatalogType("Shared", "Shared", "value", true),
+		Identifier:   "Shared",
+	}
+	for _, types := range [][]expr.UserType{{plain, result}, {result, plain}} {
+		catalog, generation := testWireTypeCatalog(t)
+		for _, userType := range types {
+			catalog.collect(&expr.AttributeExpr{Type: userType}, wireResponseBody, wireTypePolicy{})
+		}
+		linkTestWireTypeCatalog(t, generation, catalog)
+
+		names := make(map[string]string)
+		for _, record := range catalog.records {
+			names[record.name] = record.identity.resultID
+		}
+		require.Equal(t, map[string]string{"Shared": "", "Shared2": "Shared"}, names)
+	}
+}
+
+// TestCompareWireValues checks that design values have one order in both
+// directions, whatever their addresses are and whatever they print.
+func TestCompareWireValues(t *testing.T) {
+	text := func(value string) *string {
+		return &value
+	}
+	for _, tc := range []struct {
+		name        string
+		left, right any
+		want        int
+	}{
+		{"missing value first", nil, "a", -1},
+		{"different types", 1, int64(1), -1},
+		{"integers", 2, 10, -1},
+		{"nested types", []any{1}, []any{1.5}, -1},
+		{"shorter list first", []any{"a"}, []any{"a", "b"}, -1},
+		{"pointers to equal text", text("a"), text("a"), 0},
+		{"named text with a String method", samePrintedText("a"), samePrintedText("b"), -1},
+		{"map values", map[string]any{"x": 1, "y": 2}, map[string]any{"x": 1, "y": 3}, -1},
+		{"map keys that are pointers", map[*string]string{text("k"): "a"}, map[*string]string{text("k"): "b"}, -1},
+		{"equal maps with pointer keys", map[*string]string{text("k"): "a"}, map[*string]string{text("k"): "a"}, 0},
+		{"validation", (*expr.ValidationExpr)(nil), &expr.ValidationExpr{Required: []string{"a"}}, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, compareWireValues(reflect.ValueOf(tc.left), reflect.ValueOf(tc.right)))
+			require.Equal(t, -tc.want, compareWireValues(reflect.ValueOf(tc.right), reflect.ValueOf(tc.left)))
+		})
+	}
+}
+
+// TestCompareWireValuesWithOneTypeName checks that values sort the same way
+// from any starting order when different Go types print the same name.
+func TestCompareWireValuesWithOneTypeName(t *testing.T) {
+	first := func(value string) any {
+		type key string
+		return key(value)
+	}
+	second := func(value string) any {
+		type key string
+		return key(value)
+	}
+	a := []any{first("a"), "3"}
+	b := []any{first("b"), "1"}
+	c := []any{second("c"), "2"}
+	want := [][]any{a, b, c}
+	for _, values := range [][][]any{{a, b, c}, {a, c, b}, {b, a, c}, {b, c, a}, {c, a, b}, {c, b, a}} {
+		slices.SortFunc(values, func(left, right []any) int {
+			return compareWireValues(reflect.ValueOf(left), reflect.ValueOf(right))
+		})
+		require.Equal(t, want, values)
+	}
+	require.Zero(t, compareWireValues(reflect.ValueOf(first("a")), reflect.ValueOf(second("a"))))
 }
 
 func TestWireTypeCatalogSuffixesReleasedNameAfterPackageCollision(t *testing.T) {

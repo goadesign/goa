@@ -163,6 +163,7 @@ type (
 	// wireTypeRecord stores one generated type and its optional functions.
 	wireTypeRecord struct {
 		identity         wireTypeIdentity
+		nameOrder        wireNameOrder
 		declaration      *codegen.NameDeclaration
 		validator        *codegen.NameDeclaration
 		nestedValidator  *codegen.NameDeclaration
@@ -229,6 +230,14 @@ type (
 		right *expr.AttributeExpr
 	}
 
+	// wireComparison compares the definitions of two HTTP types.
+	wireComparison struct {
+		seen map[wireAttributePair]struct{}
+		// unordered is true after finding a difference that the design gives no
+		// stable way to order, such as two declarations with one ID and name.
+		unordered bool
+	}
+
 	// wireNameOrder contains designed values used to choose stable suffixes when
 	// several declarations ask for the same Go name.
 	wireNameOrder struct {
@@ -248,6 +257,9 @@ type (
 		defaults            bool
 		conversion          string
 		location            codegen.TransformHelperDefinitionLocation
+		// definition is the position of a type among those that match in every
+		// field above but differ in validation, default values, or metadata.
+		definition int
 	}
 
 	// wireAttributeScope chooses the Go type name for each copied HTTP field.
@@ -349,12 +361,13 @@ func (c *wireTypeCatalog) Declare() error {
 		return fmt.Errorf("HTTP type declarations require a generated package")
 	}
 	c.planNestedValidators()
+	c.orderRecords()
 	for _, record := range c.records {
 		record.declaration = codegen.NewPreferredName(
 			codegen.NameType,
 			record.preferredName(),
 			codegen.ExportedName,
-			record.identity.order(wireNameType),
+			record.order(wireNameType),
 		)
 		if err := c.pkg.DeclareName(record.declaration); err != nil {
 			return err
@@ -365,7 +378,7 @@ func (c *wireTypeCatalog) Declare() error {
 				record.declaration,
 				"Validate",
 				"",
-				record.identity.order(wireNameValidator),
+				record.order(wireNameValidator),
 			)
 			if err != nil {
 				return err
@@ -377,7 +390,7 @@ func (c *wireTypeCatalog) Declare() error {
 					record.declaration,
 					"validate",
 					"",
-					record.identity.order(wireNameNestedValidator),
+					record.order(wireNameNestedValidator),
 				)
 				if err != nil {
 					return err
@@ -391,7 +404,7 @@ func (c *wireTypeCatalog) Declare() error {
 				record.declaration,
 				"New",
 				"",
-				record.identity.order(wireNameConstructor),
+				record.order(wireNameConstructor),
 			)
 			if err != nil {
 				return err
@@ -712,9 +725,9 @@ func (c *wireTypeCatalog) declareTransformHelper(helper *wireTransformHelperReco
 // function's parameter or result type.
 func (i wireTransformTypeIdentity) orderKey() string {
 	if i.wire != nil {
-		order := i.wire.identity.order(wireNameType)
+		order := i.wire.order(wireNameType)
 		return fmt.Sprintf(
-			"wire:%q:%d:%q:%q:%q:%d:%q:%t:%t:%t:%t",
+			"wire:%q:%d:%q:%q:%q:%d:%q:%t:%t:%t:%t:%d",
 			order.source,
 			order.role,
 			order.preferred,
@@ -726,6 +739,7 @@ func (i wireTransformTypeIdentity) orderKey() string {
 			order.pointer,
 			order.arrayElementPointer,
 			order.defaults,
+			order.definition,
 		)
 	}
 	return fmt.Sprintf(
@@ -1428,6 +1442,32 @@ func (r *wireTypeRecord) preferredName() string {
 	return r.identity.preferred
 }
 
+// orderRecords decides which record comes first when several ask for the same
+// Go name. Records that match in every designed name and shape are ordered by
+// their complete definitions.
+func (c *wireTypeCatalog) orderRecords() {
+	groups := make(map[wireNameOrder][]*wireTypeRecord)
+	for _, record := range c.records {
+		record.nameOrder = record.identity.nameOrder()
+		groups[record.nameOrder] = append(groups[record.nameOrder], record)
+	}
+	for _, group := range groups {
+		compare := func(left, right *wireTypeRecord) int {
+			order, _ := compareWireDefinitions(left.identity, right.identity)
+			return order
+		}
+		slices.SortFunc(group, compare)
+		for index, record := range group[1:] {
+			// Records without a stable order keep one position so declaring
+			// their names reports the conflict.
+			record.nameOrder.definition = group[index].nameOrder.definition
+			if compare(group[index], record) != 0 {
+				record.nameOrder.definition++
+			}
+		}
+	}
+}
+
 // findOrAppend reuses a record with the same generated type definition or adds
 // a new record.
 func (c *wireTypeCatalog) findOrAppend(identity wireTypeIdentity) *wireTypeRecord {
@@ -2075,23 +2115,35 @@ func wireTypeIdentitiesEqual(left, right wireTypeIdentity) bool {
 	if left.sourceID != right.sourceID || left.resultID != right.resultID || left.role != right.role || left.preferred != right.preferred || left.unionUse != right.unionUse || !wireTypePoliciesEqual(left.policy, right.policy) {
 		return false
 	}
-	if left.sourceID != "" {
-		leftType := left.attribute.Type.(expr.UserType)
-		rightType := right.attribute.Type.(expr.UserType)
-		return wireAttributesEqual(leftType.Attribute(), rightType.Attribute(), make(map[wireAttributePair]struct{}))
-	}
-	if leftType, ok := left.attribute.Type.(expr.UserType); ok {
-		rightType, ok := right.attribute.Type.(expr.UserType)
-		return ok && wireAttributesEqual(leftType.Attribute(), rightType.Attribute(), make(map[wireAttributePair]struct{}))
-	}
-	return wireAttributesEqual(left.attribute, right.attribute, make(map[wireAttributePair]struct{}))
+	_, same := compareWireDefinitions(left, right)
+	return same
 }
 
-// order returns the designed values used to choose a stable suffix when several
-// HTTP declarations ask for the same Go name.
-func (i wireTypeIdentity) order(kind wireNameKind) wireNameOrder {
+// compareWireDefinitions orders two types by the facts that change their
+// generated fields or validation function, and reports whether they share one
+// Go type. Two different types compare as zero when the design gives no stable
+// way to order them.
+func compareWireDefinitions(left, right wireTypeIdentity) (order int, same bool) {
+	// A type and a result type can have the same ID.
+	if order := cmp.Compare(left.resultID, right.resultID); order != 0 {
+		return order, false
+	}
+	comparison := &wireComparison{seen: make(map[wireAttributePair]struct{})}
+	leftType, leftNamed := left.attribute.Type.(expr.UserType)
+	rightType, rightNamed := right.attribute.Type.(expr.UserType)
+	if leftNamed && rightNamed {
+		order = comparison.attributes(leftType.Attribute(), rightType.Attribute())
+	} else {
+		order = comparison.attributes(left.attribute, right.attribute)
+	}
+	return order, order == 0 && !comparison.unordered
+}
+
+// nameOrder returns the designed values used to choose a stable suffix when
+// several HTTP types ask for the same Go name.
+func (i wireTypeIdentity) nameOrder() wireNameOrder {
 	return wireNameOrder{
-		kind:                kind,
+		kind:                wireNameType,
 		api:                 i.api,
 		source:              i.sourceID + i.resultID,
 		role:                uint8(i.role),
@@ -2105,6 +2157,14 @@ func (i wireTypeIdentity) order(kind wireNameKind) wireNameOrder {
 		arrayElementPointer: i.policy.arrayElementPointer,
 		defaults:            i.policy.useDefault,
 	}
+}
+
+// order returns the name order for the type or one of its functions. Declare
+// must call orderRecords first.
+func (r *wireTypeRecord) order(kind wireNameKind) wireNameOrder {
+	order := r.nameOrder
+	order.kind = kind
+	return order
 }
 
 // ComparePackageName orders HTTP declarations from designed values so memory
@@ -2128,6 +2188,7 @@ func (o wireNameOrder) ComparePackageName(other codegen.PackageNameOrder) int {
 		cmp.Compare(boolOrder(o.defaults), boolOrder(right.defaults)),
 		cmp.Compare(o.conversion, right.conversion),
 		o.location.Compare(right.location),
+		cmp.Compare(o.definition, right.definition),
 	} {
 		if compared != 0 {
 			return compared
@@ -2153,75 +2214,178 @@ func wireTypePoliciesEqual(left, right wireTypePolicy) bool {
 	return left == right
 }
 
-// wireAttributesEqual compares the designed facts that change a generated type
-// or its validation function. It handles types that refer back to themselves.
-func wireAttributesEqual(left, right *expr.AttributeExpr, seen map[wireAttributePair]struct{}) bool {
+// attributes orders two attributes by the designed facts that change a
+// generated type or its validation function. It handles types that refer back
+// to themselves.
+func (c *wireComparison) attributes(left, right *expr.AttributeExpr) int {
 	if left == right {
-		return true
+		return 0
 	}
 	pair := wireAttributePair{left: left, right: right}
-	if _, ok := seen[pair]; ok {
-		return true
+	if _, ok := c.seen[pair]; ok {
+		return 0
 	}
-	seen[pair] = struct{}{}
-	if !reflect.DeepEqual(left.DefaultValue, right.DefaultValue) || !reflect.DeepEqual(left.Validation, right.Validation) || !wireMetadataEqual(left.Meta, right.Meta) {
-		return false
+	c.seen[pair] = struct{}{}
+	if order := cmp.Or(
+		cmp.Compare(left.Type.Kind(), right.Type.Kind()),
+		c.values(left.Validation, right.Validation),
+		c.values(left.DefaultValue, right.DefaultValue),
+		c.metadata(left.Meta, right.Meta),
+	); order != 0 {
+		return order
 	}
 	switch ltype := left.Type.(type) {
+	case *expr.ResultTypeExpr:
+		rtype := right.Type.(*expr.ResultTypeExpr)
+		if order := cmp.Or(cmp.Compare(ltype.Identifier, rtype.Identifier), cmp.Compare(ltype.Name(), rtype.Name())); order != 0 {
+			return order
+		}
+		return c.attributes(ltype.Attribute(), rtype.Attribute())
 	case expr.UserType:
-		rtype, ok := right.Type.(expr.UserType)
-		if !ok {
-			return false
+		rtype := right.Type.(expr.UserType)
+		if lorigin, rorigin := ltype.Origin(), rtype.Origin(); lorigin != rorigin {
+			if order := cmp.Or(cmp.Compare(lorigin.ID(), rorigin.ID()), cmp.Compare(lorigin.Name(), rorigin.Name())); order != 0 {
+				return order
+			}
+			c.unordered = true
 		}
-		if lresult, ok := ltype.(*expr.ResultTypeExpr); ok {
-			rresult, ok := rtype.(*expr.ResultTypeExpr)
-			return ok && lresult.Identifier == rresult.Identifier && lresult.Name() == rresult.Name() && wireAttributesEqual(lresult.Attribute(), rresult.Attribute(), seen)
-		}
-		return ltype.Origin() == rtype.Origin() && wireAttributesEqual(ltype.Attribute(), rtype.Attribute(), seen)
+		return c.attributes(ltype.Attribute(), rtype.Attribute())
 	case *expr.Object:
-		rtype, ok := right.Type.(*expr.Object)
-		if !ok || len(*ltype) != len(*rtype) {
-			return false
-		}
-		for index, field := range *ltype {
-			other := (*rtype)[index]
-			if field.Name != other.Name || !wireAttributesEqual(field.Attribute, other.Attribute, seen) {
-				return false
-			}
-		}
-		return true
+		return c.fields(*ltype, *right.Type.(*expr.Object))
 	case *expr.Array:
-		rtype, ok := right.Type.(*expr.Array)
-		return ok && ltype.NonNullableElems == rtype.NonNullableElems && wireAttributesEqual(ltype.ElemType, rtype.ElemType, seen)
+		rtype := right.Type.(*expr.Array)
+		if order := cmp.Compare(boolOrder(ltype.NonNullableElems), boolOrder(rtype.NonNullableElems)); order != 0 {
+			return order
+		}
+		return c.attributes(ltype.ElemType, rtype.ElemType)
 	case *expr.Map:
-		rtype, ok := right.Type.(*expr.Map)
-		return ok && wireAttributesEqual(ltype.KeyType, rtype.KeyType, seen) && wireAttributesEqual(ltype.ElemType, rtype.ElemType, seen)
+		rtype := right.Type.(*expr.Map)
+		if order := c.attributes(ltype.KeyType, rtype.KeyType); order != 0 {
+			return order
+		}
+		return c.attributes(ltype.ElemType, rtype.ElemType)
 	case *expr.Union:
-		rtype, ok := right.Type.(*expr.Union)
-		if !ok || ltype.Name() != rtype.Name() || ltype.GetTypeKey() != rtype.GetTypeKey() || ltype.GetValueKey() != rtype.GetValueKey() || ltype.Flatten != rtype.Flatten || ltype.Untagged != rtype.Untagged || len(ltype.Values) != len(rtype.Values) {
-			return false
+		rtype := right.Type.(*expr.Union)
+		if order := cmp.Or(
+			cmp.Compare(ltype.Name(), rtype.Name()),
+			cmp.Compare(ltype.GetTypeKey(), rtype.GetTypeKey()),
+			cmp.Compare(ltype.GetValueKey(), rtype.GetValueKey()),
+			cmp.Compare(boolOrder(ltype.Flatten), boolOrder(rtype.Flatten)),
+			cmp.Compare(boolOrder(ltype.Untagged), boolOrder(rtype.Untagged)),
+		); order != 0 {
+			return order
 		}
-		for index, branch := range ltype.Values {
-			other := rtype.Values[index]
-			if branch.Name != other.Name || !wireAttributesEqual(branch.Attribute, other.Attribute, seen) {
-				return false
-			}
-		}
-		return true
+		return c.fields(ltype.Values, rtype.Values)
 	default:
-		return left.Type.Kind() == right.Type.Kind() && left.Type.Name() == right.Type.Name()
+		return 0
 	}
 }
 
-// wireMetadataEqual compares design metadata. It ignores the names Goa records
-// when it copies or renames a type because they do not change its Go definition.
-func wireMetadataEqual(left, right expr.MetaExpr) bool {
+// fields orders object fields or OneOf branches in design order.
+func (c *wireComparison) fields(left, right []*expr.NamedAttributeExpr) int {
+	return slices.CompareFunc(left, right, func(left, right *expr.NamedAttributeExpr) int {
+		if order := cmp.Compare(left.Name, right.Name); order != 0 {
+			return order
+		}
+		return c.attributes(left.Attribute, right.Attribute)
+	})
+}
+
+// metadata orders design metadata. It ignores the names Goa records when it
+// copies or renames a type because they do not change its Go definition.
+func (c *wireComparison) metadata(left, right expr.MetaExpr) int {
+	if len(left) == 0 && len(right) == 0 {
+		return 0
+	}
 	left, right = maps.Clone(left), maps.Clone(right)
 	for _, key := range []string{"name:original", "struct:type:name"} {
 		delete(left, key)
 		delete(right, key)
 	}
-	return maps.EqualFunc(left, right, slices.Equal[[]string])
+	if maps.EqualFunc(left, right, slices.Equal[[]string]) {
+		return 0
+	}
+	return c.values(left, right)
+}
+
+// values orders two values written in the design. Values that differ without a
+// stable order, such as two functions, compare as zero and are not the same.
+func (c *wireComparison) values(left, right any) int {
+	if reflect.DeepEqual(left, right) {
+		return 0
+	}
+	order := compareWireValues(reflect.ValueOf(left), reflect.ValueOf(right))
+	if order == 0 {
+		c.unordered = true
+	}
+	return order
+}
+
+// compareWireValues orders two Go values by type and contents. It never uses a
+// memory address or calls a method defined on the value.
+func compareWireValues(left, right reflect.Value) int {
+	if !left.IsValid() || !right.IsValid() {
+		return cmp.Compare(boolOrder(left.IsValid()), boolOrder(right.IsValid()))
+	}
+	// Different types can print the same name. Their contents are still compared
+	// so that the order is the same for any set of values.
+	if order := cmp.Or(
+		cmp.Compare(left.Kind(), right.Kind()),
+		cmp.Compare(left.Type().String(), right.Type().String()),
+		cmp.Compare(left.Type().PkgPath(), right.Type().PkgPath()),
+	); order != 0 {
+		return order
+	}
+	switch left.Kind() {
+	case reflect.Bool:
+		return cmp.Compare(boolOrder(left.Bool()), boolOrder(right.Bool()))
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return cmp.Compare(left.Int(), right.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return cmp.Compare(left.Uint(), right.Uint())
+	case reflect.Float32, reflect.Float64:
+		return cmp.Compare(left.Float(), right.Float())
+	case reflect.String:
+		return cmp.Compare(left.String(), right.String())
+	case reflect.Interface, reflect.Pointer:
+		return compareWireValues(left.Elem(), right.Elem())
+	case reflect.Struct:
+		for index := range min(left.NumField(), right.NumField()) {
+			if order := compareWireValues(left.Field(index), right.Field(index)); order != 0 {
+				return order
+			}
+		}
+		return cmp.Compare(left.NumField(), right.NumField())
+	case reflect.Slice, reflect.Array:
+		for index := range min(left.Len(), right.Len()) {
+			if order := compareWireValues(left.Index(index), right.Index(index)); order != 0 {
+				return order
+			}
+		}
+		return cmp.Compare(left.Len(), right.Len())
+	case reflect.Map:
+		return slices.CompareFunc(sortedWireMap(left), sortedWireMap(right), compareWireMapEntries)
+	default:
+		return 0
+	}
+}
+
+// sortedWireMap returns the key and value of each map entry in a stable order.
+func sortedWireMap(value reflect.Value) [][2]reflect.Value {
+	entries := make([][2]reflect.Value, 0, value.Len())
+	for iterator := value.MapRange(); iterator.Next(); {
+		entries = append(entries, [2]reflect.Value{iterator.Key(), iterator.Value()})
+	}
+	slices.SortFunc(entries, compareWireMapEntries)
+	return entries
+}
+
+// compareWireMapEntries orders two map entries by key and then by value.
+func compareWireMapEntries(left, right [2]reflect.Value) int {
+	if order := compareWireValues(left[0], right[0]); order != 0 {
+		return order
+	}
+	return compareWireValues(left[1], right[1])
 }
 
 // sortedWireAttributes keeps generated Go names stable when object fields are
