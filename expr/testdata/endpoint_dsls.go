@@ -565,6 +565,30 @@ var EndpointPayloadMissingRequired = func() {
 	})
 }
 
+var EndpointMapParamsScalarPayload = func() {
+	Service("Service", func() {
+		Method("Method", func() {
+			Payload(String)
+			HTTP(func() {
+				GET("/")
+				MapParams()
+			})
+		})
+	})
+}
+
+var EndpointMapParamsScalarPayloadAttribute = func() {
+	Service("Service", func() {
+		Method("Method", func() {
+			Payload(String)
+			HTTP(func() {
+				GET("/")
+				MapParams("filter")
+			})
+		})
+	})
+}
+
 var EndpointMapParamsNotMap = func() {
 	Service("Service", func() {
 		Method("Method", func() {

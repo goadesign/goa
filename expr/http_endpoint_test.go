@@ -142,9 +142,17 @@ func TestHTTPEndpointValidation(t *testing.T) {
 		"endpoint-body-as-user-type": {
 			DSL: testdata.EndpointBodyAsUserType,
 		},
+		"endpoint-map-params-scalar-payload": {
+			DSL:   testdata.EndpointMapParamsScalarPayload,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload is not a map`,
+		},
+		"endpoint-map-params-scalar-payload-attribute": {
+			DSL:   testdata.EndpointMapParamsScalarPayloadAttribute,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload has no attribute "filter"`,
+		},
 		"endpoint-map-params-not-map": {
 			DSL:   testdata.EndpointMapParamsNotMap,
-			Error: `service "Service" HTTP endpoint "Method": MapParams is set to an attribute in Payload. But payload has no attribute with type map and name filter`,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload attribute "filter" is not a map`,
 		},
 		"endpoint-map-params-nested-map": {
 			DSL:   testdata.EndpointMapParamsNestedMap,
