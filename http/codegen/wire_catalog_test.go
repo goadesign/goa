@@ -4,6 +4,7 @@ package codegen
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -375,7 +376,7 @@ func TestCompareWireValues(t *testing.T) {
 		{"missing value first", nil, "a", -1},
 		{"different types", 1, int64(1), -1},
 		{"integers", 2, 10, -1},
-		{"nested types", []any{1}, []any{1.5}, 1},
+		{"nested types", []any{1}, []any{1.5}, -1},
 		{"shorter list first", []any{"a"}, []any{"a", "b"}, -1},
 		{"pointers to equal text", text("a"), text("a"), 0},
 		{"named text with a String method", samePrintedText("a"), samePrintedText("b"), -1},
@@ -389,6 +390,30 @@ func TestCompareWireValues(t *testing.T) {
 			require.Equal(t, -tc.want, compareWireValues(reflect.ValueOf(tc.right), reflect.ValueOf(tc.left)))
 		})
 	}
+}
+
+// TestCompareWireValuesWithOneTypeName checks that values sort the same way
+// from any starting order when different Go types print the same name.
+func TestCompareWireValuesWithOneTypeName(t *testing.T) {
+	first := func(value string) any {
+		type key string
+		return key(value)
+	}
+	second := func(value string) any {
+		type key string
+		return key(value)
+	}
+	a := []any{first("a"), "3"}
+	b := []any{first("b"), "1"}
+	c := []any{second("c"), "2"}
+	want := [][]any{a, b, c}
+	for _, values := range [][][]any{{a, b, c}, {a, c, b}, {b, a, c}, {b, c, a}, {c, a, b}, {c, b, a}} {
+		slices.SortFunc(values, func(left, right []any) int {
+			return compareWireValues(reflect.ValueOf(left), reflect.ValueOf(right))
+		})
+		require.Equal(t, want, values)
+	}
+	require.Zero(t, compareWireValues(reflect.ValueOf(first("a")), reflect.ValueOf(second("a"))))
 }
 
 func TestWireTypeCatalogSuffixesReleasedNameAfterPackageCollision(t *testing.T) {

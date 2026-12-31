@@ -2327,8 +2327,14 @@ func compareWireValues(left, right reflect.Value) int {
 	if !left.IsValid() || !right.IsValid() {
 		return cmp.Compare(boolOrder(left.IsValid()), boolOrder(right.IsValid()))
 	}
-	if left.Type() != right.Type() {
-		return cmp.Compare(left.Type().String(), right.Type().String())
+	// Different types can print the same name. Their contents are still compared
+	// so that the order is the same for any set of values.
+	if order := cmp.Or(
+		cmp.Compare(left.Kind(), right.Kind()),
+		cmp.Compare(left.Type().String(), right.Type().String()),
+		cmp.Compare(left.Type().PkgPath(), right.Type().PkgPath()),
+	); order != 0 {
+		return order
 	}
 	switch left.Kind() {
 	case reflect.Bool:
@@ -2344,12 +2350,12 @@ func compareWireValues(left, right reflect.Value) int {
 	case reflect.Interface, reflect.Pointer:
 		return compareWireValues(left.Elem(), right.Elem())
 	case reflect.Struct:
-		for index := range left.NumField() {
+		for index := range min(left.NumField(), right.NumField()) {
 			if order := compareWireValues(left.Field(index), right.Field(index)); order != 0 {
 				return order
 			}
 		}
-		return 0
+		return cmp.Compare(left.NumField(), right.NumField())
 	case reflect.Slice, reflect.Array:
 		for index := range min(left.Len(), right.Len()) {
 			if order := compareWireValues(left.Index(index), right.Index(index)); order != 0 {
