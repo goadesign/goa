@@ -33,6 +33,9 @@ type (
 		metadataPlans map[*expr.MappedAttributeExpr][]*grpcMetadataPlan
 		fileImports   map[string]*codegen.GeneratedImportPlan
 		generation    *codegen.Generation
+		// messageExamples keeps protobuf values separate from service values.
+		// The message may add wrappers to a copy of the same declared type.
+		messageExamples *expr.ExampleGenerator
 	}
 
 	// ServiceData contains the data used to render the code related to a
@@ -696,6 +699,8 @@ func newServicesData(services *service.ServicesData, plan *Plan) *ServicesData {
 		metadataPlans: make(map[*expr.MappedAttributeExpr][]*grpcMetadataPlan),
 		fileImports:   plan.fileImports,
 		generation:    plan.generation,
+
+		messageExamples: expr.NewExampleGenerator(services.Root.API.RandomizerFactory),
 	}
 	data.expressions = make([]*expr.GRPCServiceExpr, len(data.servicePlans))
 	for index, servicePlan := range data.servicePlans {
@@ -932,7 +937,7 @@ func (d *ServicesData) analyze(servicePlan *grpcServicePlan) *ServiceData {
 				TypeName: typeName,
 				TypeRef:  protoBufGoFullTypeRef(requestMessage, sd.PkgName, sd),
 				CLIPlan:  cli.NewProtobufFlagPlan(requestMessage, typeName),
-				Example:  protobufCLIExample(requestMessage, d.Example(requestMessage, payloadIdentity), sd.protobuf.plan),
+				Example:  protobufCLIExample(e.Request, requestMessage, d.messageExample(requestMessage, payloadIdentity), sd.protobuf.plan),
 			})
 		}
 		// pass the metadata as arguments to client CLI args
@@ -1268,31 +1273,40 @@ func addValidation(att *expr.AttributeExpr, sd *ServiceData, req bool) *Validati
 	return sd.protobuf.validation(att, kind)
 }
 
-// protobufCLIExample writes object field names exactly as they appear in the
-// protobuf file. For example, a Goa field named "tenantID" is shown as
-// "tenant_id" in command help.
-func protobufCLIExample(attribute *expr.AttributeExpr, value any, plan *protobufServicePlan) any {
-	return protobufCLIExampleValue(attribute, value, plan, false)
+// messageExample generates a value in the protobuf message's shape.
+func (d *ServicesData) messageExample(message *expr.AttributeExpr, owner expr.ExampleIdentity) any {
+	return message.Example(d.messageExamples.At(owner))
 }
 
-// protobufCLIExampleValue avoids adding the same protobuf object twice while
-// visiting its field. Values inside arrays and maps are converted separately.
-func protobufCLIExampleValue(attribute *expr.AttributeExpr, value any, plan *protobufServicePlan, skipWrapper bool) any {
+// protobufCLIExample renders the request example with protobuf field names.
+// An authored Message example may include the synthetic top-level field. The
+// request design checks the unwrapped form before trying that field, as an
+// authored map may itself contain a key named "field".
+func protobufCLIExample(request, message *expr.AttributeExpr, value any, plan *protobufServicePlan) any {
+	authored := len(message.ExtractUserExamples()) > 0
+	if value != nil && authored && transformrules.IsProtobufWrapper(message) && !request.Type.IsCompatible(value) {
+		var ok bool
+		value, ok = namedExampleValue(value, wrappedField)
+		if !ok {
+			panic("protobuf CLI wrapper example has no field value")
+		}
+	}
+	return protobufCLIExampleValue(message, value, plan, authored)
+}
+
+// protobufCLIExampleValue converts example values to their protobuf JSON shape.
+// Generated examples already contain each protobuf wrapper. Authored examples
+// use service shapes below the request root, so add the wrappers during
+// projection.
+func protobufCLIExampleValue(attribute *expr.AttributeExpr, value any, plan *protobufServicePlan, authored bool) any {
 	if value == nil {
 		return nil
 	}
-	if !skipWrapper && transformrules.IsProtobufWrapper(attribute) {
+	authored = authored || len(attribute.ExtractUserExamples()) > 0
+	if authored && transformrules.IsProtobufWrapper(attribute) {
 		field := transformrules.UnwrapProtobuf(attribute)
-		fieldValue := value
-		if !field.Type.IsCompatible(value) {
-			var ok bool
-			fieldValue, ok = namedExampleValue(value, wrappedField)
-			if !ok {
-				panic("protobuf CLI wrapper example has no field value")
-			}
-		}
 		return map[string]any{
-			plan.sourceFieldName(field): protobufCLIExampleValue(field, fieldValue, plan, true),
+			plan.sourceFieldName(field): protobufCLIExampleValue(field, value, plan, authored),
 		}
 	}
 	if object := expr.AsObject(attribute.Type); object != nil {
@@ -1303,12 +1317,12 @@ func protobufCLIExampleValue(attribute *expr.AttributeExpr, value any, plan *pro
 				continue
 			}
 			if expr.AsUnion(field.Attribute.Type) != nil {
-				for name, branchValue := range protobufCLIExampleValue(field.Attribute, fieldValue, plan, false).(map[string]any) {
+				for name, branchValue := range protobufCLIExampleValue(field.Attribute, fieldValue, plan, authored).(map[string]any) {
 					result[name] = branchValue
 				}
 				continue
 			}
-			result[plan.sourceFieldName(field.Attribute)] = protobufCLIExampleValue(field.Attribute, fieldValue, plan, false)
+			result[plan.sourceFieldName(field.Attribute)] = protobufCLIExampleValue(field.Attribute, fieldValue, plan, authored)
 		}
 		return result
 	}
@@ -1319,7 +1333,7 @@ func protobufCLIExampleValue(attribute *expr.AttributeExpr, value any, plan *pro
 				panic("protobuf CLI example does not identify exactly one untagged union branch")
 			}
 			return map[string]any{
-				plan.sourceFieldName(branch.Attribute): protobufCLIExampleValue(branch.Attribute, value, plan, false),
+				plan.sourceFieldName(branch.Attribute): protobufCLIExampleValue(branch.Attribute, value, plan, authored),
 			}
 		}
 		branchName, ok := namedExampleValue(value, union.GetTypeKey())
@@ -1338,7 +1352,7 @@ func protobufCLIExampleValue(attribute *expr.AttributeExpr, value any, plan *pro
 				continue
 			}
 			return map[string]any{
-				plan.sourceFieldName(branch.Attribute): protobufCLIExampleValue(branch.Attribute, branchValue, plan, false),
+				plan.sourceFieldName(branch.Attribute): protobufCLIExampleValue(branch.Attribute, branchValue, plan, authored),
 			}
 		}
 		panic(fmt.Sprintf("protobuf CLI union example selects unknown branch %q", branchName))
@@ -1350,7 +1364,7 @@ func protobufCLIExampleValue(attribute *expr.AttributeExpr, value any, plan *pro
 		}
 		result := make([]any, items.Len())
 		for index := range items.Len() {
-			result[index] = protobufCLIExampleValue(array.ElemType, items.Index(index).Interface(), plan, false)
+			result[index] = protobufCLIExampleValue(array.ElemType, items.Index(index).Interface(), plan, authored)
 		}
 		return result
 	}
@@ -1361,7 +1375,7 @@ func protobufCLIExampleValue(attribute *expr.AttributeExpr, value any, plan *pro
 		}
 		result := make(map[string]any, entries.Len())
 		for _, key := range entries.MapKeys() {
-			result[fmt.Sprint(key.Interface())] = protobufCLIExampleValue(mapped.ElemType, entries.MapIndex(key).Interface(), plan, false)
+			result[fmt.Sprint(key.Interface())] = protobufCLIExampleValue(mapped.ElemType, entries.MapIndex(key).Interface(), plan, authored)
 		}
 		return result
 	}
@@ -1590,12 +1604,16 @@ func (d *ServicesData) buildInitData(source, target *expr.AttributeExpr, sourceV
 	}
 	var args []*InitArgData
 	if (!proto && !isEmpty(source.Type)) || (proto && !isEmpty(target.Type)) {
+		example := d.messageExample
+		if proto {
+			example = d.Example
+		}
 		args = []*InitArgData{{
 			Name:     sourceVar,
 			Ref:      sourceVar,
 			TypeName: srcCtx.Scope.Name(source, srcCtx.Pkg(source), srcCtx.Pointer, srcCtx.UseDefault),
 			TypeRef:  srcCtx.Scope.Ref(source, srcCtx.Pkg(source)),
-			Example:  d.Example(source, owner),
+			Example:  example(source, owner),
 		}}
 	}
 	sourceRef := "metadata values"
