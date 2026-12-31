@@ -3039,8 +3039,9 @@ func (sds *ServicesData) buildResponses(e *expr.HTTPEndpointExpr, result *expr.A
 				resAttr = result
 			)
 			{
-				headersData = sds.extractHeaders(resp.Headers, result, svcctx, scopedElementNames(scope), resultOwner)
-				cookiesData = sds.extractCookies(resp.Cookies, result, svcctx, scopedElementNames(scope), resultOwner)
+				names := sds.responseElementNames(sd, scope)
+				headersData = sds.extractHeaders(resp.Headers, result, svcctx, names, resultOwner)
+				cookiesData = sds.extractCookies(resp.Cookies, result, svcctx, names, resultOwner)
 				if respBody.Type != expr.Empty {
 					// If design uses Body("name") syntax we need to use the
 					// corresponding attribute in the result type for body
@@ -3357,6 +3358,9 @@ func (sds *ServicesData) buildErrorsData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 		}
 
 		errctx := sds.serviceTypeContext(sd, "client").Enter(errorAttribute)
+		names := sds.responseElementNames(sd, sd.Scope)
+		headers := sds.extractHeaders(v.Response.Headers, errorAttribute, errctx, names, errorOwner)
+		cookies := sds.extractCookies(v.Response.Cookies, errorAttribute, errctx, names, errorOwner)
 
 		if needInit(v.Type) {
 			var (
@@ -3372,8 +3376,6 @@ func (sds *ServicesData) buildErrorsData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 			name = declaration.Name()
 			desc = fmt.Sprintf("%s builds a %s service %s endpoint %s error.",
 				name, svc.Name, e.Name(), v.ErrorExpr.Name)
-			headers := sds.extractHeaders(v.Response.Headers, errorAttribute, errctx, scopedElementNames(sd.Scope), errorOwner)
-			cookies := sds.extractCookies(v.Response.Cookies, errorAttribute, errctx, scopedElementNames(sd.Scope), errorOwner)
 			argsCap := len(headers) + len(cookies)
 			if body != expr.Empty {
 				argsCap++
@@ -3458,8 +3460,6 @@ func (sds *ServicesData) buildErrorsData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 				clientBodyData = sds.buildResponseBodyType(respBody, errorAttribute, e, false, nil, sd, nil, errorOwner, bodyOwner)
 			}
 
-			headers := sds.extractHeaders(v.Response.Headers, errorAttribute, errctx, scopedElementNames(sd.Scope), errorOwner)
-			cookies := sds.extractCookies(v.Response.Cookies, errorAttribute, errctx, scopedElementNames(sd.Scope), errorOwner)
 			var mustValidate bool
 			for _, h := range headers {
 				if h.Validate != "" || h.Required || needConversion(h.Type) {

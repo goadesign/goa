@@ -1431,9 +1431,7 @@ func planImports(generation *codegen.Generation, transport transportKind, plans 
 								continue
 							}
 							for _, parameter := range *expr.AsObject(parameters.Attribute().Type) {
-								if custom, _ := codegen.GetMetaType(parameter.Attribute); custom != "" {
-									definitions = append(definitions, parameter.Attribute)
-								}
+								definitions = append(definitions, WireAttribute(parameter.Attribute))
 							}
 						}
 					}

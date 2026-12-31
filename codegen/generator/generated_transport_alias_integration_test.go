@@ -168,6 +168,9 @@ func TestGeneratedHTTPExternalParamTypesUseFrozenAliases(t *testing.T) {
 					dsl.Response(dsl.StatusNoContent)
 				})
 			})
+		})
+		// No scalar path in this service can supply the array element's import.
+		dsl.Service("listing", func() {
 			dsl.Method("List", func() {
 				dsl.Payload(func() {
 					dsl.Attribute("ids", dsl.ArrayOf(dsl.Int, count))
@@ -195,11 +198,16 @@ func TestGeneratedHTTPExternalParamTypesUseFrozenAliases(t *testing.T) {
 	})
 	// Force the two transport packages to select different aliases.
 	reserve := func(plan *Plan) error {
-		pkg, err := plan.Generation().ClaimPackage("generated.local/gen/http/catalog/server")
-		if err != nil {
-			return err
+		for _, service := range []string{"catalog", "listing"} {
+			pkg, err := plan.Generation().ClaimPackage("generated.local/gen/http/" + service + "/server")
+			if err != nil {
+				return err
+			}
+			if err := pkg.ReserveImportLocals("data2", service); err != nil {
+				return err
+			}
 		}
-		return pkg.ReserveImportLocals("data2", "catalog")
+		return nil
 	}
 	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planServiceData, reserve, planTransportData)
 	files, err := testServiceFiles(plan)
@@ -305,6 +313,53 @@ func TestGeneratedHTTPServiceAliases(t *testing.T) {
 	writeGeneratedModule(t, dir, "generated.local")
 	files = append(files, transport...)
 	renderGeneratedFiles(t, dir, append(files, examples...))
+	runGeneratedTests(t, dir)
+}
+
+// TestGeneratedHTTPResponseElementAliases checks both the service import in
+// client constructors and the runtime import used to validate error responses.
+func TestGeneratedHTTPResponseElementAliases(t *testing.T) {
+	root := codegen.RunDSL(t, func() {
+		missing := dsl.Type("Missing", func() {
+			dsl.ErrorName("name", dsl.String)
+			dsl.Attribute("goahttp", dsl.String)
+			dsl.Required("name", "goahttp")
+		})
+		dsl.Service("user", func() {
+			for _, tc := range []struct {
+				method   string
+				mapField func(string, ...any)
+			}{
+				{"Lookup", dsl.Header},
+				{"Read", dsl.Cookie},
+			} {
+				dsl.Method(tc.method, func() {
+					dsl.Result(func() {
+						dsl.Attribute("user2", dsl.String)
+						dsl.Required("user2")
+					})
+					dsl.Error("missing", missing)
+					dsl.HTTP(func() {
+						dsl.GET("/" + tc.method)
+						dsl.Response(dsl.StatusOK, func() {
+							tc.mapField("user2")
+						})
+						dsl.Response("missing", dsl.StatusNotFound, func() {
+							tc.mapField("goahttp")
+						})
+					})
+				})
+			}
+		})
+	})
+	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planServiceData, planTransportData)
+	files, err := testServiceFiles(plan)
+	require.NoError(t, err)
+	transport, err := testTransportFiles(plan)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	writeGeneratedModule(t, dir, "generated.local")
+	renderGeneratedFiles(t, dir, append(files, transport...))
 	runGeneratedTests(t, dir)
 }
 

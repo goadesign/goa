@@ -88,11 +88,22 @@ func localNameAvailable(name string, uses []localNameUse) bool {
 	return true
 }
 
-// scopedElementNames names response elements with a scope shared by the
-// service.
+// scopedElementNames names elements with a scope shared by the service.
 func scopedElementNames(scope *codegen.NameScope) elementNamer {
 	return func(_ httpElementKind, name string) string {
 		return scope.Name(codegen.Goify(name, false))
+	}
+}
+
+// responseElementNames keeps the header and cookie variables in one response
+// clear of the imports used by its decoder and constructor.
+func (sds *ServicesData) responseElementNames(sd *ServiceData, scope *codegen.NameScope) elementNamer {
+	imports := sds.importNames(sd, "client/encode_decode.go")
+	imports = append(imports, sds.importNames(sd, "client/types.go")...)
+	use := localNameUse{scope: localname.Scope(imports...), temporaries: []string{"%sRaw"}}
+	base := scopedElementNames(scope)
+	return func(kind httpElementKind, name string) string {
+		return uniqueLocalName(base(kind, name), use)
 	}
 }
 
