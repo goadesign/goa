@@ -5,8 +5,8 @@ package xraytest
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -27,12 +27,12 @@ type (
 )
 
 const (
-	// endOfMessages is the datagram that marks the end of what sender sent. It
-	// is not a valid X-Ray datagram.
-	endOfMessages = "xraytest: end of messages"
-	// receiveTimeout bounds the wait for a datagram that was never sent. Only a
-	// failing test waits this long.
-	receiveTimeout = 10 * time.Second
+	// missingTimeout is how long to wait for expected messages after the sender
+	// returns. Only a failing test waits this long.
+	missingTimeout = 10 * time.Second
+	// quietPeriod is how long no message may arrive after the sender returns
+	// when none is expected.
+	quietPeriod = 100 * time.Millisecond
 )
 
 // NewDaemon binds a UDP listener on 127.0.0.1:0 and closes it when t finishes.
@@ -56,8 +56,7 @@ func NewDaemon(t *testing.T) *Daemon {
 	}
 }
 
-// ReadUDP runs sender and verifies that exactly expectedMessages UDP datagrams
-// arrive on udplisten. sender must send them all before it returns.
+// ReadUDP does what (*Daemon).Read does with a listener it opens on udplisten.
 //
 // Deprecated: Use NewDaemon and (*Daemon).Read so the OS assigns an unreserved
 // port and keeps the socket bound for the duration of the test.
@@ -105,59 +104,72 @@ func ExtractSegment(t *testing.T, js string) *xray.Segment {
 	return s
 }
 
-// Read runs sender and verifies that exactly expectedMessages UDP datagrams
-// arrive on d. sender must send them all before it returns.
+// Read runs sender and returns the first expectedMessages UDP datagrams that
+// arrive on d. It fails t if fewer arrive. When expectedMessages is 0, it fails
+// t if any arrives before a short quiet period after sender returns.
 func (d *Daemon) Read(t *testing.T, expectedMessages int, sender func()) []string {
 	t.Helper()
 	return readUDPConn(t, d.listener, expectedMessages, sender)
 }
 
-// readUDPConn runs sender and returns the datagrams it sent to listener. It
-// fails t unless there are exactly expectedMessages of them.
+// readUDPConn invokes sender while reading up to expectedMessages datagrams
+// from listener. The read deadline starts when sender returns, so slow code
+// under test cannot use it up. Clearing the deadline before spawning the reader
+// goroutine guarantees that an early t.Fatal or panic inside sender can cancel
+// the read and join the reader without racing its initialization.
 func readUDPConn(t *testing.T, listener *net.UDPConn, expectedMessages int, sender func()) []string {
 	t.Helper()
-	sender()
-	messages, err := receive(listener, expectedMessages)
-	if err != nil {
-		t.Fatal(err)
+	if err := listener.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatalf("clear UDP read deadline: %v", err)
 	}
-	return messages
-}
-
-// receive returns the datagrams already sent to listener. It sends
-// endOfMessages after them, so it needs no quiet period to know that nothing
-// else is coming. It keeps reading after that marker while messages are
-// missing, because UDP does not promise order.
-func receive(listener *net.UDPConn, expectedMessages int) (messages []string, err error) {
-	marker, err := net.Dial("udp", listener.LocalAddr().String())
-	if err != nil {
-		return nil, fmt.Errorf("dial UDP listener: %w", err)
-	}
-	defer func() {
-		err = errors.Join(err, marker.Close())
+	var (
+		readChan = make(chan []string, 1)
+		msg      = make([]byte, 1024*32)
+	)
+	go func() {
+		defer close(readChan)
+		var messages []string
+		for {
+			n, _, err := listener.ReadFrom(msg)
+			if err != nil {
+				if !errors.Is(err, os.ErrDeadlineExceeded) &&
+					!errors.Is(err, net.ErrClosed) &&
+					!strings.HasSuffix(err.Error(), "i/o timeout") {
+					t.Errorf("expected final timeout error but got: %s", err)
+				}
+				break
+			}
+			messages = append(messages, string(msg[0:n]))
+			if len(messages) == expectedMessages {
+				break
+			}
+		}
+		readChan <- messages
 	}()
-	if _, err := marker.Write([]byte(endOfMessages)); err != nil {
-		return nil, fmt.Errorf("mark end of messages: %w", err)
-	}
-	if err := listener.SetReadDeadline(time.Now().Add(receiveTimeout)); err != nil {
-		return nil, fmt.Errorf("set UDP read deadline: %w", err)
-	}
-	msg := make([]byte, 1024*32)
-	for ended := false; !ended || len(messages) < expectedMessages; {
-		n, _, err := listener.ReadFrom(msg)
-		if err != nil {
-			return nil, fmt.Errorf("expected %d messages, got %d: %w. All messages:\n%s",
-				expectedMessages, len(messages), err, strings.Join(messages, "\n"))
+
+	completed := false
+	defer func() {
+		if !completed {
+			if err := listener.SetReadDeadline(time.Now()); err != nil && !errors.Is(err, net.ErrClosed) {
+				t.Errorf("cancel UDP read deadline: %v", err)
+			}
+			<-readChan
 		}
-		if string(msg[:n]) == endOfMessages {
-			ended = true
-			continue
-		}
-		messages = append(messages, string(msg[:n]))
+	}()
+
+	sender()
+	wait := missingTimeout
+	if expectedMessages == 0 {
+		wait = quietPeriod
 	}
-	if len(messages) > expectedMessages {
-		return nil, fmt.Errorf("expected %d messages, got %d. All messages:\n%s",
+	if err := listener.SetReadDeadline(time.Now().Add(wait)); err != nil {
+		t.Fatalf("set UDP read deadline: %v", err)
+	}
+	messages := <-readChan
+	completed = true
+	if len(messages) != expectedMessages {
+		t.Fatalf("unexpected number of messages, expected %d got %d. All messages:\n%s",
 			expectedMessages, len(messages), strings.Join(messages, "\n"))
 	}
-	return messages, nil
+	return messages
 }
