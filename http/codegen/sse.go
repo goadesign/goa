@@ -214,6 +214,11 @@ func (sds *ServicesData) initSSEData(ed *EndpointData, e *expr.HTTPEndpointExpr,
 		ridPtr = e.MethodExpr.Payload.IsPrimitivePointer(e.SSE.RequestIDField, true)
 	}
 
+	if !e.IsJSONRPC() {
+		client := sds.serviceTypeContext(sd, "client").Enter(eventAttr)
+		ed.clientSSEEventRef = client.Scope.Ref(eventAttr, client.Pkg(eventAttr))
+		ed.clientSSEEventName = client.Scope.Name(eventAttr, client.Pkg(eventAttr), false, true)
+	}
 	ed.SSE = &SSEData{
 		Interface:           fmt.Sprintf("%s.%s", svc.PkgName, md.ServerStream.Interface),
 		SendName:            md.ServerStream.SendName,

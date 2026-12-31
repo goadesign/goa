@@ -363,6 +363,64 @@ func TestGeneratedHTTPResponseElementAliases(t *testing.T) {
 	runGeneratedTests(t, dir)
 }
 
+// TestGeneratedHTTPTransportLocals compiles HTTP clients whose path and response
+// fields use names needed by raw requests, WebSocket URLs, and SSE decoding.
+func TestGeneratedHTTPTransportLocals(t *testing.T) {
+	root := codegen.RunDSL(t, func() {
+		dsl.Service("path", func() {
+			dsl.Method("Upload", func() {
+				dsl.Payload(func() {
+					dsl.Attribute("body", dsl.String)
+					dsl.Required("body")
+				})
+				dsl.HTTP(func() {
+					dsl.POST("/upload/{body}")
+					dsl.SkipRequestBodyEncodeDecode()
+				})
+			})
+			dsl.Method("Socket", func() {
+				dsl.Payload(func() {
+					dsl.Attribute("scheme", dsl.String)
+					dsl.Required("scheme")
+				})
+				dsl.StreamingPayload(dsl.String)
+				dsl.StreamingResult(dsl.String)
+				dsl.HTTP(func() {
+					dsl.GET("/socket/{scheme}")
+				})
+			})
+		})
+		dsl.Service("strings", func() {
+			dsl.Method("Watch", func() {
+				dsl.StreamingResult(func() {
+					dsl.Attribute("strings", dsl.String, func() {
+						dsl.MinLength(1)
+					})
+					dsl.Attribute("message", dsl.String)
+					dsl.Required("strings", "message")
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/watch")
+					dsl.ServerSentEvents("message")
+					// Streaming success responses disallow header mappings.
+					dsl.Response(dsl.StatusBadRequest, func() {
+						dsl.Header("strings:X-Stream-Label")
+					})
+				})
+			})
+		})
+	})
+	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planServiceData, planTransportData)
+	files, err := testServiceFiles(plan)
+	require.NoError(t, err)
+	transport, err := testTransportFiles(plan)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	writeGeneratedModule(t, dir, "generated.local")
+	renderGeneratedFiles(t, dir, append(files, transport...))
+	runGeneratedTests(t, dir)
+}
+
 // TestGeneratedTransformQualifiersAvoidLocals compiles transport conversions
 // that reference a service package from a union branch or streaming payload.
 func TestGeneratedTransformQualifiersAvoidLocals(t *testing.T) {

@@ -96,10 +96,13 @@ func scopedElementNames(scope *codegen.NameScope) elementNamer {
 }
 
 // responseElementNames keeps the header and cookie variables in one response
-// clear of the imports used by its decoder and constructor.
-func (sds *ServicesData) responseElementNames(sd *ServiceData, scope *codegen.NameScope) elementNamer {
+// clear of the imports used by its decoder, constructor, and stream readers.
+func (sds *ServicesData) responseElementNames(sd *ServiceData, scope *codegen.NameScope, streamFiles ...string) elementNamer {
 	imports := sds.importNames(sd, "client/encode_decode.go")
 	imports = append(imports, sds.importNames(sd, "client/types.go")...)
+	for _, file := range streamFiles {
+		imports = append(imports, sds.importNames(sd, file)...)
+	}
 	use := localNameUse{scope: localname.Scope(imports...), temporaries: []string{"%sRaw"}}
 	base := scopedElementNames(scope)
 	return func(kind httpElementKind, name string) string {

@@ -38,6 +38,11 @@ func sseClientTemplateSections(data *ServiceData) []*codegen.SectionTemplate {
 		if ed.SSE == nil {
 			continue
 		}
+		endpoint := *ed
+		stream := *ed.SSE
+		stream.EventTypeRef = endpoint.clientSSEEventRef
+		stream.EventTypeName = endpoint.clientSSEEventName
+		endpoint.SSE = &stream
 		funcs := sseTemplateFuncs()
 		funcs["dict"] = dict
 		funcs["goTypeRef"] = func(dataType expr.DataType) string {
@@ -46,7 +51,7 @@ func sseClientTemplateSections(data *ServiceData) []*codegen.SectionTemplate {
 		sections = append(sections, &codegen.SectionTemplate{
 			Name:    "client-sse",
 			Source:  httpTemplates.Read(clientSseT, sseParseP, queryTypeConversionP, elementSliceConversionP, sliceItemConversionP),
-			Data:    ed,
+			Data:    &endpoint,
 			FuncMap: funcs,
 		})
 	}

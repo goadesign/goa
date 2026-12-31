@@ -198,6 +198,9 @@ type (
 		Payload *PayloadData
 		// clientPayload holds the payload and constructor as named by the client.
 		clientPayload *PayloadData
+		// clientSSEEventName and clientSSEEventRef use the HTTP client's import aliases.
+		clientSSEEventName string
+		clientSSEEventRef  string
 		// Result describes the method HTTP result.
 		Result *ResultData
 		// Errors describes the method HTTP errors.
@@ -1228,7 +1231,14 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			pkg        string
 		)
 		{
-			s := sds.functionScope(sd, []string{"client/encode_decode.go"}, "ctx", "rawPath", "u", "req", "err")
+			locals := []string{"ctx", "rawPath", "u", "req", "err"}
+			if httpEndpoint.SkipRequestBodyEncodeDecode {
+				locals = append(locals, "body")
+			}
+			if httpEndpoint.UsesWebSocket() {
+				locals = append(locals, "scheme")
+			}
+			s := sds.functionScope(sd, []string{"client/encode_decode.go"}, locals...)
 			for _, ca := range routes[0].PathInit.ClientArgs {
 				if ca.FieldName != "" {
 					// The request builder declares its own locals. The path helper
@@ -3017,6 +3027,10 @@ func (sds *ServicesData) buildResponses(e *expr.HTTPEndpointExpr, result *expr.A
 			scope = svc.ViewScope
 			svcctx = sds.viewTypeContext(sd, "client").Enter(result)
 		}
+		var streamFiles []string
+		if !sds.jsonrpc && e.UsesSSE() && !e.MethodExpr.HasMixedResults() {
+			streamFiles = []string{"client/sse.go"}
+		}
 		defaultResponseIndex := -1
 		for _, resp := range e.Responses {
 			respBody := sd.bodies.response(resp)
@@ -3039,7 +3053,7 @@ func (sds *ServicesData) buildResponses(e *expr.HTTPEndpointExpr, result *expr.A
 				resAttr = result
 			)
 			{
-				names := sds.responseElementNames(sd, scope)
+				names := sds.responseElementNames(sd, scope, streamFiles...)
 				headersData = sds.extractHeaders(resp.Headers, result, svcctx, names, resultOwner)
 				cookiesData = sds.extractCookies(resp.Cookies, result, svcctx, names, resultOwner)
 				if respBody.Type != expr.Empty {
