@@ -23,6 +23,10 @@ func TestGenerateEmptyValuesAcrossTransports(t *testing.T) {
 				dsl.Field(5, "text", dsl.String)
 			})
 		})
+		shared := dsl.Type("Shared", func() {
+			dsl.Field(1, "value", dsl.Empty)
+			dsl.Field(2, "label", dsl.String)
+		})
 		marker := dsl.Type("Marker", dsl.Empty)
 		report := dsl.ResultType("application/vnd.example.report", func() {
 			dsl.TypeName("Report")
@@ -47,6 +51,14 @@ func TestGenerateEmptyValuesAcrossTransports(t *testing.T) {
 				dsl.Payload(value)
 				dsl.Result(value)
 				dsl.HTTP(func() { dsl.POST("/exchange") })
+				dsl.GRPC(func() {})
+			})
+			dsl.Method("share", func() {
+				dsl.Payload(func() { dsl.Field(1, "shared", shared) })
+				dsl.Result(func() {
+					dsl.Field(1, "shared", shared)
+					dsl.Field(2, "value", dsl.Empty)
+				})
 				dsl.GRPC(func() {})
 			})
 			dsl.Method("report", func() {
@@ -82,7 +94,7 @@ func TestGenerateEmptyValuesAcrossTransports(t *testing.T) {
 	require.Equal(t, name, expr.Empty.TypeName)
 	require.Same(t, definition, expr.Empty.Attribute())
 	require.Equal(t, metadata, definition.Meta.Dup())
-	require.Same(t, expr.Empty, root.Services[0].Methods[1].Payload.Type)
+	require.Same(t, expr.Empty, root.Services[0].Method("report").Payload.Type)
 	writeGeneratedContractTest(t, moduleDir, filepath.Join("http", "empties", "server"), emptyHTTPRoundTrip)
 	writeGeneratedContractTest(t, moduleDir, filepath.Join("grpc", "empties", "server"), emptyGRPCRoundTrip)
 	runGeneratedTests(t, moduleDir)
