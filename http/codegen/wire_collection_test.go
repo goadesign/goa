@@ -16,6 +16,7 @@ func TestWireCollectionSharedDefinition(t *testing.T) {
 	}}}
 	leaf := &expr.UserTypeExpr{TypeName: "Leaf", UID: "leaf", AttributeExpr: &expr.AttributeExpr{Type: &expr.Object{
 		{Name: "choice", Attribute: choice},
+		{Name: "note", Attribute: &expr.AttributeExpr{Type: wireCatalogType("Note", "note", "value", false)}},
 	}}}
 	body := &expr.AttributeExpr{Type: &expr.Object{
 		{Name: "first", Attribute: &expr.AttributeExpr{Type: leaf}},
@@ -23,16 +24,19 @@ func TestWireCollectionSharedDefinition(t *testing.T) {
 	}}
 	catalog := newWireTypeCatalog()
 	catalog.collect(body, wireResponseBody, wireTypePolicy{})
-	require.Len(t, catalog.records, 1)
+	require.Len(t, catalog.records, 2)
 	require.Len(t, catalog.unionOccurrences, 1)
 	require.Equal(t, []string{"LeafResponseBody"}, catalog.records[0].releasedNames)
 
 	// A separate request collection must still add its spelling and validator,
-	// even when the same definition was already collected for a response.
+	// even when the same definition was already collected for a response. Leaf
+	// needs a second definition because each body role names its OneOf.
 	catalog.collect(body, wireRequestBody, wireTypePolicy{validate: true})
-	require.Len(t, catalog.records, 1)
-	require.True(t, catalog.records[0].needsValidator)
-	require.Equal(t, []string{"LeafRequestBody", "LeafResponseBody"}, catalog.records[0].releasedNames)
+	require.Len(t, catalog.records, 3)
+	require.True(t, catalog.records[1].needsValidator)
+	require.Equal(t, []string{"NoteRequestBody", "NoteResponseBody"}, catalog.records[1].releasedNames)
+	require.False(t, catalog.records[0].needsValidator)
+	require.Equal(t, []string{"LeafRequestBody"}, catalog.records[2].releasedNames)
 	require.Len(t, catalog.unionOccurrences, 2)
 	require.Equal(t, wireRequestBody, catalog.unionOccurrences[1].use.role)
 }
@@ -70,8 +74,8 @@ func TestWireCollectionSeparateCopiesWithSharedOrigin(t *testing.T) {
 			firstUnion := catalog.unionOccurrences[0].attribute.AuthoredAttribute()
 			secondUnion := catalog.unionOccurrences[1].attribute.AuthoredAttribute()
 			require.NotSame(t, firstUnion, secondUnion)
-			firstRecord := catalog.find(newWireTypeIdentity(&expr.AttributeExpr{Type: first}, wireAttribute, wireTypePolicy{}, "Parent"))
-			secondRecord := catalog.find(newWireTypeIdentity(&expr.AttributeExpr{Type: second}, wireAttribute, wireTypePolicy{}, "Parent"))
+			firstRecord := catalog.find(newWireTypeIdentity(&expr.AttributeExpr{Type: first}, wireAttribute, wireTypePolicy{}, wireUnionUse{role: wireResponseBody}, "Parent"))
+			secondRecord := catalog.find(newWireTypeIdentity(&expr.AttributeExpr{Type: second}, wireAttribute, wireTypePolicy{}, wireUnionUse{role: wireResponseBody}, "Parent"))
 			require.NotNil(t, firstRecord)
 			require.NotNil(t, secondRecord)
 			if !changedShape {

@@ -77,8 +77,8 @@ func TestHTTPUnionSharedGraphKeepsRoles(t *testing.T) {
 			catalog.collect(secondDetailed, wireResponseBody, detailed)
 			linkTestWireTypeCatalog(t, generation, catalog)
 			branchAttribute := expr.AsUnion(choice.Type).Values[0].Attribute
-			requestBranch := catalog.find(newWireTypeIdentity(branchAttribute, wireAttribute, request, wireTypePreferredName(branch, request)))
-			responseBranch := catalog.find(newWireTypeIdentity(branchAttribute, wireAttribute, response, wireTypePreferredName(branch, response)))
+			requestBranch := catalog.find(newWireTypeIdentity(branchAttribute, wireAttribute, request, wireUnionUse{role: wireRequestBody}, wireTypePreferredName(branch, request)))
+			responseBranch := catalog.find(newWireTypeIdentity(branchAttribute, wireAttribute, response, wireUnionUse{role: wireResponseBody}, wireTypePreferredName(branch, response)))
 			require.NotSame(t, requestBranch, responseBranch)
 			for _, union := range catalog.unionTypes() {
 				switch union.Name {
@@ -115,8 +115,9 @@ func TestHTTPUnionSharedGraphKeepsRoles(t *testing.T) {
 }
 
 // TestHTTPUnionBodyRoleCallers verifies that HTTP error responses, starter
-// multipart callbacks, WebSocket streaming payload validators, and mixed SSE
-// streaming results resolve union declarations under their body role. It builds
+// multipart callbacks, WebSocket streaming payload validators, mixed SSE
+// streaming results, and result views resolve union declarations under their
+// body role and view. It builds
 // one combined generated module because go/parser alone cannot verify cross-file
 // pointer, value, and package-qualifier compatibility between generated server,
 // client, service, and starter example packages.
@@ -124,7 +125,7 @@ func TestHTTPUnionBodyRoleCallers(t *testing.T) {
 	root := expr.RunDSL(t, func() {
 		dsl.API("union_roles", func() {
 			dsl.Server("union_roles", func() {
-				dsl.Services("values", "uploads", "events", "mixed_events")
+				dsl.Services("values", "uploads", "events", "mixed_events", "viewed")
 			})
 		})
 
@@ -245,6 +246,40 @@ func TestHTTPUnionBodyRoleCallers(t *testing.T) {
 				})
 			})
 		})
+
+		choiceHolder := dsl.Type("ChoiceHolder", func() {
+			dsl.OneOf("holder_choice", func() {
+				dsl.Attribute("branch", streamBranch)
+			})
+			dsl.Required("holder_choice")
+		})
+		viewedResult := dsl.ResultType("application/vnd.viewed", func() {
+			dsl.Attributes(func() {
+				dsl.Attribute("id", dsl.String)
+				dsl.Attribute("holder", choiceHolder)
+			})
+			dsl.View("default", func() {
+				dsl.Attribute("holder")
+			})
+			dsl.View("detailed", func() {
+				dsl.Attribute("id")
+				dsl.Attribute("holder")
+			})
+		})
+		dsl.Service("viewed", func() {
+			dsl.Method("show", func() {
+				dsl.Result(viewedResult)
+				dsl.HTTP(func() {
+					dsl.GET("/show")
+				})
+			})
+			dsl.Method("list", func() {
+				dsl.Result(dsl.ArrayOf(choiceHolder))
+				dsl.HTTP(func() {
+					dsl.GET("/list")
+				})
+			})
+		})
 	})
 
 	generation, err := codegen.NewGeneration("generated.local/gen", []eval.Root{root})
@@ -269,6 +304,15 @@ func TestHTTPUnionBodyRoleCallers(t *testing.T) {
 		require.Equal(t, wantTypeRef, errInit.ClientArgs[0].TypeRef)
 		require.True(t, errInit.ReturnIsUnion)
 	}
+
+	viewedTypes := make(map[string]string)
+	for _, declaration := range plans[0].services.Get("viewed").ServerBodyAttributeTypes {
+		viewedTypes[declaration.VarName] = declaration.Def
+	}
+	require.Len(t, viewedTypes, 4)
+	require.Contains(t, viewedTypes["ChoiceHolderResponse"], "HolderChoice HolderChoiceResponseBody ")
+	require.Contains(t, viewedTypes["ChoiceHolderResponseBody"], "HolderChoice HolderChoiceDefaultResponseBody ")
+	require.Contains(t, viewedTypes["ChoiceHolderResponseBody2"], "HolderChoice HolderChoiceDetailedResponseBody ")
 
 	var multipartFile *codegen.File
 	for _, file := range examples.ServerFiles() {

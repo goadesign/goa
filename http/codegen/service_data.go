@@ -1467,13 +1467,14 @@ func collectPlannedWireTypes(api string, httpService *expr.HTTPServiceExpr, plan
 	for _, endpoint := range httpService.HTTPEndpoints {
 		request := expr.DupAtt(bodies.request(endpoint))
 		addMarshalTags(request)
+		requestUse := wireUnionUse{role: wireRequestBody}
 		serverRequestPolicy := jsonBodyPolicy(true, true, true, "")
 		clientRequestPolicy := jsonBodyPolicy(true, false, false, "")
 		server.collect(request, wireRequestBody, serverRequestPolicy, api)
-		server.addValidationRoot(request, serverRequestPolicy)
+		server.addValidationRoot(request, serverRequestPolicy, requestUse)
 		clientRequest := client.collect(request, wireRequestBody, clientRequestPolicy, api)
 		if userType, named := request.Type.(expr.UserType); named && userType.Attribute().Validation != nil {
-			client.addValidationRoot(request, clientRequestPolicy)
+			client.addValidationRoot(request, clientRequestPolicy, requestUse)
 		}
 		if clientRequest != nil && needInit(request.Type) {
 			clientRequest.needsConstructor = true
@@ -1481,23 +1482,23 @@ func collectPlannedWireTypes(api string, httpService *expr.HTTPServiceExpr, plan
 			key := clientBodyConstructorKey{endpoint: endpoint, role: wireRequestBody}
 			planned.clientBodyConstructorNames[key] = anonymousClientBodyConstructorName(request, clientRequestPolicy)
 		}
-		requestUse := wireUnionUse{role: wireRequestBody}
 		server.collectChildren(request, requestUse, jsonBodyPolicy(true, true, true, ""), api)
 		client.collectChildren(request, requestUse, jsonBodyPolicy(true, false, true, ""), api)
 		if endpoint.MethodExpr.StreamingPayload.Type != expr.Empty {
 			streaming := expr.DupAtt(bodies.streaming(endpoint))
 			addMarshalTags(streaming)
+			streamUse := wireUnionUse{role: wireStreamPayload}
 			serverStreamPolicy := jsonBodyPolicy(true, true, true, "")
 			clientStreamPolicy := jsonBodyPolicy(true, false, false, "")
 			serverStream := server.collect(streaming, wireStreamPayload, serverStreamPolicy, api)
-			server.addValidationRoot(streaming, serverStreamPolicy)
+			server.addValidationRoot(streaming, serverStreamPolicy, streamUse)
 			if endpoint.UsesWebSocket() && needInit(endpoint.MethodExpr.StreamingPayload.Type) && serverStream != nil {
 				serverStream.needsConstructor = true
 				planned.streamPayloads[endpoint] = serverStream
 			}
 			clientStream := client.collect(streaming, wireStreamPayload, clientStreamPolicy, api)
 			if userType, named := streaming.Type.(expr.UserType); !named || userType.Attribute().Validation != nil {
-				client.addValidationRoot(streaming, clientStreamPolicy)
+				client.addValidationRoot(streaming, clientStreamPolicy, streamUse)
 			}
 			if clientStream != nil && needInit(streaming.Type) {
 				clientStream.needsConstructor = true
@@ -1505,7 +1506,6 @@ func collectPlannedWireTypes(api string, httpService *expr.HTTPServiceExpr, plan
 				key := clientBodyConstructorKey{endpoint: endpoint, role: wireStreamPayload}
 				planned.clientBodyConstructorNames[key] = anonymousClientBodyConstructorName(streaming, clientStreamPolicy)
 			}
-			streamUse := wireUnionUse{role: wireStreamPayload}
 			server.collectChildren(streaming, streamUse, jsonBodyPolicy(true, true, true, ""), api)
 			client.collectChildren(streaming, streamUse, jsonBodyPolicy(true, false, true, ""), api)
 		}
@@ -1960,6 +1960,7 @@ func collectResponseWireType(
 	body, viewName := prepareResponseWireBody(body, view)
 	releasedNames := releasedResponseWireNames(releasedBody, body, view, endpoint)
 	policy := jsonBodyPolicy(false, server, !server, viewName)
+	responseUse := wireUnionUse{role: wireResponseBody, view: viewName}
 	preferred := ""
 	if server && !expr.IsPrimitive(body.Type) && needInit(body.Type) {
 		if _, userType := body.Type.(expr.UserType); !userType {
@@ -1975,13 +1976,12 @@ func collectResponseWireType(
 		})
 	}
 	if policy.validate {
-		catalog.addValidationRoot(body, policy)
+		catalog.addValidationRoot(body, policy, responseUse)
 	}
 	if server && record != nil && needInit(body.Type) {
 		record.needsConstructor = true
 	}
 	attributePolicy := jsonBodyPolicy(false, server, !server, "")
-	responseUse := wireUnionUse{role: wireResponseBody, view: viewName}
 	catalog.collectChildrenWithReleasedNames(body, responseUse, attributePolicy, releasedNames)
 }
 
@@ -3350,7 +3350,7 @@ func (sds *ServicesData) buildErrorsData(e *expr.HTTPEndpointExpr, sd *ServiceDa
 					pointer = false
 				}
 				policy := jsonBodyPolicy(false, false, true, "")
-				bodyRecord := sd.clientWireTypes.lookupUser(respBody, wireResponseBody, policy)
+				bodyRecord := sd.clientWireTypes.lookupUser(respBody, wireResponseBody, policy, wireUnionUse{role: wireResponseBody})
 				sd.clientWireTypes.applyNames(respBody, wireResponseBody, policy)
 				var bodyTypeRef string
 				if bodyRecord != nil {
@@ -3531,9 +3531,10 @@ func (sds *ServicesData) buildRequestBodyType(body, att *expr.AttributeExpr, e *
 	}
 	svcctx := sds.serviceTypeContext(sd, side).Enter(att)
 	addMarshalTags(body)
-	record := catalog.lookupUser(body, role, policy)
+	use := wireUnionUse{role: role}
+	record := catalog.lookupUser(body, role, policy, use)
 	catalog.applyNames(body, role, policy)
-	scope := catalog.resolverForUse(catalog.scope, policy, wireUnionUse{role: role}).(*wireAttributeScope)
+	scope := catalog.resolverForUse(catalog.scope, policy, use).(*wireAttributeScope)
 	httpctx.Scope = scope
 	bodyPlan, layoutErr := scope.planGoType(body, httpctx.LayoutPolicy(), false)
 	if layoutErr != nil {
@@ -3720,6 +3721,7 @@ func (sds *ServicesData) buildResponseBodyType(
 	svcctx := sds.serviceTypeContext(sd, side).Enter(att)
 	catalog := sd.wireTypes(svr)
 	policy := jsonBodyPolicy(false, svr, !svr, viewName)
+	responseUse := wireUnionUse{role: wireResponseBody, view: viewName}
 	// Add each nested named field before body receives its chosen Go names. This
 	// keeps each copied request or response field tied to its own definition.
 	topLevel, _ := body.Type.(expr.UserType)
@@ -3727,7 +3729,7 @@ func (sds *ServicesData) buildResponseBodyType(
 		if topLevel != nil && ut == topLevel {
 			return
 		}
-		if d := sds.attributeTypeData(ut, false, !svr, svr, wireUnionUse{role: wireResponseBody, view: viewName}, sd); d != nil {
+		if d := sds.attributeTypeData(ut, false, !svr, svr, responseUse, sd); d != nil {
 			if svr {
 				sd.ServerBodyAttributeTypes = append(sd.ServerBodyAttributeTypes, d)
 			} else {
@@ -3735,10 +3737,9 @@ func (sds *ServicesData) buildResponseBodyType(
 			}
 		}
 	})
-	record := catalog.lookupUser(body, wireResponseBody, policy)
+	record := catalog.lookupUser(body, wireResponseBody, policy, responseUse)
 	catalog.applyNames(body, wireResponseBody, policy)
 	httpctx := jsonBodyContext(catalog, catalog.scope, false, svr)
-	responseUse := wireUnionUse{role: wireResponseBody, view: viewName}
 	httpctxPolicy := policy
 	httpctxPolicy.view = ""
 	httpctx.Scope = catalog.resolverForUse(catalog.scope, httpctxPolicy, responseUse)
@@ -3785,7 +3786,7 @@ func (sds *ServicesData) buildResponseBodyType(
 		// may be deduplicated away in client/types.go.
 		if svr {
 			name = codegen.Goify(e.Name(), true) + "ResponseBody"
-			record = catalog.lookup(body, wireResponseBody, policy, name)
+			record = catalog.lookup(body, wireResponseBody, policy, responseUse, name)
 			varname = record.name
 			name = record.name
 			desc = fmt.Sprintf("%s is the type of the %q service %q endpoint HTTP response body.",
@@ -4401,7 +4402,7 @@ func (sds *ServicesData) attributeTypeData(ut expr.UserType, req, ptr, server bo
 		policy  = wireTypePolicy{request: req, pointer: ptr, useDefault: hctxUseDefault(req, server), validate: req || !server, arrayElementPointer: req == server}
 	)
 	ut = att.Type.(expr.UserType)
-	record := catalog.lookupUser(att, wireAttribute, policy)
+	record := catalog.lookupUser(att, wireAttribute, policy, use)
 	catalog.applyNamesRecursive(att, wireAttribute, policy, use, make(map[expr.UserType]struct{}))
 	hctx := jsonBodyContext(catalog, catalog.scope, req, server)
 	hctx.Scope = catalog.resolverForUse(catalog.scope, policy, use)

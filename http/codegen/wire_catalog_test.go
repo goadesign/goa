@@ -25,10 +25,10 @@ func TestWireTypeCatalogIdentity(t *testing.T) {
 	catalog.collect(WireAttribute(&expr.AttributeExpr{Type: second}), wireRequestBody, request)
 	catalog.collect(WireAttribute(&expr.AttributeExpr{Type: first}), wireResponseBody, response)
 	linkTestWireTypeCatalog(t, generation, catalog)
-	firstRecord := catalog.lookupUser(firstBody, wireRequestBody, request)
-	reusedRecord := catalog.lookupUser(WireAttribute(&expr.AttributeExpr{Type: first}), wireRequestBody, request)
-	secondRecord := catalog.lookupUser(WireAttribute(&expr.AttributeExpr{Type: second}), wireRequestBody, request)
-	responseRecord := catalog.lookupUser(WireAttribute(&expr.AttributeExpr{Type: first}), wireResponseBody, response)
+	firstRecord := catalog.lookupUser(firstBody, wireRequestBody, request, wireUnionUse{role: wireRequestBody})
+	reusedRecord := catalog.lookupUser(WireAttribute(&expr.AttributeExpr{Type: first}), wireRequestBody, request, wireUnionUse{role: wireRequestBody})
+	secondRecord := catalog.lookupUser(WireAttribute(&expr.AttributeExpr{Type: second}), wireRequestBody, request, wireUnionUse{role: wireRequestBody})
+	responseRecord := catalog.lookupUser(WireAttribute(&expr.AttributeExpr{Type: first}), wireResponseBody, response, wireUnionUse{role: wireResponseBody})
 
 	require.Same(t, firstRecord, reusedRecord)
 	require.Len(t, map[string]struct{}{
@@ -47,7 +47,7 @@ func TestWireTypeCatalogRecursiveIdentityTerminates(t *testing.T) {
 	policy := wireTypePolicy{request: true, pointer: true}
 	catalog.collect(body, wireRequestBody, policy)
 	linkTestWireTypeCatalog(t, generation, catalog)
-	record := catalog.lookupUser(body, wireRequestBody, policy)
+	record := catalog.lookupUser(body, wireRequestBody, policy, wireUnionUse{role: wireRequestBody})
 
 	require.Equal(t, "Node", record.name)
 	require.Len(t, catalog.records, 1)
@@ -172,7 +172,7 @@ func TestWireTypeCatalogPreservesReleasedNestedNames(t *testing.T) {
 			linkTestWireTypeCatalog(t, generation, catalog)
 
 			child := firstWireUserType(test.body)
-			record := catalog.lookupUser(child, wireAttribute, wireTypePolicy{})
+			record := catalog.lookupUser(child, wireAttribute, wireTypePolicy{}, wireUnionUse{role: wireAttribute})
 			require.Equal(t, test.want, record.name)
 		})
 	}
@@ -188,7 +188,7 @@ func TestWireTypeCatalogKeepsCurrentNameForSharedReleasedDeclarations(t *testing
 	catalog.collect(stream, wireStreamPayload, wireTypePolicy{})
 	linkTestWireTypeCatalog(t, generation, catalog)
 
-	record := catalog.lookupUser(firstWireUserType(request), wireAttribute, wireTypePolicy{})
+	record := catalog.lookupUser(firstWireUserType(request), wireAttribute, wireTypePolicy{}, wireUnionUse{role: wireAttribute})
 	require.Equal(t, "Shared", record.name)
 }
 
@@ -240,7 +240,7 @@ func TestWireTypeCatalogSuffixesReleasedNameAfterPackageCollision(t *testing.T) 
 	catalog.collect(body, wireRequestBody, wireTypePolicy{})
 	linkTestWireTypeCatalog(t, generation, catalog)
 
-	record := catalog.lookupUser(firstWireUserType(body), wireAttribute, wireTypePolicy{})
+	record := catalog.lookupUser(firstWireUserType(body), wireAttribute, wireTypePolicy{}, wireUnionUse{role: wireAttribute})
 	require.Equal(t, "ChildRequestBody2", record.name)
 }
 
@@ -254,7 +254,7 @@ func TestWireTypeCatalogSeparatesDeclarationIdentityFromValidatorPlacement(t *te
 	second := catalog.collect(expr.DupAtt(typeAttribute), wireAttribute, withValidator)
 	catalog.addValidationRoot(&expr.AttributeExpr{Type: &expr.Object{
 		{Name: "shared", Attribute: expr.DupAtt(typeAttribute)},
-	}}, withValidator)
+	}}, withValidator, wireUnionUse{role: wireAttribute})
 
 	require.Same(t, first, second)
 	linkTestWireTypeCatalog(t, generation, catalog)
@@ -325,7 +325,7 @@ func TestWireTypeCatalogPlansNestedValidatorNameWithPackageNames(t *testing.T) {
 	record := catalog.collect(attribute, wireAttribute, policy)
 	catalog.addValidationRoot(&expr.AttributeExpr{Type: &expr.Object{
 		{Name: "shared", Attribute: expr.DupAtt(attribute)},
-	}}, policy)
+	}}, policy, wireUnionUse{role: wireAttribute})
 
 	linkTestWireTypeCatalog(t, generation, catalog)
 	catalog.bind(record, &TypeData{
@@ -378,8 +378,8 @@ func TestWireTypeCatalogLookupDoesNotDeriveIdentityFromAssignedName(t *testing.T
 	catalog.collect(attribute, wireAttribute, policy)
 	linkTestWireTypeCatalog(t, generation, catalog)
 
-	first := catalog.lookupUser(attribute, wireAttribute, policy)
-	second := catalog.lookupUser(attribute, wireAttribute, policy)
+	first := catalog.lookupUser(attribute, wireAttribute, policy, wireUnionUse{role: wireAttribute})
+	second := catalog.lookupUser(attribute, wireAttribute, policy, wireUnionUse{role: wireAttribute})
 
 	require.Same(t, first, second)
 	require.Equal(t, "Shared2", first.name)
@@ -394,8 +394,8 @@ func TestWireTypeCatalogBindingUsesCurrentLayoutPolicy(t *testing.T) {
 	catalog.collect(attribute, wireAttribute, pointerPolicy)
 	linkTestWireTypeCatalog(t, generation, catalog)
 
-	valueRecord := catalog.lookupUser(attribute, wireAttribute, valuePolicy)
-	pointerRecord := catalog.lookupUser(attribute, wireAttribute, pointerPolicy)
+	valueRecord := catalog.lookupUser(attribute, wireAttribute, valuePolicy, wireUnionUse{role: wireAttribute})
+	pointerRecord := catalog.lookupUser(attribute, wireAttribute, pointerPolicy, wireUnionUse{role: wireAttribute})
 	require.NotSame(t, valueRecord, pointerRecord)
 
 	valueScope := catalog.resolverForUse(catalog.scope, valuePolicy, wireUnionUse{role: wireAttribute})
@@ -434,7 +434,7 @@ func TestWireTypeCatalogRejectsLateAndUnknownDeclarations(t *testing.T) {
 		catalog.collect(&expr.AttributeExpr{Type: wireCatalogType("Late", "late", "value", true)}, wireRequestBody, policy)
 	})
 	require.Panics(t, func() {
-		catalog.lookupUser(&expr.AttributeExpr{Type: wireCatalogType("Unknown", "unknown", "value", true)}, wireRequestBody, policy)
+		catalog.lookupUser(&expr.AttributeExpr{Type: wireCatalogType("Unknown", "unknown", "value", true)}, wireRequestBody, policy, wireUnionUse{role: wireRequestBody})
 	})
 	require.Panics(t, func() {
 		catalog.scope.Unique("late")

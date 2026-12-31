@@ -1836,7 +1836,7 @@ func newPlan(generation *codegen.Generation, transport transportKind, input Plan
 				if role == wireStreamPayload {
 					body = planned.bodies.streaming(endpoint)
 				}
-				preferred = planned.client.releasedCompositeConstructorName(body, jsonBodyPolicy(true, false, false, ""))
+				preferred = planned.client.releasedCompositeConstructorName(body, jsonBodyPolicy(true, false, false, ""), wireUnionUse{role: role})
 				orderRole := "request body"
 				if role == wireStreamPayload {
 					orderRole = "streaming body"
