@@ -26,6 +26,15 @@ type (
 	}
 )
 
+const (
+	// missingTimeout is how long to wait for expected messages after the sender
+	// returns. Only a failing test waits this long.
+	missingTimeout = 10 * time.Second
+	// quietPeriod is how long no message may arrive after the sender returns
+	// when none is expected.
+	quietPeriod = 100 * time.Millisecond
+)
+
 // NewDaemon binds a UDP listener on 127.0.0.1:0 and closes it when t finishes.
 func NewDaemon(t *testing.T) *Daemon {
 	t.Helper()
@@ -47,8 +56,7 @@ func NewDaemon(t *testing.T) *Daemon {
 	}
 }
 
-// ReadUDP verifies that exactly the expected number of messages are received
-// on udplisten.
+// ReadUDP does what (*Daemon).Read does with a listener it opens on udplisten.
 //
 // Deprecated: Use NewDaemon and (*Daemon).Read so the OS assigns an unreserved
 // port and keeps the socket bound for the duration of the test.
@@ -96,20 +104,23 @@ func ExtractSegment(t *testing.T, js string) *xray.Segment {
 	return s
 }
 
-// Read runs sender and verifies that expectedMessages UDP datagrams arrive on d.
+// Read runs sender and returns the first expectedMessages UDP datagrams that
+// arrive on d. It fails t if fewer arrive. When expectedMessages is 0, it fails
+// t if any arrives before a short quiet period after sender returns.
 func (d *Daemon) Read(t *testing.T, expectedMessages int, sender func()) []string {
 	t.Helper()
 	return readUDPConn(t, d.listener, expectedMessages, sender)
 }
 
 // readUDPConn invokes sender while reading up to expectedMessages datagrams
-// from listener. Setting the read deadline before spawning the reader goroutine
-// guarantees that an early t.Fatal or panic inside sender can cancel the
-// deadline and join the reader without racing its initialization.
+// from listener. The read deadline starts when sender returns, so slow code
+// under test cannot use it up. Clearing the deadline before spawning the reader
+// goroutine guarantees that an early t.Fatal or panic inside sender can cancel
+// the read and join the reader without racing its initialization.
 func readUDPConn(t *testing.T, listener *net.UDPConn, expectedMessages int, sender func()) []string {
 	t.Helper()
-	if err := listener.SetReadDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
-		t.Fatalf("set UDP read deadline: %v", err)
+	if err := listener.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatalf("clear UDP read deadline: %v", err)
 	}
 	var (
 		readChan = make(chan []string, 1)
@@ -147,6 +158,13 @@ func readUDPConn(t *testing.T, listener *net.UDPConn, expectedMessages int, send
 	}()
 
 	sender()
+	wait := missingTimeout
+	if expectedMessages == 0 {
+		wait = quietPeriod
+	}
+	if err := listener.SetReadDeadline(time.Now().Add(wait)); err != nil {
+		t.Fatalf("set UDP read deadline: %v", err)
+	}
 	messages := <-readChan
 	completed = true
 	if len(messages) != expectedMessages {
