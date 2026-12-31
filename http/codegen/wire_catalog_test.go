@@ -337,6 +337,30 @@ func TestWireTypeCatalogSeparatesEqualUIDOrigins(t *testing.T) {
 	require.ErrorContains(t, catalog.Declare(), "cannot deterministically order")
 }
 
+// TestWireTypeCatalogOrdersTypeAndResultTypeWithOneID checks that a type and a
+// result type with the same ID, name, and fields get the same Go names whatever
+// order they are collected in.
+func TestWireTypeCatalogOrdersTypeAndResultTypeWithOneID(t *testing.T) {
+	plain := wireCatalogType("Shared", "Shared", "value", true)
+	result := &expr.ResultTypeExpr{
+		UserTypeExpr: wireCatalogType("Shared", "Shared", "value", true),
+		Identifier:   "Shared",
+	}
+	for _, types := range [][]expr.UserType{{plain, result}, {result, plain}} {
+		catalog, generation := testWireTypeCatalog(t)
+		for _, userType := range types {
+			catalog.collect(&expr.AttributeExpr{Type: userType}, wireResponseBody, wireTypePolicy{})
+		}
+		linkTestWireTypeCatalog(t, generation, catalog)
+
+		names := make(map[string]string)
+		for _, record := range catalog.records {
+			names[record.name] = record.identity.resultID
+		}
+		require.Equal(t, map[string]string{"Shared": "", "Shared2": "Shared"}, names)
+	}
+}
+
 // TestCompareWireValues checks that design values have one order in both
 // directions, whatever their addresses are and whatever they print.
 func TestCompareWireValues(t *testing.T) {

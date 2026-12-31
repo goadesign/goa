@@ -2124,6 +2124,10 @@ func wireTypeIdentitiesEqual(left, right wireTypeIdentity) bool {
 // Go type. Two different types compare as zero when the design gives no stable
 // way to order them.
 func compareWireDefinitions(left, right wireTypeIdentity) (order int, same bool) {
+	// A type and a result type can have the same ID.
+	if order := cmp.Compare(left.resultID, right.resultID); order != 0 {
+		return order, false
+	}
 	comparison := &wireComparison{seen: make(map[wireAttributePair]struct{})}
 	leftType, leftNamed := left.attribute.Type.(expr.UserType)
 	rightType, rightNamed := right.attribute.Type.(expr.UserType)
