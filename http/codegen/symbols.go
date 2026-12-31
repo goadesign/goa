@@ -32,27 +32,27 @@ type (
 
 	// httpEndpointSymbols contains the package-level names emitted for one endpoint.
 	httpEndpointSymbols struct {
-		mountHandler       *codegen.NameDeclaration
-		handlerInit        *codegen.NameDeclaration
-		requestDecoder     *codegen.NameDeclaration
-		responseEncoder    *codegen.NameDeclaration
-		errorEncoder       *codegen.NameDeclaration
-		discardStream      *codegen.NameDeclaration
-		requestEncoder     *codegen.NameDeclaration
+		mountHandler         *codegen.NameDeclaration
+		handlerInit          *codegen.NameDeclaration
+		requestDecoder       *codegen.NameDeclaration
+		responseEncoder      *codegen.NameDeclaration
+		errorEncoder         *codegen.NameDeclaration
+		discardStream        *codegen.NameDeclaration
+		requestEncoder       *codegen.NameDeclaration
 		responseDecoder      *codegen.NameDeclaration
 		responseErrorDecoder *codegen.NameDeclaration
 		requestBuilder       *codegen.NameDeclaration
-		buildStreamPayload *codegen.NameDeclaration
-		cliPayload         *codegen.NameDeclaration
-		serverMultipart    *httpMultipartSymbols
-		clientMultipart    *httpMultipartSymbols
-		serverStream       *codegen.NameDeclaration
-		clientStream       *codegen.NameDeclaration
-		sseClientInterface *codegen.NameDeclaration
-		sseClientStruct    *codegen.NameDeclaration
-		sseClientInit      *codegen.NameDeclaration
-		serverPaths        []*codegen.NameDeclaration
-		clientPaths        []*codegen.NameDeclaration
+		buildStreamPayload   *codegen.NameDeclaration
+		cliPayload           *codegen.NameDeclaration
+		serverMultipart      *httpMultipartSymbols
+		clientMultipart      *httpMultipartSymbols
+		serverStream         *codegen.NameDeclaration
+		clientStream         *codegen.NameDeclaration
+		sseClientInterface   *codegen.NameDeclaration
+		sseClientStruct      *codegen.NameDeclaration
+		sseClientInit        *codegen.NameDeclaration
+		serverPaths          []*codegen.NameDeclaration
+		clientPaths          []*codegen.NameDeclaration
 	}
 
 	// httpMultipartSymbols contains the type and constructor names for one side
@@ -241,9 +241,11 @@ func collectHTTPSymbols(plan *Plan, service *expr.HTTPServiceExpr, clientPackage
 		}
 		// The unexported helper takes the fallback error decoder, so the
 		// exported decoder keeps the two arguments it has always had.
-		endpointSymbols.responseErrorDecoder, err = declare(clientPackage, codegen.NameFunction, "decode"+names.Method+"Response", codegen.UnexportedName, id.withRole(httpResponseErrorDecoderRole))
-		if err != nil {
-			return nil, err
+		if !endpoint.IsJSONRPC() {
+			endpointSymbols.responseErrorDecoder, err = declare(clientPackage, codegen.NameFunction, "decode"+names.Method+"Response", codegen.UnexportedName, id.withRole(httpResponseErrorDecoderRole))
+			if err != nil {
+				return nil, err
+			}
 		}
 		endpointSymbols.requestBuilder, err = declare(clientPackage, codegen.NameFunction, "Build"+names.Method+"Request", codegen.ExportedName, id.withRole(httpRequestBuilderRole))
 		if err != nil {

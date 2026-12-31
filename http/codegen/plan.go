@@ -249,9 +249,6 @@ type (
 		ResponseDecoder string
 		// ResponseDecoderDeclaration supplies the response decoder name written in HTTP files.
 		ResponseDecoderDeclaration *codegen.NameDeclaration
-		// ResponseErrorDecoderDeclaration supplies the unexported helper name
-		// that decodes a response with the client's fallback error decoder.
-		ResponseErrorDecoderDeclaration *codegen.NameDeclaration
 		// SSE contains event-stream values when the method uses server-sent events.
 		SSE *JSONRPCSSEData
 	}

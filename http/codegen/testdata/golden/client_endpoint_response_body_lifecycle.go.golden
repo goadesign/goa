@@ -2,7 +2,7 @@
 // service read server.
 func (c *Client) Read() goa.Endpoint {
 	var (
-		decodeResponse = DecodeReadResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeReadResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildReadRequest(ctx, v)
@@ -21,7 +21,7 @@ func (c *Client) Read() goa.Endpoint {
 // service raw server.
 func (c *Client) Raw() goa.Endpoint {
 	var (
-		decodeResponse = DecodeRawResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeRawResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildRawRequest(ctx, v)
@@ -43,11 +43,30 @@ func (c *Client) Raw() goa.Endpoint {
 	}
 }
 
+// Report returns an endpoint that makes HTTP requests to the body_lifecycle
+// service report server.
+func (c *Client) Report() goa.Endpoint {
+	var (
+		decodeResponse = decodeReportResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
+	)
+	return func(ctx context.Context, v any) (any, error) {
+		req, err := c.BuildReportRequest(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.ReportDoer.Do(req)
+		if err != nil {
+			return nil, goahttp.ErrRequestError("body_lifecycle", "report", err)
+		}
+		return decodeResponse(resp)
+	}
+}
+
 // Watch returns an endpoint that makes HTTP requests to the body_lifecycle
 // service watch server.
 func (c *Client) Watch() goa.Endpoint {
 	var (
-		decodeResponse = DecodeWatchResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeWatchResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildWatchRequest(ctx, v)

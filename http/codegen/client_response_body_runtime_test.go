@@ -165,6 +165,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	bodylifecycle "generated.local/gen/body_lifecycle"
 	"generated.local/gen/empty_body"
 	emptyclient "generated.local/gen/http/empty_body/client"
 	goahttp "goa.design/goa/v3/http"
@@ -429,7 +430,7 @@ func TestResponseErrorDecoderReplacesUnexpectedStatus(t *testing.T) {
 	t.Run("raw body stays owned by the endpoint", func(t *testing.T) {
 		raw := &controlledBody{reader: strings.NewReader(body)}
 		doer := doerFunc(func(*http.Request) (*http.Response, error) {
-			return response(http.StatusBadRequest, raw), nil
+			return response(http.StatusTeapot, raw), nil
 		})
 		client := NewClient("http", "example.test", doer, goahttp.RequestEncoder, goahttp.ResponseDecoder, false)
 		client.ResponseErrorDecoder = func(resp *http.Response) error {
@@ -442,6 +443,21 @@ func TestResponseErrorDecoderReplacesUnexpectedStatus(t *testing.T) {
 		_, err := client.Raw()(context.Background(), nil)
 		require.ErrorIs(t, err, decoded)
 		require.Equal(t, 1, raw.closeCalls)
+
+		bad := &controlledBody{reader: strings.NewReader(body)}
+		client = NewClient("http", "example.test", doerFunc(func(*http.Request) (*http.Response, error) {
+			return response(http.StatusBadRequest, bad), nil
+		}), goahttp.RequestEncoder, goahttp.ResponseDecoder, false)
+		called := false
+		client.ResponseErrorDecoder = func(*http.Response) error {
+			called = true
+			return decoded
+		}
+		_, err = client.Raw()(context.Background(), nil)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, decoded)
+		require.False(t, called)
+		require.Equal(t, 1, bad.closeCalls)
 
 		ok := &controlledBody{reader: strings.NewReader("raw bytes")}
 		client = NewClient("http", "example.test", doerFunc(func(*http.Request) (*http.Response, error) {

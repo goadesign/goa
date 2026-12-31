@@ -397,7 +397,7 @@ var StreamingResultClientEndpointCode = `// StreamingResultMethod returns an end
 // StreamingResultService service StreamingResultMethod server.
 func (c *Client) StreamingResultMethod() goa.Endpoint {
 	var (
-		decodeResponse = DecodeStreamingResultMethodResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeStreamingResultMethodResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildStreamingResultMethodRequest(ctx, v)
@@ -518,7 +518,7 @@ var StreamingResultWithViewsClientEndpointCode = `// StreamingResultWithViewsMet
 // StreamingResultWithViewsMethod server.
 func (c *Client) StreamingResultWithViewsMethod() goa.Endpoint {
 	var (
-		decodeResponse = DecodeStreamingResultWithViewsMethodResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeStreamingResultWithViewsMethodResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildStreamingResultWithViewsMethodRequest(ctx, v)
@@ -559,7 +559,7 @@ var StreamingResultWithExplicitViewClientEndpointCode = `// StreamingResultWithE
 // StreamingResultWithExplicitViewMethod server.
 func (c *Client) StreamingResultWithExplicitViewMethod() goa.Endpoint {
 	var (
-		decodeResponse = DecodeStreamingResultWithExplicitViewMethodResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeStreamingResultWithExplicitViewMethodResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildStreamingResultWithExplicitViewMethodRequest(ctx, v)
@@ -780,7 +780,7 @@ var StreamingResultCollectionWithExplicitViewClientEndpointCode = `// StreamingR
 // service StreamingResultCollectionWithExplicitViewMethod server.
 func (c *Client) StreamingResultCollectionWithExplicitViewMethod() goa.Endpoint {
 	var (
-		decodeResponse = DecodeStreamingResultCollectionWithExplicitViewMethodResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeStreamingResultCollectionWithExplicitViewMethodResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildStreamingResultCollectionWithExplicitViewMethodRequest(ctx, v)
@@ -1167,7 +1167,7 @@ var StreamingResultNoPayloadClientEndpointCode = `// StreamingResultNoPayloadMet
 // StreamingResultNoPayloadMethod server.
 func (c *Client) StreamingResultNoPayloadMethod() goa.Endpoint {
 	var (
-		decodeResponse = DecodeStreamingResultNoPayloadMethodResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeStreamingResultNoPayloadMethodResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildStreamingResultNoPayloadMethodRequest(ctx, v)
@@ -1330,7 +1330,7 @@ var StreamingPayloadClientEndpointCode = `// StreamingPayloadMethod returns an e
 func (c *Client) StreamingPayloadMethod() goa.Endpoint {
 	var (
 		encodeRequest  = EncodeStreamingPayloadMethodRequest(c.encoder)
-		decodeResponse = DecodeStreamingPayloadMethodResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeStreamingPayloadMethodResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildStreamingPayloadMethodRequest(ctx, v)
@@ -1466,7 +1466,7 @@ var StreamingPayloadNoPayloadClientEndpointCode = `// StreamingPayloadNoPayloadM
 // StreamingPayloadNoPayloadMethod server.
 func (c *Client) StreamingPayloadNoPayloadMethod() goa.Endpoint {
 	var (
-		decodeResponse = DecodeStreamingPayloadNoPayloadMethodResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeStreamingPayloadNoPayloadMethodResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildStreamingPayloadNoPayloadMethodRequest(ctx, v)
@@ -2620,7 +2620,7 @@ var BidirectionalStreamingClientEndpointCode = `// BidirectionalStreamingMethod 
 func (c *Client) BidirectionalStreamingMethod() goa.Endpoint {
 	var (
 		encodeRequest  = EncodeBidirectionalStreamingMethodRequest(c.encoder)
-		decodeResponse = DecodeBidirectionalStreamingMethodResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeBidirectionalStreamingMethodResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildBidirectionalStreamingMethodRequest(ctx, v)
@@ -2805,7 +2805,7 @@ var BidirectionalStreamingNoPayloadClientEndpointCode = `// BidirectionalStreami
 // BidirectionalStreamingNoPayloadMethod server.
 func (c *Client) BidirectionalStreamingNoPayloadMethod() goa.Endpoint {
 	var (
-		decodeResponse = DecodeBidirectionalStreamingNoPayloadMethodResponse(c.decoder, c.RestoreResponseBody)
+		decodeResponse = decodeBidirectionalStreamingNoPayloadMethodResponse(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
 	)
 	return func(ctx context.Context, v any) (any, error) {
 		req, err := c.BuildBidirectionalStreamingNoPayloadMethodRequest(ctx, v)

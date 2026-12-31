@@ -64,6 +64,14 @@ func EncodeCheckRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.
 // Validation Imports Check endpoint. restoreBody controls whether the response
 // body should be restored after having been read.
 func DecodeCheckResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return decodeCheckResponse(decoder, restoreBody, nil)
+}
+
+// decodeCheckResponse decodes a response like DecodeCheckResponse and calls
+// responseErrorDecoder for a response no generated case recognizes. A nil
+// responseErrorDecoder, or one that returns a nil error, keeps the invalid
+// response fallback.
+func decodeCheckResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool, responseErrorDecoder func(*http.Response) error) func(*http.Response) (any, error) {
 	return func(resp *http.Response) (result any, decodeErr error) {
 		responseBody := resp.Body
 		if restoreBody {
@@ -106,6 +114,13 @@ func DecodeCheckResponse(decoder func(*http.Response) goahttp.Decoder, restoreBo
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				return nil, goahttp.ErrDecodingError("Validation Imports", "Check", err)
+			}
+			if responseErrorDecoder != nil {
+				errResp := *resp
+				errResp.Body = io.NopCloser(bytes.NewReader(body))
+				if err := responseErrorDecoder(&errResp); err != nil {
+					return nil, err
+				}
 			}
 			return nil, goahttp.ErrInvalidResponse("Validation Imports", "Check", resp.StatusCode, string(body))
 		}
