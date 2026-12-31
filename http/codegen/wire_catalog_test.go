@@ -77,7 +77,7 @@ func TestOptionalWireTypeRefUsesLinkedLayout(t *testing.T) {
 		{
 			name:      "anonymous object",
 			attribute: &expr.AttributeExpr{Type: &expr.Object{}},
-			want:      "*struct {\n}",
+			want:      "*struct {}",
 			preserve:  true,
 		},
 		{

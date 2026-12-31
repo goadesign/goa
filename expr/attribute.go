@@ -132,6 +132,13 @@ func (a *AttributeExpr) AuthoredAttribute() *AttributeExpr {
 	return a
 }
 
+// IsEmptyValueObject reports whether a materializes an Empty declaration as an
+// inline object. Such a value keeps the Go reference form of Empty.
+func (a *AttributeExpr) IsEmptyValueObject() bool {
+	object, ok := a.Type.(*Object)
+	return ok && len(*object) == 0 && a.AuthoredAttribute().Type == Empty
+}
+
 const (
 	// FormatDate describes RFC3339 date values.
 	FormatDate ValidationFormat = "date"

@@ -486,6 +486,9 @@ func (l LinkedGoType) Def() string {
 		}
 		return fmt.Sprintf("map[%s]%s", key, element)
 	case GoStruct:
+		if len(l.plan.fields) == 0 {
+			return "struct {}"
+		}
 		lines := []string{"struct {"}
 		for _, field := range l.plan.fields {
 			fieldType := l.Enter(field).Def()
@@ -677,6 +680,11 @@ func (p goTypePlanner) plan(attribute *expr.AttributeExpr, owner, fieldName stri
 		plan.element = element
 	case *expr.Object:
 		plan.kind = GoStruct
+		if layoutAttribute.IsEmptyValueObject() {
+			plan.referencePointer = true
+			plan.referenceNilable = true
+			break
+		}
 		fields := actual
 		var mapped *expr.MappedAttributeExpr
 		if p.mappedFields {
