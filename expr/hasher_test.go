@@ -91,3 +91,22 @@ func TestObjectHash(t *testing.T) {
 		})
 	}
 }
+
+// TestHashFieldTagsRepeats checks that hashing one type many times gives one
+// result when a field and its type carry several "struct:field" settings.
+func TestHashFieldTagsRepeats(t *testing.T) {
+	meta := MetaExpr{
+		"struct:field:type": {"pkg.Name", "pkg"},
+		"struct:field:name": {"Name"},
+		"struct:tag:json":   {"name"},
+	}
+	named := &UserTypeExpr{AttributeExpr: &AttributeExpr{Type: String, Meta: meta}, TypeName: "ut"}
+	object := &Object{{Name: "foo", Attribute: &AttributeExpr{Type: named, Meta: meta}}}
+	const tags = "+struct:field:name[Name]+struct:field:type[pkg.Name pkg]"
+	expected := "_o_-foo/_t_ut" + tags + "!string" + tags
+	for range 100 {
+		if actual := Hash(object, false, false, false); actual != expected {
+			t.Fatalf("got %#v, expected %#v", actual, expected)
+		}
+	}
+}

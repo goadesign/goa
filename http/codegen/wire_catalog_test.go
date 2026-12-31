@@ -234,6 +234,63 @@ func TestWireTypeCatalogSharesSelectedResponseBodyType(t *testing.T) {
 	}
 }
 
+// TestWireTypeCatalogNamesVariantsOfOneType checks that HTTP copies of one type
+// with different required fields get the same names in any method order.
+func TestWireTypeCatalogNamesVariantsOfOneType(t *testing.T) {
+	want := map[string][]string{
+		"ChildResponseBody":  nil,
+		"ChildResponseBody2": {"leaf"},
+		"ChildResponseBody3": {"other"},
+	}
+	for _, methods := range [][]string{{"", "leaf", "other"}, {"other", "leaf", ""}} {
+		root := expr.RunDSL(t, func() {
+			child := dsl.Type("Child", func() {
+				dsl.Attribute("leaf", dsl.String, func() {
+					dsl.Meta("struct:field:name", "LeafName")
+					dsl.Meta("struct:field:type", "string")
+				})
+				dsl.Attribute("other", dsl.String)
+			})
+			dsl.Service("things", func() {
+				for _, required := range methods {
+					dsl.Method("show_"+required, func() {
+						dsl.Result(func() {
+							dsl.Attribute("child", child)
+							dsl.Attribute("etag", dsl.String)
+						})
+						dsl.HTTP(func() {
+							dsl.GET("/" + required)
+							dsl.Response(dsl.StatusOK, func() {
+								dsl.Header("etag")
+								if required != "" {
+									dsl.Body("child", func() {
+										dsl.Required(required)
+									})
+								}
+							})
+						})
+					})
+				}
+			})
+		})
+
+		data := linkedHTTPPlanForRoot(t, root).services.Get("things")
+		for _, catalog := range []*wireTypeCatalog{data.serverWireTypes, data.clientWireTypes} {
+			got := make(map[string][]string)
+			for _, record := range catalog.records {
+				if record.identity.sourceID != "Child" {
+					continue
+				}
+				got[record.name] = nil
+				if validation := record.identity.attribute.Type.(expr.UserType).Attribute().Validation; validation != nil {
+					got[record.name] = validation.Required
+				}
+			}
+			require.Equal(t, want, got)
+		}
+	}
+}
+
 func TestWireTypeCatalogSuffixesReleasedNameAfterPackageCollision(t *testing.T) {
 	body := wireCatalogContainer(wireCatalogType("Child", "child", "value", true))
 	catalog, generation := testWireTypeCatalog(t, "ChildRequestBody")

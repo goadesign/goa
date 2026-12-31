@@ -2,6 +2,8 @@ package expr
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -90,12 +92,7 @@ func hashUserType(ut UserType, ignoreFields, ignoreNames, ignoreTags bool, seen 
 	}
 	att := ut.Attribute()
 	if !ignoreTags {
-		for k, v := range att.Meta {
-			if !strings.HasPrefix(k, "struct:field:") {
-				continue
-			}
-			h += fmt.Sprintf("%s%s%s", tagPrefix, k, v)
-		}
+		h += hashTags(att.Meta)
 	}
 	h += userTypeHashPrefix + *hash(att.Type, ignoreFields, ignoreNames, ignoreTags, seen)
 	return &h
@@ -112,15 +109,22 @@ func hashObject(o *Object, ignoreFields, ignoreNames, ignoreTags bool, seen map[
 		*ph += attributePrefix + a.Name +
 			attributeTypePrefix + *hash(a.Attribute.Type, ignoreFields, ignoreNames, ignoreTags, seen)
 		if !ignoreTags {
-			for k, v := range a.Attribute.Meta {
-				if !strings.HasPrefix(k, "struct:field:") {
-					continue
-				}
-				*ph += fmt.Sprintf("%s%s%s", tagPrefix, k, v)
-			}
+			*ph += hashTags(a.Attribute.Meta)
 		}
 	}
 	return ph
+}
+
+// hashTags returns the "struct:field:xxx" entries of meta in key order so the
+// hash of a type does not change from one call to the next.
+func hashTags(meta MetaExpr) string {
+	var h string
+	for _, k := range slices.Sorted(maps.Keys(meta)) {
+		if strings.HasPrefix(k, "struct:field:") {
+			h += fmt.Sprintf("%s%s%s", tagPrefix, k, meta[k])
+		}
+	}
+	return h
 }
 
 func sorted(o *Object) Object {
