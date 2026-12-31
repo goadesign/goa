@@ -35,34 +35,41 @@ func TestOptionalNilMetadataIsNotSent(t *testing.T) {
 func nilMetadataDSL() {
 	namedExtra := d.Type("Extra", d.Any)
 	namedDigest := d.Type("Digest", d.Bytes)
-	fields := func() {
+	customDigest := d.Type("CustomDigest", d.Bytes, func() {
+		d.Meta("struct:field:type", "string")
+	})
+	payloadFields := func() {
 		d.Field(1, "extra", d.Any)
 		d.Field(2, "digest", d.Bytes)
 		d.Field(3, "note", d.Any)
 		d.Field(4, "token", d.Bytes)
-		d.Field(5, "headerExtra", d.Any)
-		d.Field(6, "headerDigest", d.Bytes)
-		d.Field(7, "headerNote", d.Any)
-		d.Field(8, "headerToken", d.Bytes)
-		d.Field(9, "trailerExtra", d.Any)
-		d.Field(10, "trailerDigest", d.Bytes)
-		d.Field(11, "trailerNote", d.Any)
-		d.Field(12, "trailerToken", d.Bytes)
-		d.Field(13, "namedExtra", namedExtra)
-		d.Field(14, "namedDigest", namedDigest)
-		d.Field(15, "headerNamedExtra", namedExtra)
-		d.Field(16, "headerNamedDigest", namedDigest)
-		d.Field(17, "trailerNamedExtra", namedExtra)
-		d.Field(18, "trailerNamedDigest", namedDigest)
-		d.Field(19, "customExtra", d.Any, func() {
+		d.Field(5, "namedExtra", namedExtra)
+		d.Field(6, "namedDigest", namedDigest)
+		d.Field(7, "customExtra", d.Any, func() {
 			d.Meta("struct:field:type", "string")
 		})
-		d.Required("note", "token", "headerNote", "headerToken", "trailerNote", "trailerToken")
+		d.Field(8, "customDigest", customDigest)
+		d.Required("note", "token")
+	}
+	resultFields := func() {
+		d.Field(1, "headerExtra", d.Any)
+		d.Field(2, "headerDigest", d.Bytes)
+		d.Field(3, "headerNote", d.Any)
+		d.Field(4, "headerToken", d.Bytes)
+		d.Field(5, "trailerExtra", d.Any)
+		d.Field(6, "trailerDigest", d.Bytes)
+		d.Field(7, "trailerNote", d.Any)
+		d.Field(8, "trailerToken", d.Bytes)
+		d.Field(9, "headerNamedExtra", namedExtra)
+		d.Field(10, "headerNamedDigest", namedDigest)
+		d.Field(11, "trailerNamedExtra", namedExtra)
+		d.Field(12, "trailerNamedDigest", namedDigest)
+		d.Required("headerNote", "headerToken", "trailerNote", "trailerToken")
 	}
 	d.Service("jobs", func() {
 		d.Method("show", func() {
-			d.Payload(fields)
-			d.Result(fields)
+			d.Payload(payloadFields)
+			d.Result(resultFields)
 			d.GRPC(func() {
 				d.Metadata(func() {
 					d.Attribute("extra")
@@ -70,6 +77,7 @@ func nilMetadataDSL() {
 					d.Attribute("namedExtra")
 					d.Attribute("namedDigest")
 					d.Attribute("customExtra")
+					d.Attribute("customDigest")
 					d.Attribute("note")
 					d.Attribute("token")
 				})
@@ -114,9 +122,10 @@ func TestUnsetValues(t *testing.T) {
 	t.Run("request", func(t *testing.T) {
 		md := metadata.MD{}
 		_, err := genclient.EncodeShowRequest(context.Background(), &genjobs.ShowPayload{
-			CustomExtra: "custom",
-			Note:        "keep",
-			Token:       []byte("keep"),
+			CustomExtra:  "custom",
+			CustomDigest: "custom-digest",
+			Note:         "keep",
+			Token:        []byte("keep"),
 		}, &md)
 		require.NoError(t, err)
 		require.Empty(t, md.Get("extra"))
@@ -124,6 +133,7 @@ func TestUnsetValues(t *testing.T) {
 		require.Empty(t, md.Get("namedExtra"))
 		require.Empty(t, md.Get("namedDigest"))
 		require.Equal(t, []string{"custom"}, md.Get("customExtra"))
+		require.Equal(t, []string{"custom-digest"}, md.Get("customDigest"))
 		require.Equal(t, []string{"keep"}, md.Get("note"))
 		require.Equal(t, []string{"keep"}, md.Get("token"))
 	})
