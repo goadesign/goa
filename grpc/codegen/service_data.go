@@ -1085,6 +1085,15 @@ func (d *ServicesData) analyze(servicePlan *grpcServicePlan) *ServiceData {
 func collectProtobufPackage(serviceExpr *expr.GRPCServiceExpr, catalog *protobufPackageCatalog) ([]*protobufEndpointMessages, error) {
 	prepared := make([]*protobufEndpointMessages, len(serviceExpr.GRPCEndpoints))
 	for index, endpoint := range serviceExpr.GRPCEndpoints {
+		validateKeys := func(message *expr.AttributeExpr, path string) error {
+			if err := validateProtobufMapKeys(message, path); err != nil {
+				return fmt.Errorf("method %q: %w", endpoint.Name(), err)
+			}
+			return nil
+		}
+		if err := validateKeys(endpoint.Request, "request"); err != nil {
+			return nil, err
+		}
 		useStreamEnvelope := usesStreamEnvelope(endpoint)
 		request := makeProtoBufMessage(
 			endpoint.Request,
@@ -1093,6 +1102,9 @@ func collectProtobufPackage(serviceExpr *expr.GRPCServiceExpr, catalog *protobuf
 		)
 		streamingRequest := endpoint.StreamingRequest
 		if endpoint.MethodExpr.StreamingPayload.Type != expr.Empty {
+			if err := validateKeys(streamingRequest, "streaming request"); err != nil {
+				return nil, err
+			}
 			name := codegen.ProtobufName(endpoint.Name() + "_streaming_request")
 			if useStreamEnvelope {
 				name = codegen.ProtobufName(endpoint.Name() + "_stream_item")
@@ -1113,8 +1125,13 @@ func collectProtobufPackage(serviceExpr *expr.GRPCServiceExpr, catalog *protobuf
 			)
 		}
 		responseOwner := expr.GRPCResponseMessageExampleIdentity(endpoint.MethodExpr)
+		responsePath := "response"
 		if endpoint.MethodExpr.IsResultStreaming() {
 			responseOwner = expr.GRPCStreamingResponseMessageExampleIdentity(endpoint.MethodExpr)
+			responsePath = "streaming response"
+		}
+		if err := validateKeys(endpoint.Response.Message, responsePath); err != nil {
+			return nil, err
 		}
 		response := makeProtoBufMessage(
 			endpoint.Response.Message,
@@ -1126,6 +1143,9 @@ func collectProtobufPackage(serviceExpr *expr.GRPCServiceExpr, catalog *protobuf
 		for _, grpcError := range endpoint.GRPCErrors {
 			if expr.IsErrorResult(grpcError.Type) || !expr.IsObject(grpcError.Type) {
 				continue
+			}
+			if err := validateKeys(grpcError.Response.Message, fmt.Sprintf("error %q", grpcError.Name)); err != nil {
+				return nil, err
 			}
 			errors[grpcError.Name] = makeProtoBufMessage(
 				grpcError.Response.Message,

@@ -47,6 +47,11 @@ func TestGenerateEmptyValuesAcrossTransports(t *testing.T) {
 			})
 		})
 		dsl.Service("empties", func() {
+			dsl.Method("keyed", func() {
+				dsl.Payload(dsl.MapOf(dsl.Empty, dsl.String))
+				dsl.Result(dsl.MapOf(dsl.Empty, dsl.String))
+				dsl.HTTP(func() { dsl.POST("/keyed") })
+			})
 			dsl.Method("exchange", func() {
 				dsl.Payload(value)
 				dsl.Result(value)
@@ -103,17 +108,25 @@ func TestGenerateEmptyValuesAcrossTransports(t *testing.T) {
 // emptyHTTPRoundTrip exercises both generated HTTP conversion directions.
 const emptyHTTPRoundTrip = `package server
 import (
+    "bytes"
     "context"
+    "encoding/gob"
     "encoding/json"
+    "io"
+    "net/http"
+    "net/http/httptest"
+    "net/url"
     "reflect"
     "testing"
     "generated.local/gen/empties"
     client "generated.local/gen/http/empties/client"
+    goahttp "goa.design/goa/v3/http"
 )
 
 // Check the public service types used by top-level empty collections.
 var _ interface {
     Array(context.Context, []*struct{}) error
+    Keyed(context.Context, map[*struct{}]string) (map[*struct{}]string, error)
     List(context.Context) ([]*struct{}, error)
     Table(context.Context, map[string]*struct{}) error
     Raw(context.Context, []struct{}) (map[string]struct{}, error)
@@ -140,6 +153,59 @@ func TestEmptyHTTPRoundTrip(t *testing.T) {
             t.Fatalf("empty values changed: got %#v, want %#v", result, input)
         }
     }
+}
+
+func TestEmptyHTTPMapKeyRoundTrip(t *testing.T) {
+    input := map[*struct{}]string{{}: "sent"}
+    output := map[*struct{}]string{{}: "received"}
+    endpoints := &empties.Endpoints{Keyed: func(_ context.Context, value any) (any, error) {
+        if !hasEmptyKey(value, "sent") {
+            t.Errorf("service got %#v, want %#v", value, input)
+        }
+        return output, nil
+    }}
+    mux := goahttp.NewMuxer()
+    New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil).Mount(mux)
+    listener := httptest.NewServer(mux)
+    defer listener.Close()
+    address, err := url.Parse(listener.URL)
+    if err != nil {
+        t.Fatal(err)
+    }
+    requestEncoder := func(request *http.Request) goahttp.Encoder {
+        request.Header.Set("Content-Type", "application/gob")
+        request.Header.Set("Accept", "application/gob")
+        return goahttp.EncodingFunc(func(value any) error {
+            var body bytes.Buffer
+            if err := gob.NewEncoder(&body).Encode(value); err != nil {
+                return err
+            }
+            request.Body = io.NopCloser(&body)
+            return nil
+        })
+    }
+    responseDecoder := func(response *http.Response) goahttp.Decoder {
+        if got := response.Header.Get("Content-Type"); got != "application/gob" {
+            t.Errorf("response Content-Type = %q, want application/gob", got)
+        }
+        return goahttp.ResponseDecoder(response)
+    }
+    c := client.NewClient(address.Scheme, address.Host, listener.Client(), requestEncoder, responseDecoder, false)
+    result, err := c.Keyed()(context.Background(), input)
+    if err != nil || !hasEmptyKey(result, "received") {
+        t.Fatalf("got %#v, err %v, want %#v", result, err, output)
+    }
+}
+
+func hasEmptyKey(value any, expected string) bool {
+    entries, ok := value.(map[*struct{}]string)
+    if !ok || len(entries) != 1 {
+        return false
+    }
+    for key, value := range entries {
+        return key != nil && value == expected
+    }
+    return false
 }
 `
 

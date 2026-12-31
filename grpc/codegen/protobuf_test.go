@@ -55,6 +55,22 @@ func TestProtoNativeType(t *testing.T) {
 	}
 }
 
+func TestProtobufMapKeyValidationUsesEmittedMap(t *testing.T) {
+	mapped := &expr.AttributeExpr{
+		Type: &expr.Map{
+			KeyType:  &expr.AttributeExpr{Type: expr.Float64},
+			ElemType: &expr.AttributeExpr{Type: expr.String},
+		},
+		Meta: expr.MetaExpr{"struct:field:proto": {"google.protobuf.Struct", "google/protobuf/struct.proto",
+			"Struct", "google.golang.org/protobuf/types/known/structpb"}},
+	}
+	message := &expr.AttributeExpr{Type: &expr.Object{
+		{Name: "values", Attribute: mapped},
+	}}
+	require.NoError(t, validateProtobufMapKeys(message, "request"))
+	require.ErrorContains(t, validateProtobufMapKeys(mapped, "request"), `request has map key type "float64"`)
+}
+
 func TestProtoBufNativeGoTypeName(t *testing.T) {
 	cases := []struct {
 		Name     string

@@ -194,13 +194,16 @@ func ArrayOfRequired(v any, fn ...func()) *expr.Array {
 
 // MapOf creates a map from its key and element types.
 //
-// MapOf may be used wherever types can.
-// MapOf takes two arguments: the key and value types either by name of by reference.
+// Supply the key and element types by name or by reference. String keys work
+// across transports. gRPC also supports boolean and integer keys, including
+// aliases of the supported scalar types. For HTTP and JSON-RPC bodies encoded
+// as JSON, use string or integer keys for portability. HTTP bodies encoded
+// with gob can also use object keys, including Empty.
 //
 // Example:
 //
 //	var Review = Type("Review", func() {
-//	    Attribute("ratings", MapOf(Bottle, Int32), "Bottle ratings", func() {
+//	    Attribute("ratings", MapOf(String, Int32), "Ratings by bottle ID", func() {
 //	        Elem(func() {
 //	            Minimum(1)
 //	            Maximum(5)
@@ -246,6 +249,7 @@ func MapOf(k, v any, fn ...func()) *expr.Map {
 		mat := expr.AttributeExpr{Type: m}
 		eval.Execute(fn[0], &mat)
 	}
+	m.KeyType = emptyAsObject(m.KeyType)
 	m.ElemType = emptyAsObject(m.ElemType)
 	return m
 }
