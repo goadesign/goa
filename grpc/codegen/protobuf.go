@@ -135,8 +135,73 @@ func makeProtoBufMessage(att *expr.AttributeExpr, tname string, owner expr.Examp
 	case expr.IsObject(att.Type) || expr.IsUnion(att.Type):
 		att.Type = expr.NewGeneratedUserType(tname, expr.DupAtt(att), owner)
 	}
+	if err := codegen.Walk(att, materializeProtobufObjectAlias); err != nil {
+		panic(err) // bug
+	}
 	makeProtoBufMessageR(att, tname, owner, false, make(map[expr.UserType]struct{}))
 	return att
+}
+
+// materializeProtobufObjectAlias gives each alias its own message fields before
+// any of those fields acquire protobuf names. Named child types still refer to
+// the declarations they use in the private protobuf graph.
+func materializeProtobufObjectAlias(attribute *expr.AttributeExpr) error {
+	named, ok := attribute.Type.(expr.UserType)
+	if !ok {
+		return nil
+	}
+	body := named.Attribute()
+	if _, alias := body.Type.(expr.UserType); !alias {
+		return nil
+	}
+	object := expr.AsObject(body.Type)
+	if object == nil {
+		return nil
+	}
+	body.Validation = expr.EffectiveValidation(body)
+	body.Type = copyProtobufInlineObject(object)
+	return nil
+}
+
+// copyProtobufInlineAttribute copies fields and collection elements owned by a
+// message while retaining the referenced named declarations.
+func copyProtobufInlineAttribute(attribute *expr.AttributeExpr) *expr.AttributeExpr {
+	copy := expr.DupAttShallow(attribute)
+	switch actual := attribute.Type.(type) {
+	case *expr.Object:
+		copy.Type = copyProtobufInlineObject(actual)
+	case *expr.Array:
+		array := *actual
+		array.ElemType = copyProtobufInlineAttribute(actual.ElemType)
+		copy.Type = &array
+	case *expr.Map:
+		copy.Type = &expr.Map{
+			KeyType:  copyProtobufInlineAttribute(actual.KeyType),
+			ElemType: copyProtobufInlineAttribute(actual.ElemType),
+		}
+	case *expr.Union:
+		union := *actual
+		union.Values = make([]*expr.NamedAttributeExpr, len(actual.Values))
+		for index, branch := range actual.Values {
+			union.Values[index] = &expr.NamedAttributeExpr{
+				Name:      branch.Name,
+				Attribute: copyProtobufInlineAttribute(branch.Attribute),
+			}
+		}
+		copy.Type = &union
+	}
+	return copy
+}
+
+func copyProtobufInlineObject(object *expr.Object) *expr.Object {
+	fields := make(expr.Object, len(*object))
+	for index, field := range *object {
+		fields[index] = &expr.NamedAttributeExpr{
+			Name:      field.Name,
+			Attribute: copyProtobufInlineAttribute(field.Attribute),
+		}
+	}
+	return &fields
 }
 
 // makeProtoBufMessageR gives each inline object a message declaration before
