@@ -335,6 +335,46 @@ func TestUnionTypeID(t *testing.T) {
 	}
 }
 
+func TestUnionTypeIDCollectionBoundaries(t *testing.T) {
+	field := func(name string, dataType expr.DataType) *expr.NamedAttributeExpr {
+		return &expr.NamedAttributeExpr{Name: name, Attribute: &expr.AttributeExpr{Type: dataType}}
+	}
+	object := func(fields ...*expr.NamedAttributeExpr) *expr.Object {
+		value := expr.Object(fields)
+		return &value
+	}
+	union := func(name string, branches ...*expr.NamedAttributeExpr) *expr.Union {
+		return &expr.Union{TypeName: name, Values: branches}
+	}
+
+	t.Run("nested object fields", func(t *testing.T) {
+		first := object(field("a", object(field("b", expr.String))))
+		second := object(field("a", object()), field("b", expr.String))
+		require.NotEqual(t,
+			NewUnionTypeID(union("Outer", field("value", first))),
+			NewUnionTypeID(union("Outer", field("value", second))),
+		)
+	})
+	t.Run("nested union branches", func(t *testing.T) {
+		first := union("Inner", field("left", expr.String), field("right", expr.Int))
+		second := union("Inner", field("left", expr.String))
+		require.NotEqual(t,
+			NewUnionTypeID(union("Outer", field("nested", first))),
+			NewUnionTypeID(union("Outer", field("nested", second), field("right", expr.Int))),
+		)
+	})
+	t.Run("Go type metadata values", func(t *testing.T) {
+		first := field("value", &expr.Array{ElemType: &expr.AttributeExpr{Type: expr.Bytes}})
+		first.Attribute.Meta = expr.MetaExpr{"struct:field:type": {"Custom"}}
+		second := field("value", expr.Bytes)
+		second.Attribute.Meta = expr.MetaExpr{"struct:field:type": {"Custom", "array", "true"}}
+		require.NotEqual(t,
+			NewUnionTypeID(union("Outer", first)),
+			NewUnionTypeID(union("Outer", second)),
+		)
+	})
+}
+
 // TestUnionTypeIDIncludesDefaultDrivenPointerShape verifies that a default
 // which changes an inline service field from a pointer to a value also changes
 // the union definition identity.
