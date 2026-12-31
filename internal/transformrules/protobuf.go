@@ -178,8 +178,11 @@ func ProtobufUnionUsesHelper(source, target *expr.AttributeExpr) bool {
 // not affect that code. Required fields, defaults, generated field types, and
 // protobuf wrappers do.
 func sameHelperAttribute(first, next *expr.AttributeExpr, seen map[attributePair]struct{}) bool {
+	if first == next {
+		return true
+	}
 	if first == nil || next == nil {
-		return first == next
+		return false
 	}
 	pair := attributePair{first: first, next: next}
 	if _, ok := seen[pair]; ok {

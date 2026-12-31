@@ -689,20 +689,33 @@ existing representation. Local names still come from the service package's
 completed declaration plan. These mappings need no separate plugin, external
 descriptor or runtime reflection.
 
-Each recursive call is a helper occurrence. `Helpers` returns those occurrences
-with the requiredness that decides whether the generated caller checks for nil.
-Several occurrences can call the same function. `HelperDefinitions` returns one
-record for each distinct function body, comparing the complete retained source
-and target attributes because hooks may inspect their metadata, defaults, and
-validation. Caller requiredness is deliberately not part of a definition.
-Each definition also carries a private authored location made from object
-fields, array elements, map keys and values, and union branches. Equivalent
-calls keep the earliest location, so reordering sibling fields does not change
-which colliding declaration keeps its preferred Go name. The location is used
-only for ordering and never appears in generated source.
+A helper is one planned conversion function, and `Helpers` returns every helper
+of a plan. A plan made with `PlanWithLayouts` or `NewTransformPlanWithLayouts`
+knows the complete Go types of its source and target. It plans one helper for
+all calls that convert the same types with the same rules between the same Go
+types, so types that refer to each other through many routes need only one body
+each. This is the comparison the registry below makes between plans. A plan
+made without layouts cannot tell whether two routes to one design type use the
+same Go types. There, only a call inside a helper's own body can use that
+helper, and every other call gets its own.
+
+`HelperDefinitions` returns one record for each distinct function body,
+comparing the complete retained source and target attributes because hooks may
+inspect their metadata, defaults, and validation. Caller requiredness is
+deliberately not part of a definition.
+
+Each helper keeps two private positions made from object fields, array
+elements, map keys and values, and union branches. The first is where its body
+was planned. `HelperLayouts` follows that route to find the body's Go types.
+The second, returned by `Location`, only orders names and never appears in
+generated source. It is the smallest route to the helper that repeats no
+helper, and a definition has the smallest location of its helpers. Reordering
+sibling fields therefore does not change which colliding declaration keeps its
+preferred Go name, even when it changes where a body is planned.
+
 Generators normally declare one name per definition and bind it with
 `BindHelperDefinition`; `BindHelperDeclaration` remains available for callers
-that manage individual occurrences. A transport may supply
+that manage individual helpers. A transport may supply
 `SameHelperDefinition` only when its complete hook set proves that one retained
 difference cannot change the function body. gRPC uses this for protobuf field
 numbers: a field number changes the serialized position, not the Go code that
@@ -721,33 +734,29 @@ When several `TransformPlan` values write helpers to the same Go package, the
 caller collects them in one `TransformHelperRegistry` before package names are
 final. Each plan is supplied with the source and target `GoTypePlan` values that
 describe the actual generated parameter and result types. The caller also
-supplies the package name order for each exact helper location. After every plan
+supplies the package name order for each helper's `Location`. After every plan
 has been collected, the registry groups functions only when those Go types, the
 conversion rules, and the ordered child function calls are equivalent. It
 repeats the child comparison until recursive call graphs stop changing. Generated
 Go types are compared before transport rules, and required-field comparisons read
 retained validation without copying attribute graphs. Each
-group returns the complete order and definition from one real helper occurrence;
-it never combines the conversion identity from one occurrence with the location
-from another. The registry never compares rendered Go source, hashes, or
+group returns the complete order and definition from one real helper; it never
+combines the conversion identity from one helper with the location from
+another. The registry never compares rendered Go source, hashes, or
 preferred names. The caller declares one function for each returned group and
 binds that declaration to the complete group before rendering.
 
-Each helper occurrence retains its own authored location. A shared function
-definition still keeps the earliest location for stable name ordering, but that
-location cannot be used to find the generated type at another call. For
-example, identical recursive values reached through a direct field and a map
-value may share one function even though their generated layouts must first be
-resolved at two different paths.
+A location cannot be used to find Go types. For example, identical recursive
+values reached through a direct field and a map value may share one function
+even though their generated layouts must first be resolved at two different
+routes.
 
 Named objects use planned conversion helpers in gRPC as well as HTTP. Built-in
 conversion also uses a helper when both sides are named maps or both sides are
-named arrays. The root conversion and each helper body expand once; a recursive
-call reuses the helper for the exact source and target type pair already being
-planned. Copies with the same authored origin still keep their own occurrences,
-and sharing a function still requires complete definition and Go layout
-equivalence. This terminates planning for recursive type graphs; it does not
-detect cycles in runtime values.
+named arrays. The root conversion and each helper body expand once, and a
+recursive call uses the helper already being planned. Copies with the same
+authored origin still get their own helpers. This terminates planning for
+recursive type graphs; it does not detect cycles in runtime values.
 
 A named array or map owns its protobuf wrapper object directly. A union branch
 therefore refers to one message containing the collection, rather than a named

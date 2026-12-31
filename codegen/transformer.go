@@ -168,6 +168,8 @@ type (
 		Target *expr.AttributeExpr
 		// Required reports whether the caller reaches this function through a
 		// required value. Optional callers check for nil before calling it.
+		// When several calls use this function, it describes the call that planned
+		// it.
 		Required bool
 		// Occurrence is the one-based position of this helper operation in the
 		// transform plan's stable traversal.
@@ -175,7 +177,12 @@ type (
 		// Declaration holds the package-level function name chosen before source
 		// is written. Render returns an error when it is missing.
 		Declaration *NameDeclaration
-		location    TransformHelperDefinitionLocation
+		// location is the smallest position that calls this function. It only
+		// orders names.
+		location TransformHelperDefinitionLocation
+		// route is the position where the function body was planned. It finds the
+		// body's Go types and wrappers, which are recorded only along that path.
+		route TransformHelperDefinitionLocation
 	}
 
 	// TransformFunctionData describes a helper function used to transform
@@ -286,14 +293,18 @@ type (
 	}
 
 	// transformOperation stores the recursive calls made by the top-level
-	// conversion or one function body, in call order.
+	// conversion or one function body, in call order. route is the position where
+	// the body was planned.
 	transformOperation struct {
+		route TransformHelperDefinitionLocation
 		calls []transformCall
 	}
 
-	// transformCall selects the recursive function used by one call.
+	// transformCall selects the recursive function used by one call. path is the
+	// position of the call below the start of the body that makes it.
 	transformCall struct {
 		helper TransformHelperID
+		path   string
 	}
 
 	// transformCallCursor counts the planned calls used by one render.
@@ -326,9 +337,9 @@ func NewAttributeScope(scope *NameScope) *AttributeScope {
 	return newAttributeScope(scope, "")
 }
 
-// Location returns the field, collection, or union position where the plan
-// found this helper call. Generators use it to keep the call's Go types and
-// name ordering together when several calls share one function.
+// Location returns the smallest field, collection, or union position that calls
+// this function. Generators use it to choose which of several functions keeps a
+// preferred name. HelperLayouts finds the function's Go types.
 func (h TransformHelper) Location() TransformHelperDefinitionLocation {
 	return h.location
 }
