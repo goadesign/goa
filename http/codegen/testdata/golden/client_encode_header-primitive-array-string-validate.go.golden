@@ -7,6 +7,12 @@ func EncodeMethodHeaderPrimitiveArrayStringValidateRequest(encoder func(*http.Re
 		if !ok {
 			return goahttp.ErrInvalidType("ServiceHeaderPrimitiveArrayStringValidate", "MethodHeaderPrimitiveArrayStringValidate", "[]string", v)
 		}
+		{
+			head := p
+			for _, val := range head {
+				req.Header.Add("h", val)
+			}
+		}
 		return nil
 	}
 }

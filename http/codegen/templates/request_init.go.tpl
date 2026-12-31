@@ -27,7 +27,12 @@
 		{{- if .Pointer }}
 		if p{{ if $.HasFields }}.{{ .FieldName }}{{ end }} != nil {
 		{{- end }}
-			{{- if .IsAliased }}
+			{{- if .ElemIsAliased }}
+			{{ .VarName }} = make({{ .TypeRef }}, len({{ if .Pointer }}*{{ end }}p{{ if $.HasFields }}.{{ .FieldName }}{{ end }}))
+			for i, val := range {{ if .Pointer }}*{{ end }}p{{ if $.HasFields }}.{{ .FieldName }}{{ end }} {
+				{{ .VarName }}[i] = {{ .ElemTypeRef }}(val)
+			}
+			{{- else if .IsAliased }}
 			{{ .VarName }} = {{ .TypeRef }}({{ if .Pointer }}*{{ end }}p{{ if $.HasFields }}.{{ .FieldName }}{{ end }})
 			{{- else }}
 			{{ .VarName }} = {{ if .Pointer }}*{{ end }}p{{ if $.HasFields }}.{{ .FieldName }}{{ end }}
