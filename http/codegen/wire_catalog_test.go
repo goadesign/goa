@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"goa.design/goa/v3/codegen"
+	"goa.design/goa/v3/dsl"
 	"goa.design/goa/v3/expr"
 )
 
@@ -189,6 +190,48 @@ func TestWireTypeCatalogKeepsCurrentNameForSharedReleasedDeclarations(t *testing
 
 	record := catalog.lookupUser(firstWireUserType(request), wireAttribute, wireTypePolicy{})
 	require.Equal(t, "Shared", record.name)
+}
+
+// TestWireTypeCatalogSharesSelectedResponseBodyType checks that a type sent as a
+// complete response body and as a field of another body has one definition.
+func TestWireTypeCatalogSharesSelectedResponseBodyType(t *testing.T) {
+	root := expr.RunDSL(t, func() {
+		child := dsl.Type("Child", func() {
+			dsl.Attribute("leaf", dsl.String)
+		})
+		dsl.Service("things", func() {
+			dsl.Method("selected", func() {
+				dsl.Result(func() {
+					dsl.Attribute("child", child)
+					dsl.Attribute("etag", dsl.String)
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/selected")
+					dsl.Response(dsl.StatusOK, func() {
+						dsl.Header("etag")
+						dsl.Body("child")
+					})
+				})
+			})
+			dsl.Method("nested", func() {
+				dsl.Result(func() {
+					dsl.Attribute("child", child)
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/nested")
+				})
+			})
+		})
+	})
+
+	data := linkedHTTPPlanForRoot(t, root).services.Get("things")
+	for _, catalog := range []*wireTypeCatalog{data.serverWireTypes, data.clientWireTypes} {
+		names := make([]string, len(catalog.records))
+		for index, record := range catalog.records {
+			names[index] = record.name
+		}
+		require.ElementsMatch(t, []string{"SelectedResponseBody", "NestedResponseBody", "ChildResponseBody"}, names)
+	}
 }
 
 func TestWireTypeCatalogSuffixesReleasedNameAfterPackageCollision(t *testing.T) {

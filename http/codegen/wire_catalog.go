@@ -7,6 +7,7 @@ package codegen
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -2197,31 +2198,15 @@ func wireAttributesEqual(left, right *expr.AttributeExpr, seen map[wireAttribute
 	}
 }
 
-// wireMetadataEqual compares design metadata while ignoring the Go name added later.
+// wireMetadataEqual compares design metadata. It ignores the names Goa records
+// when it copies or renames a type because they do not change its Go definition.
 func wireMetadataEqual(left, right expr.MetaExpr) bool {
-	keys := make([]string, 0, len(left))
-	for key := range left {
-		if key != "struct:type:name" {
-			keys = append(keys, key)
-		}
+	left, right = maps.Clone(left), maps.Clone(right)
+	for _, key := range []string{"name:original", "struct:type:name"} {
+		delete(left, key)
+		delete(right, key)
 	}
-	slices.Sort(keys)
-	otherKeys := make([]string, 0, len(right))
-	for key := range right {
-		if key != "struct:type:name" {
-			otherKeys = append(otherKeys, key)
-		}
-	}
-	slices.Sort(otherKeys)
-	if !slices.Equal(keys, otherKeys) {
-		return false
-	}
-	for _, key := range keys {
-		if !slices.Equal(left[key], right[key]) {
-			return false
-		}
-	}
-	return true
+	return maps.EqualFunc(left, right, slices.Equal[[]string])
 }
 
 // sortedWireAttributes keeps generated Go names stable when object fields are
