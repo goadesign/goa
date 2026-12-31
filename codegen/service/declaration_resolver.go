@@ -116,6 +116,9 @@ func (r *declarationResolver) Def(att *expr.AttributeExpr, ptr, useDefault bool)
 		}
 		return fmt.Sprintf("map[%s]%s", key, value)
 	case *expr.Object:
+		if len(*actual) == 0 {
+			return "struct {}"
+		}
 		lines := []string{"struct {"}
 		for _, field := range *actual {
 			fieldResolver := r.Enter(field.Attribute).(*declarationResolver)
@@ -148,7 +151,7 @@ func (r *declarationResolver) Def(att *expr.AttributeExpr, ptr, useDefault bool)
 // Ref returns the generated Go reference for att.
 func (r *declarationResolver) Ref(att *expr.AttributeExpr, pkg string) string {
 	name := r.Name(att, pkg, false, false)
-	if _, ok := att.Type.(*expr.Object); ok {
+	if _, ok := att.Type.(*expr.Object); ok && !att.IsEmptyValueObject() {
 		return name
 	}
 	if expr.IsObject(att.Type) || expr.IsUnion(att.Type) {

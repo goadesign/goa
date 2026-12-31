@@ -104,6 +104,7 @@ type (
 		identity     wireUnionIdentity
 		policy       wireTypePolicy
 		attribute    *expr.AttributeExpr
+		layout       *codegen.GoTypePlan
 		declaration  *codegen.NameDeclaration
 		kind         *codegen.NameDeclaration
 		kindDecls    []*codegen.NameDeclaration
@@ -464,6 +465,16 @@ func (c *wireTypeCatalog) Declare() error {
 			union.ctorDecls[index] = constructor
 			union.storageNames[index] = storageNames.Unique(codegen.Goify(branch.Name, false))
 		}
+	}
+	for _, union := range c.unions {
+		policy := union.policy
+		policy.view = ""
+		scope := &wireAttributeScope{catalog: c, policy: policy, use: union.identity.owner.use}
+		layout, err := scope.planGoType(union.attribute, wireGoLayoutPolicy(policy), true)
+		if err != nil {
+			return err
+		}
+		union.layout = layout
 	}
 	// Collect each helper with its actual Go types before sharing declarations.
 	// The complete name order selects the same occurrence after grouping.
@@ -1097,10 +1108,7 @@ func (c *wireTypeCatalog) Link() {
 		record.ref = layout.Ref()
 	}
 	for _, union := range c.unions {
-		actual := union.attribute.Type.(*expr.Union)
-		policy := union.policy
-		policy.view = ""
-		union.data = buildHTTPUnionTypeData(actual, c.resolverForUse(c.scope, policy, union.identity.owner.use), union)
+		union.data = buildHTTPUnionTypeData(union, c.pkg)
 	}
 	c.linked = true
 }

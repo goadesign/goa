@@ -899,11 +899,12 @@ func sameProtobufMeta(left, right expr.MetaExpr) bool {
 // generated message. Named authored types and collection wrappers keep their
 // existing declaration identities and return nil.
 func protobufInlineObject(typ expr.UserType) *expr.AttributeExpr {
-	if _, generated := expr.GeneratedUserTypeExampleIdentity(typ); !generated || len(typ.Attribute().Meta[wrappedAttrMeta]) > 0 {
+	body := typ.Attribute()
+	if _, generated := expr.GeneratedUserTypeExampleIdentity(typ); !generated || len(body.Meta[wrappedAttrMeta]) > 0 {
 		return nil
 	}
-	authored := typ.Attribute().AuthoredAttribute()
-	if _, object := authored.Type.(*expr.Object); object {
+	authored := body.AuthoredAttribute()
+	if _, object := authored.Type.(*expr.Object); object || body.IsEmptyValueObject() {
 		return authored
 	}
 	return nil

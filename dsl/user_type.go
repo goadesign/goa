@@ -104,11 +104,11 @@ func Type(name string, args ...any) expr.UserType {
 
 	t := &expr.UserTypeExpr{
 		TypeName: name,
-		AttributeExpr: &expr.AttributeExpr{
+		AttributeExpr: emptyAsObject(&expr.AttributeExpr{
 			Type:    base,
 			DSLFunc: fn,
 			Meta:    expr.MetaExpr{"openapi:typename": []string{name}},
-		},
+		}),
 	}
 	expr.Root.Types = append(expr.Root.Types, t)
 	return t
@@ -160,7 +160,7 @@ func ArrayOf(v any, fn ...func()) *expr.Array {
 	if len(fn) == 1 {
 		eval.Execute(fn[0], &at)
 	}
-	return &expr.Array{ElemType: &at}
+	return &expr.Array{ElemType: emptyAsObject(&at)}
 }
 
 // ArrayOfRequired creates an array type from its element type where elements
@@ -246,6 +246,7 @@ func MapOf(k, v any, fn ...func()) *expr.Map {
 		mat := expr.AttributeExpr{Type: m}
 		eval.Execute(fn[0], &mat)
 	}
+	m.ElemType = emptyAsObject(m.ElemType)
 	return m
 }
 
@@ -301,4 +302,15 @@ func Elem(fn func()) {
 	default:
 		eval.IncompatibleDSL()
 	}
+}
+
+// emptyAsObject gives a value declaration its own empty object. The Empty
+// singleton represents an omitted method or transport value.
+func emptyAsObject(attribute *expr.AttributeExpr) *expr.AttributeExpr {
+	if attribute.Type != expr.Empty {
+		return attribute
+	}
+	value := expr.DupAttShallow(attribute)
+	value.Type = &expr.Object{}
+	return value
 }
