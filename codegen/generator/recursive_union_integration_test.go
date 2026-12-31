@@ -1,15 +1,18 @@
 // These tests exercise recursive union branches through compiled service and
-// transport code, including an inherited declaration used by two Go packages.
+// transport code, including an inherited declaration used by two Go packages
+// and several views of one recursive result type.
 package generator
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"goa.design/goa/v3/codegen"
 	"goa.design/goa/v3/dsl"
+	"goa.design/goa/v3/expr"
 )
 
 func TestGenerateInheritedRecursiveUnion(t *testing.T) {
@@ -64,6 +67,74 @@ func TestGenerateRecursiveHTTPUnion(t *testing.T) {
 		})
 	})
 	writeGeneratedContractTest(t, dir, filepath.Join("http", "sib", "server"), plainRecursiveRoundTrip)
+	runGeneratedTests(t, dir)
+}
+
+// TestGenerateGRPCSiblingViews checks that a gRPC result can hold several views
+// of one recursive result type, as OneOf branches and as fields. The views come
+// in both orders because the first one used to decide what the others sent.
+func TestGenerateGRPCSiblingViews(t *testing.T) {
+	dir := generateRecursiveUnionModule(t, func() {
+		record := dsl.ResultType("application/vnd.record", func() {
+			dsl.TypeName("Record")
+			dsl.Attributes(func() {
+				dsl.Field(1, "id", dsl.String)
+				dsl.Field(2, "size", dsl.Int)
+				dsl.Field(3, "link", "Link")
+			})
+			dsl.View("default", func() {
+				dsl.Attribute("id")
+				dsl.Attribute("size")
+				dsl.Attribute("link")
+			})
+			dsl.View("sized", func() {
+				dsl.Attribute("id")
+				dsl.Attribute("size")
+			})
+			dsl.View("linked", func() {
+				dsl.Attribute("id")
+				dsl.Attribute("link")
+			})
+		})
+		dsl.Type("Link", func() {
+			dsl.Field(1, "label", dsl.String)
+			dsl.Field(2, "record", "Record")
+		})
+		holder := func(name string, views ...string) *expr.ResultTypeExpr {
+			fields := func(tag int, prefix string) {
+				for index, view := range views {
+					dsl.Field(tag+index, prefix+view, record, func() { dsl.View(view) })
+				}
+			}
+			return dsl.ResultType("application/vnd."+name, func() {
+				dsl.TypeName(name)
+				dsl.Attributes(func() {
+					fields(1, "field_")
+					dsl.OneOf("choice", func() {
+						dsl.TypeName(name + "Choice")
+						fields(4, "")
+					})
+				})
+			})
+		}
+		defaultFirst := holder("DefaultFirst", "default", "sized", "linked")
+		defaultLast := holder("DefaultLast", "linked", "sized", "default")
+		dsl.Service("things", func() {
+			dsl.Method("default_first", func() {
+				dsl.Result(defaultFirst)
+				dsl.GRPC(func() {})
+			})
+			dsl.Method("default_last", func() {
+				dsl.Result(defaultLast)
+				dsl.GRPC(func() {})
+			})
+		})
+	})
+	source := siblingViewsHeader
+	for _, name := range []string{"DefaultFirst", "DefaultLast"} {
+		source += strings.ReplaceAll(siblingViewsRoundTrip, "Holder", name)
+	}
+	writeGeneratedContractTest(t, dir, filepath.Join("grpc", "things", "server"), source)
 	runGeneratedTests(t, dir)
 }
 
@@ -159,6 +230,53 @@ func TestInheritedChoiceGRPCRoundTrip(t *testing.T) {
     if err := proto.Unmarshal(encoded, &response); err != nil { t.Fatal(err) }
     if result := client.NewBothResult(&response); !reflect.DeepEqual(input, result) {
         t.Fatalf("recursive choice changed: got %#v, want %#v", result, input)
+    }
+}
+`
+
+const siblingViewsHeader = `package server
+import (
+    "context"
+    "reflect"
+    "testing"
+    "google.golang.org/grpc/metadata"
+    "google.golang.org/protobuf/proto"
+    "generated.local/gen/things"
+    client "generated.local/gen/grpc/things/client"
+    pb "generated.local/gen/grpc/things/pb"
+)
+func record(size, link bool) *things.Record {
+    id, count, label := "outer", 3, "next"
+    result := &things.Record{ID: &id}
+    if size { result.Size = &count }
+    if link { result.Link = &things.Link{Label: &label, Record: &things.Record{ID: &id}} }
+    return result
+}
+`
+
+// siblingViewsRoundTrip sends a Holder whose records have every field set. Each
+// record must arrive with exactly the fields of its own view.
+const siblingViewsRoundTrip = `
+func TestHolderRoundTrip(t *testing.T) {
+    full, sized, linked := record(true, true), record(true, false), record(false, true)
+    for name, test := range map[string]struct{ sent, want things.HolderChoice }{
+        "default": {things.NewHolderChoiceDefault(full), things.NewHolderChoiceDefault(full)},
+        "sized":   {things.NewHolderChoiceSized(full), things.NewHolderChoiceSized(sized)},
+        "linked":  {things.NewHolderChoiceLinked(full), things.NewHolderChoiceLinked(linked)},
+    } {
+        sent := &things.Holder{FieldDefault: full, FieldSized: full, FieldLinked: full, Choice: test.sent}
+        want := &things.Holder{FieldDefault: full, FieldSized: sized, FieldLinked: linked, Choice: test.want}
+        message, err := EncodeHolderResponse(context.Background(), things.NewViewedHolder(sent, "default"), &metadata.MD{}, &metadata.MD{})
+        if err != nil { t.Fatal(err) }
+        encoded, err := proto.Marshal(message.(proto.Message))
+        if err != nil { t.Fatal(err) }
+        response := new(pb.HolderResponse)
+        if err := proto.Unmarshal(encoded, response); err != nil { t.Fatal(err) }
+        got, err := client.DecodeHolderResponse(context.Background(), response, nil, nil)
+        if err != nil { t.Fatal(err) }
+        if !reflect.DeepEqual(got, want) {
+            t.Errorf("%s branch: got %#v, want %#v", name, got, want)
+        }
     }
 }
 `
