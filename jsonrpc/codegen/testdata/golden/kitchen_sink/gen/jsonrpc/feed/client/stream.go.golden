@@ -72,30 +72,8 @@ func NewWatchStream(resp *http.Response, decoder func(*http.Response) goahttp.De
 	}
 }
 
-// parseSSEEvent reads one complete event from the response. Ending ctx closes
-// the response body so a blocked read returns.
-func (s *WatchStreamImpl) parseSSEEvent(ctx context.Context) (id string, hasID bool, eventType string, hasEventType bool, retry string, hasRetry bool, data []byte, err error) {
-	closeResult := make(chan struct{}, 1)
-	stopClose := context.AfterFunc(ctx, func() {
-		s.closeBody()
-		closeResult <- struct{}{}
-	})
-	defer func() {
-		if stopClose() {
-			return
-		}
-		<-closeResult
-		if contextErr := ctx.Err(); contextErr != nil {
-			id = ""
-			hasID = false
-			eventType = ""
-			hasEventType = false
-			retry = ""
-			hasRetry = false
-			data = nil
-			err = contextErr
-		}
-	}()
+// parseSSEEvent reads one complete event from the response.
+func (s *WatchStreamImpl) parseSSEEvent() (id string, hasID bool, eventType string, hasEventType bool, retry string, hasRetry bool, data []byte, err error) {
 	var dataLines []string
 
 	for {
@@ -206,18 +184,29 @@ func (s *WatchStreamImpl) Recv() (*feed.WatchResult, error) {
 
 // RecvWithContext reads instances of "WatchResult" from the stream with
 // context.
-func (s *WatchStreamImpl) RecvWithContext(ctx context.Context) (*feed.WatchResult, error) {
+func (s *WatchStreamImpl) RecvWithContext(ctx context.Context) (event *feed.WatchResult, err error) {
+	var zero *feed.WatchResult
+
+	// Watch ctx before waiting for lock: closing the response ends the receive
+	// that holds it.
+	stopClose := context.AfterFunc(ctx, func() {
+		s.closeBody()
+	})
+	defer func() {
+		if !stopClose() {
+			event, err = zero, s.endStream(ctx.Err())
+		}
+	}()
+
 	s.lock.Lock()
 	defer s.lock.Unlock()
-
-	var zero *feed.WatchResult
 
 	if s.isClosed() {
 		return zero, io.EOF
 	}
 
 	for {
-		eventID, hasEventID, _, _, _, _, data, err := s.parseSSEEvent(ctx)
+		eventID, hasEventID, _, _, _, _, data, err := s.parseSSEEvent()
 		if err != nil {
 			return zero, s.endStream(err)
 		}
@@ -352,8 +341,12 @@ func (s *WatchStreamImpl) decodeResult(data json.RawMessage, eventID string, has
 
 // Close closes the stream and ends a receive that is waiting for the server.
 func (s *WatchStreamImpl) Close() error {
-	if s.isClosed() {
+	s.closeLock.Lock()
+	defer s.closeLock.Unlock()
+	if s.closed {
 		return nil
 	}
-	return s.closeBody()
+	s.closed = true
+	s.closeErr = s.resp.Body.Close()
+	return s.closeErr
 }

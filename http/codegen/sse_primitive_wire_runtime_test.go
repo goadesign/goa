@@ -673,6 +673,43 @@ func TestContextEndingDuringReceiveDeliversNoLaterEvent(t *testing.T) {
 	require.ErrorIs(t, err, io.EOF)
 }
 
+func TestCloseDropsBufferedEvents(t *testing.T) {
+	stream := newTwoEventStream(t)
+	require.NoError(t, stream.Close())
+	_, err := stream.Recv()
+	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestCanceledContextDropsBufferedEvents(t *testing.T) {
+	stream := newTwoEventStream(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := stream.RecvWithContext(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = stream.Recv()
+	require.ErrorIs(t, err, io.EOF)
+}
+
+func TestContextEndsAQueuedReceive(t *testing.T) {
+	stream, blocked := openIdleStream(t)
+	received := make(chan error, 1)
+	go func() {
+		_, err := stream.Recv()
+		received <- err
+	}()
+	<-blocked
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	queued := make(chan error, 1)
+	go func() {
+		_, err := stream.RecvWithContext(ctx)
+		queued <- err
+	}()
+	require.ErrorIs(t, waitForResult(t, queued), context.DeadlineExceeded)
+	require.ErrorIs(t, waitForResult(t, received), io.EOF)
+}
+
 func TestConcurrentReceivesReadOneAtATime(t *testing.T) {
 	var reading atomic.Bool
 	stream := &OptionalStreamImpl{
@@ -695,6 +732,19 @@ func TestConcurrentReceivesReadOneAtATime(t *testing.T) {
 	for range cap(received) {
 		require.NoError(t, waitForResult(t, received))
 	}
+}
+
+// newTwoEventStream returns a stream that received two events in one read and
+// delivered the first.
+func newTwoEventStream(t *testing.T) *OptionalStreamImpl {
+	t.Helper()
+	stream := &OptionalStreamImpl{
+		resp: &http.Response{Body: io.NopCloser(strings.NewReader("data: first\n\ndata: second\n\n"))},
+	}
+	event, err := stream.Recv()
+	require.NoError(t, err)
+	require.Equal(t, "first", *event.Value)
+	return stream
 }
 
 // openIdleStream connects to a server that sends response headers and no

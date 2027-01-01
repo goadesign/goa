@@ -75,6 +75,26 @@ func TestContextEndsABlockedReceive(t *testing.T) {
 	require.Equal(t, io.EOF, err)
 }
 
+func TestContextEndsAQueuedReceive(t *testing.T) {
+	stream, blocked := openIdleStream(t)
+	received := make(chan error, 1)
+	go func() {
+		_, err := stream.Recv()
+		received <- err
+	}()
+	<-blocked
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	queued := make(chan error, 1)
+	go func() {
+		_, err := stream.RecvWithContext(ctx)
+		queued <- err
+	}()
+	require.ErrorIs(t, waitForResult(t, queued), context.DeadlineExceeded)
+	require.ErrorIs(t, waitForResult(t, received), io.EOF)
+}
+
 // openIdleStream connects to a server that sends response headers and no
 // events. The channel receives a value when the client starts reading.
 func openIdleStream(t *testing.T) (StreamTextClientStream, <-chan struct{}) {

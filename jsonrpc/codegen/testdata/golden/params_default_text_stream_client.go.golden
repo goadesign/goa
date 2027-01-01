@@ -46,30 +46,8 @@ func NewStreamDefaultTextStream(resp *http.Response, decoder func(*http.Response
 	}
 }
 
-// parseSSEEvent reads one complete event from the response. Ending ctx closes
-// the response body so a blocked read returns.
-func (s *StreamDefaultTextStreamImpl) parseSSEEvent(ctx context.Context) (id string, hasID bool, eventType string, hasEventType bool, retry string, hasRetry bool, data []byte, err error) {
-	closeResult := make(chan struct{}, 1)
-	stopClose := context.AfterFunc(ctx, func() {
-		s.closeBody()
-		closeResult <- struct{}{}
-	})
-	defer func() {
-		if stopClose() {
-			return
-		}
-		<-closeResult
-		if contextErr := ctx.Err(); contextErr != nil {
-			id = ""
-			hasID = false
-			eventType = ""
-			hasEventType = false
-			retry = ""
-			hasRetry = false
-			data = nil
-			err = contextErr
-		}
-	}()
+// parseSSEEvent reads one complete event from the response.
+func (s *StreamDefaultTextStreamImpl) parseSSEEvent() (id string, hasID bool, eventType string, hasEventType bool, retry string, hasRetry bool, data []byte, err error) {
 	var dataLines []string
 
 	for {
@@ -180,18 +158,29 @@ func (s *StreamDefaultTextStreamImpl) Recv() (*params.DefaultTextEvent, error) {
 
 // RecvWithContext reads instances of "DefaultTextEvent" from the stream with
 // context.
-func (s *StreamDefaultTextStreamImpl) RecvWithContext(ctx context.Context) (*params.DefaultTextEvent, error) {
+func (s *StreamDefaultTextStreamImpl) RecvWithContext(ctx context.Context) (event *params.DefaultTextEvent, err error) {
+	var zero *params.DefaultTextEvent
+
+	// Watch ctx before waiting for lock: closing the response ends the receive
+	// that holds it.
+	stopClose := context.AfterFunc(ctx, func() {
+		s.closeBody()
+	})
+	defer func() {
+		if !stopClose() {
+			event, err = zero, s.endStream(ctx.Err())
+		}
+	}()
+
 	s.lock.Lock()
 	defer s.lock.Unlock()
-
-	var zero *params.DefaultTextEvent
 
 	if s.isClosed() {
 		return zero, io.EOF
 	}
 
 	for {
-		_, _, _, _, _, _, data, err := s.parseSSEEvent(ctx)
+		_, _, _, _, _, _, data, err := s.parseSSEEvent()
 		if err != nil {
 			return zero, s.endStream(err)
 		}
@@ -333,8 +322,12 @@ func (s *StreamDefaultTextStreamImpl) decodeResult(data json.RawMessage) (*param
 
 // Close closes the stream and ends a receive that is waiting for the server.
 func (s *StreamDefaultTextStreamImpl) Close() error {
-	if s.isClosed() {
+	s.closeLock.Lock()
+	defer s.closeLock.Unlock()
+	if s.closed {
 		return nil
 	}
-	return s.closeBody()
+	s.closed = true
+	s.closeErr = s.resp.Body.Close()
+	return s.closeErr
 }

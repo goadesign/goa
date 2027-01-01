@@ -51,30 +51,8 @@ func {{ .SSE.ClientInitDeclaration.Name }}(resp *http.Response, decoder func(*ht
 	}
 }
 
-// parseSSEEvent reads one complete event from the response. Ending ctx closes
-// the response body so a blocked read returns.
-func (s *{{ .SSE.ClientStructDeclaration.Name }}) parseSSEEvent(ctx context.Context) (id string, hasID bool, eventType string, hasEventType bool, retry string, hasRetry bool, data []byte, err error) {
-	closeResult := make(chan struct{}, 1)
-	stopClose := context.AfterFunc(ctx, func() {
-		s.closeBody()
-		closeResult <- struct{}{}
-	})
-	defer func() {
-		if stopClose() {
-			return
-		}
-		<-closeResult
-		if contextErr := ctx.Err(); contextErr != nil {
-			id = ""
-			hasID = false
-			eventType = ""
-			hasEventType = false
-			retry = ""
-			hasRetry = false
-			data = nil
-			err = contextErr
-		}
-	}()
+// parseSSEEvent reads one complete event from the response.
+func (s *{{ .SSE.ClientStructDeclaration.Name }}) parseSSEEvent() (id string, hasID bool, eventType string, hasEventType bool, retry string, hasRetry bool, data []byte, err error) {
 	var dataLines []string
 
 	for {
@@ -184,18 +162,29 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) {{ .Method.ClientStream.RecvNa
 }
 
 {{ comment .Method.ClientStream.RecvWithContextDesc }}
-func (s *{{ .SSE.ClientStructDeclaration.Name }}) {{ .Method.ClientStream.RecvWithContextName }}(ctx context.Context) ({{ .SSE.EventTypeRef }}, error) {
+func (s *{{ .SSE.ClientStructDeclaration.Name }}) {{ .Method.ClientStream.RecvWithContextName }}(ctx context.Context) (event {{ .SSE.EventTypeRef }}, err error) {
+	var zero {{ .SSE.EventTypeRef }}
+
+	// Watch ctx before waiting for lock: closing the response ends the receive
+	// that holds it.
+	stopClose := context.AfterFunc(ctx, func() {
+		s.closeBody()
+	})
+	defer func() {
+		if !stopClose() {
+			event, err = zero, s.endStream(ctx.Err())
+		}
+	}()
+
 	s.lock.Lock()
 	defer s.lock.Unlock()
-	
-	var zero {{ .SSE.EventTypeRef }}
-	
+
 	if s.isClosed() {
 		return zero, io.EOF
 	}
 	
 	for {
-		{{ if .SSE.IDField }}eventID, hasEventID{{ else }}_, _{{ end }}, {{ if .SSE.EventField }}eventType, hasEventType{{ else }}_, _{{ end }}, {{ if .SSE.RetryField }}eventRetry, hasEventRetry{{ else }}_, _{{ end }}, data, err := s.parseSSEEvent(ctx)
+		{{ if .SSE.IDField }}eventID, hasEventID{{ else }}_, _{{ end }}, {{ if .SSE.EventField }}eventType, hasEventType{{ else }}_, _{{ end }}, {{ if .SSE.RetryField }}eventRetry, hasEventRetry{{ else }}_, _{{ end }}, data, err := s.parseSSEEvent()
 		if err != nil {
 			return zero, s.endStream(err)
 		}
@@ -501,10 +490,14 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) decodeResult(data json.RawMess
 
 {{ comment "Close closes the stream and ends a receive that is waiting for the server." }}
 func (s *{{ .SSE.ClientStructDeclaration.Name }}) Close() error {
-	if s.isClosed() {
+	s.closeLock.Lock()
+	defer s.closeLock.Unlock()
+	if s.closed {
 		return nil
 	}
-	return s.closeBody()
+	s.closed = true
+	s.closeErr = s.resp.Body.Close()
+	return s.closeErr
 }
 
 {{- define "viewed_sse_outer_fields" }}{{ end }}
