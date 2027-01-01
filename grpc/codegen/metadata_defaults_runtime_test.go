@@ -70,10 +70,11 @@ func metadataDefaultsDSL() {
 		d.Attribute("extra", d.Any, func() {
 			d.Default("none")
 		})
+		d.Attribute("ids", d.ArrayOf(d.UInt32))
 		d.Attribute("note", d.String)
 		d.Required("id")
 	})
-	names := []string{"id", "limit", "offset", "ratio", "fast", "order", "color", "codes", "tags", "raw", "extra", "note"}
+	names := []string{"id", "limit", "offset", "ratio", "fast", "order", "color", "codes", "tags", "raw", "extra", "ids", "note"}
 	attributes := func(names []string) func() {
 		return func() {
 			for _, name := range names {
@@ -155,7 +156,7 @@ func TestDefaults(t *testing.T) {
 		t.Run(name+"/zero values", func(t *testing.T) {
 			decoded, err := decode(metadata.Pairs(
 				"id", "0", "limit", "1", "offset", "0", "ratio", "0", "fast", "false", "order", "", "color", "",
-				"codes", "0", "tags", "", "raw", "", "extra", "", "note", "",
+				"codes", "0", "tags", "", "raw", "", "extra", "", "ids", "4294967295", "note", "",
 			))
 			require.NoError(t, err)
 			note := ""
@@ -165,6 +166,7 @@ func TestDefaults(t *testing.T) {
 				Tags:  []genjobs.Color{""},
 				Raw:   []byte{},
 				Extra: "",
+				IDs:   []uint32{4294967295},
 				Note:  &note,
 			}, decoded)
 		})
