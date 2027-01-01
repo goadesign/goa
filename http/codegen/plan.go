@@ -1979,46 +1979,23 @@ func newPlan(generation *codegen.Generation, transport transportKind, input Plan
 }
 
 // httpEndpointNeedsCLIFlagPresence reports whether the generated command must
-// distinguish a missing flag from a flag whose value is empty. Each check uses
-// the same authored default that the generated payload builder receives.
+// distinguish a missing flag from a flag whose value is empty. Every flag
+// without a default needs this.
 func httpEndpointNeedsCLIFlagPresence(endpoint *expr.HTTPEndpointExpr) bool {
 	if endpoint.SkipRequestBodyEncodeDecode {
 		return true
 	}
-	if endpoint.MethodExpr.Payload.Type == expr.Empty {
+	payload := endpoint.MethodExpr.Payload
+	if payload.Type == expr.Empty {
 		return false
 	}
-	if endpoint.Body.Type != expr.Empty {
-		origin := endpoint.Body.Meta["origin:attribute"]
-		if len(origin) == 0 || endpoint.MethodExpr.Payload.GetDefault(origin[0]) == nil {
-			return true
-		}
+	if !needInit(payload.Type) {
+		// One flag holds the whole payload.
+		return payload.DefaultValue == nil
 	}
-	if !endpoint.PathParams().IsEmpty() {
-		return true
-	}
-	for _, mapped := range []*expr.MappedAttributeExpr{
-		endpoint.QueryParams(),
-		endpoint.Headers,
-		endpoint.Cookies,
-	} {
-		for _, field := range *expr.AsObject(mapped.Type) {
-			if requestElementDefault(endpoint.MethodExpr.Payload, field.Name, field.Attribute) == nil {
-				return true
-			}
-		}
-	}
-	if policy := jsonRPCRequestIDPolicyFor(endpoint); policy != nil && policy.attribute != nil && policy.defaultValue == nil {
-		return true
-	}
-	for _, requirement := range endpoint.Requirements {
-		for _, scheme := range requirement.Schemes {
-			if scheme.Kind == expr.BasicAuthKind {
-				return true
-			}
-		}
-	}
-	return !expr.IsObject(endpoint.MethodExpr.Payload.Type) && endpoint.MethodExpr.Payload.DefaultValue == nil
+	return slices.ContainsFunc(httpCLIRequestFlags(endpoint), func(flag httpCLIFlag) bool {
+		return !flag.hasDefault
+	})
 }
 
 // link reads the generated service names, builds data for every selected service once,

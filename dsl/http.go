@@ -734,10 +734,12 @@ func Param(name string, args ...any) {
 // MapParams must appear in a Method HTTP expression to map the query string
 // parameters with the Method's Payload.
 //
-// MapParams accepts one optional argument which specifes the Payload
+// MapParams accepts one optional argument which specifies the Payload
 // attribute to which the query string parameters must be mapped. This Payload
 // attribute must be a map. If no argument is specified, the query string
 // parameters are mapped with the entire Payload (the Payload must be a map).
+// The map keys must be primitives. The map elements must be primitives or
+// arrays of primitives.
 //
 // Example:
 //

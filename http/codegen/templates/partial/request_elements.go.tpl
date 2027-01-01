@@ -175,8 +175,6 @@ qp := r.URL.Query()
 					}
 					{{ .VarName }}[key] = val
 				{{- end }}
-			{{- else if eq .Type.ElemType.Type.Name "map" }}
-				{{- template "partial_query_map_conversion" (mapQueryDecodeData .Type.ElemType.Type (printf "%s[key]" .VarName) 1) }}
 			{{- else }}
 				var val {{ goTypeRef .Type.ElemType.Type }}
 				{
