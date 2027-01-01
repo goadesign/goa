@@ -31,6 +31,13 @@ service "InvalidSecurityFieldDataTypes" method "Authenticate": security attribut
 service "InvalidSecurityFieldDataTypes" method "Authenticate": security attribute "oauth" must use String or a named String type`},
 		{"invalid-security-field-default", testdata.InvalidSecurityFieldDefaultDSL,
 			`service "InvalidSecurityFieldDefault" method "Authenticate": security attribute "token" cannot have a default value because missing credentials must remain missing`},
+		{"invalid-inherited-security-fields", testdata.InvalidInheritedSecurityFieldsDSL,
+			`service "InheritedSecurity" method "Extended": security attribute "username" must use String or a named String type
+service "InheritedSecurity" method "Extended": security attribute "password" cannot use struct:field:type because authorization functions receive strings
+service "InheritedSecurity" method "Extended": security attribute "token" cannot have a default value because missing credentials must remain missing
+service "InheritedSecurity" method "Referenced": security attribute "token" cannot have a default value because missing credentials must remain missing
+service "InheritedSecurity" method "ReferencedType": security attribute "token" cannot have a default value because missing credentials must remain missing`},
+		{"valid-overridden-security-field", testdata.ValidOverriddenSecurityFieldDSL, ""},
 		{"invalid-security-schemes", testdata.InvalidSecuritySchemesDSL,
 			`service "InvalidSecuritySchemesService" method "SecureMethod": payload of method "SecureMethod" of service "InvalidSecuritySchemesService" does not define a username attribute, use Username to define one
 service "InvalidSecuritySchemesService" method "SecureMethod": payload of method "SecureMethod" of service "InvalidSecuritySchemesService" does not define a password attribute, use Password to define one

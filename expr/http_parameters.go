@@ -21,8 +21,8 @@ type (
 	}
 
 	// payloadDefaultResolver simulates AttributeExpr finalization in RootExpr
-	// WalkSets order so pre-Finalize HTTP validation observes the exact field
-	// defaults that GetDefault returns after Finalize.
+	// WalkSets order so validation can observe effective fields and defaults
+	// before Finalize without modifying the design.
 	payloadDefaultResolver struct {
 		finalized           map[*AttributeExpr]bool
 		inheritanceResolved map[*AttributeExpr]bool
@@ -120,7 +120,7 @@ func (e *HTTPEndpointExpr) ValidateParams() *eval.ValidationErrors {
 // newPayloadDefaultResolver simulates AttributeExpr finalization across the
 // design's types, result types, and methods following RootExpr.WalkSets order
 // without mutating the design AST.
-func newPayloadDefaultResolver(e *HTTPEndpointExpr) *payloadDefaultResolver {
+func newPayloadDefaultResolver(m *MethodExpr) *payloadDefaultResolver {
 	r := &payloadDefaultResolver{
 		finalized:           make(map[*AttributeExpr]bool),
 		inheritanceResolved: make(map[*AttributeExpr]bool),
@@ -128,8 +128,8 @@ func newPayloadDefaultResolver(e *HTTPEndpointExpr) *payloadDefaultResolver {
 		objects:             make(map[*Object][]*NamedAttributeExpr),
 		fields:              make(map[*AttributeExpr]*shadowField),
 	}
-	if e.MethodExpr.Service != nil && e.MethodExpr.Service.design != nil {
-		design := e.MethodExpr.Service.design
+	if m.Service != nil && m.Service.design != nil {
+		design := m.Service.design
 		for _, t := range design.Types {
 			r.finalize(t.Attribute())
 		}
@@ -142,7 +142,7 @@ func newPayloadDefaultResolver(e *HTTPEndpointExpr) *payloadDefaultResolver {
 			}
 		}
 	}
-	r.finalize(e.MethodExpr.Payload)
+	r.finalize(m.Payload)
 	return r
 }
 
@@ -187,7 +187,7 @@ func (e *HTTPEndpointExpr) validateMappedDefaults(
 			return nil
 		}
 		if resolver == nil {
-			resolver = newPayloadDefaultResolver(e)
+			resolver = newPayloadDefaultResolver(e.MethodExpr)
 		}
 		field, payloadDefault, found := resolver.fieldDefault(e.MethodExpr.Payload, name)
 		if !found {
@@ -232,13 +232,18 @@ func (r *payloadDefaultResolver) fieldDefault(
 		Type: sf.typ,
 		Meta: sf.meta,
 	}
-	value := sf.defaultValue
-	if value == nil {
-		if ut, ok := sf.typ.(UserType); ok && !r.isObject(ut) && ut.Attribute() != nil {
-			value = r.fieldFor(ut.Attribute()).defaultValue
-		}
+	return field, r.defaultValue(sf), true
+}
+
+// defaultValue returns the field's default or the default of its named type.
+func (r *payloadDefaultResolver) defaultValue(field *shadowField) any {
+	if field.defaultValue != nil {
+		return field.defaultValue
 	}
-	return field, value, true
+	if ut, ok := field.typ.(UserType); ok && !r.isObject(ut) && ut.Attribute() != nil {
+		return r.fieldFor(ut.Attribute()).defaultValue
+	}
+	return nil
 }
 
 // finalizeMethod simulates MethodExpr.Finalize on an earlier method in the
