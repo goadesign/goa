@@ -31,30 +31,11 @@ generate code before this release, so check them before you upgrade.
 | `MapParams` on a value that is not a map, whose map values are maps or objects, or that exists only in a `Reference` type ([#4194](https://github.com/goadesign/goa/pull/4194)) | Generation panicked, or the client did not compile. | Declare the attribute in the payload as a map of primitives or of arrays of primitives. |
 | A gRPC map whose key is not a string, a boolean or an integer ([#4193](https://github.com/goadesign/goa/pull/4193)) | Generation panicked, or `protoc` failed. | Use a supported key type. |
 
-For example, this design generated and compiled with v3.38.0. A request without
-a token reached the authorization function with the token `fixed`:
-
-```go
-var Credentials = Type("Credentials", func() {
-	Token("token", String, func() {
-		Default("fixed")
-	})
-})
-
-Method("show", func() {
-	Security(JWTAuth)
-	Payload(func() {
-		Extend(Credentials)
-	})
-	HTTP(func() {
-		GET("/")
-		Param("token")
-	})
-})
-```
-
-If your design does this, treat it as a security fix: remove the default,
-regenerate and deploy the server.
+Treat the first row as a security fix. Look for a `Default` on any credential
+field in a type that you pass to `Extend` or `Reference`. Remove it from the
+credential field or from the type it comes from, then regenerate and deploy the
+server. A request without the credential is then handled as missing, as it
+already is for a credential declared directly in the payload.
 
 ## v3.39.0: HTTP, JSON-RPC and OpenAPI changes
 
@@ -89,8 +70,9 @@ regenerate and deploy the server.
 - **Tokens in the OpenAPI 3 document.** A JWT or bearer token that the server
   reads from a cookie, a query parameter or a header other than `Authorization`
   is now described as an `apiKey` scheme with its real location. If you generate
-  clients from the document, regenerate them. The scheme for a token in the path
-  is now named `jwt_path_token`.
+  clients from the document, regenerate them. A token in the URL path now has
+  `path` in its scheme name, for example `jwt_path_token` instead of
+  `jwt_query_token`.
   ([#4135](https://github.com/goadesign/goa/pull/4135))
 
 ## v3.39.0: gRPC changes
