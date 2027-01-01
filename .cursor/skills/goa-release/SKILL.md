@@ -261,6 +261,14 @@ Write each announcement from the published notes. Include the exact version and 
 release permalink. Make the news exciting and delightful by showing what the release helps users
 do. Read links and account mentions in the composer before sending.
 
+End the Bluesky and X posts with two or three hashtags: `#golang`, `#goa`, and at most one topic
+the release is about, such as `#grpc`. Hashtags count toward the length limit. Check them before
+sending, because correcting a published post can mean deleting it and posting again. Slack and
+Substack posts do not need hashtags.
+
+In Slack, bold text and inline code must appear formatted, with no stray `*` or backtick
+characters. Check this in the composer and again in the posted message.
+
 Voice rules:
 
 - Lead with the most concrete user payoff.
