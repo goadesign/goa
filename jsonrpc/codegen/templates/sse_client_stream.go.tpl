@@ -35,11 +35,12 @@ type (
 		firstLine bool
 		// closed records whether Close was called or the response ended.
 		closed bool
-		// closeOnce ensures the response body is closed only once.
-		closeOnce sync.Once
 		// closeErr stores the response body close error.
 		closeErr error
-		// lock prevents two calls from reading or closing the response at once.
+		// closeLock protects closed and closeErr. Close does not wait for lock, so
+		// it can end a receive that is waiting for the server.
+		closeLock sync.Mutex
+		// lock prevents two calls from reading the response at once.
 		lock sync.Mutex
 	}
 )
@@ -84,6 +85,10 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) parseSSEEvent(ctx context.Cont
 	for {
 		line, err := s.readSSELine()
 		if err != nil {
+			if s.isClosed() {
+				// Close ended the read.
+				err = io.EOF
+			}
 			return "", false, "", false, "", false, nil, err
 		}
 
@@ -190,7 +195,7 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) {{ .Method.ClientStream.RecvWi
 	
 	var zero {{ .SSE.EventTypeRef }}
 	
-	if s.closed {
+	if s.isClosed() {
 		return zero, io.EOF
 	}
 	
@@ -344,18 +349,28 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) decodeError(response *jsonrpc.
 	{{- end }}
 }
 
-// closeBody closes the HTTP response body once and returns its close error.
+// isClosed reports whether Close was called or the response ended.
+func (s *{{ .SSE.ClientStructDeclaration.Name }}) isClosed() bool {
+	s.closeLock.Lock()
+	defer s.closeLock.Unlock()
+	return s.closed
+}
+
+// closeBody marks the stream closed, closes the HTTP response body once and
+// returns its close error.
 func (s *{{ .SSE.ClientStructDeclaration.Name }}) closeBody() error {
-	s.closeOnce.Do(func() {
+	s.closeLock.Lock()
+	defer s.closeLock.Unlock()
+	if !s.closed {
+		s.closed = true
 		s.closeErr = s.resp.Body.Close()
-	})
+	}
 	return s.closeErr
 }
 
-// endStream marks the stream closed and preserves both the receive error and
-// any error returned while closing the HTTP response body.
+// endStream closes the stream and preserves both the receive error and any
+// error returned while closing the HTTP response body.
 func (s *{{ .SSE.ClientStructDeclaration.Name }}) endStream(err error) error {
-	s.closed = true
 	if closeErr := s.closeBody(); closeErr != nil {
 		return errors.Join(err, closeErr)
 	}
@@ -489,16 +504,12 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) decodeResult(data json.RawMess
 	{{- end }}
 }
 
-{{ comment "Close closes the stream." }}
+{{ comment "Close closes the stream and ends a receive that is waiting for the server." }}
 func (s *{{ .SSE.ClientStructDeclaration.Name }}) Close() error {
-    s.lock.Lock()
-    defer s.lock.Unlock()
-    
-	if !s.closed {
-		s.closed = true
-		return s.closeBody()
+	if s.isClosed() {
+		return nil
 	}
-    return nil
+	return s.closeBody()
 }
 
 {{- define "viewed_sse_outer_fields" }}{{ end }}

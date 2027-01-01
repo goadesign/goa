@@ -31,6 +31,10 @@ type (
 		// hasLastEventID distinguishes no id from an explicitly empty id.
 		hasLastEventID bool
 		{{- end }}
+                // recvLock prevents two calls from reading the response at once.
+                recvLock sync.Mutex
+                // lock protects buffer and closed. It is not held while reading
+                // the response, so Close can end a blocked read.
                 lock sync.Mutex
                 closed bool
 		{{- if .SSE.VariableView }}
@@ -65,6 +69,9 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) {{ .Method.ClientStream.RecvNa
 
 // {{ .Method.ClientStream.RecvWithContextName }} reads and returns the next event from the SSE stream, respecting context cancellation.
 func (s *{{ .SSE.ClientStructDeclaration.Name }}) {{ .Method.ClientStream.RecvWithContextName }}(ctx context.Context) (event {{ .SSE.EventTypeRef }}, err error) {
+	s.recvLock.Lock()
+	defer s.recvLock.Unlock()
+
 	for {
 		var byts []byte
 		byts, err = s.readEvent(ctx)
@@ -84,10 +91,11 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) {{ .Method.ClientStream.RecvWi
 	}
 }
 
-// readEvent reads a single SSE event from the stream, respecting context
-// cancellation. It accepts CR, LF, and CRLF line endings. A blank line ends an
-// event; bytes after that line remain buffered for the next call.
-func (s *{{ .SSE.ClientStructDeclaration.Name }}) readEvent(ctx context.Context) ([]byte, error) {
+// readEvent reads a single SSE event from the stream. Ending ctx closes the
+// stream so a blocked read returns. It accepts CR, LF, and CRLF line endings. A
+// blank line ends an event; bytes after that line remain buffered for the next
+// call.
+func (s *{{ .SSE.ClientStructDeclaration.Name }}) readEvent(ctx context.Context) (eventData []byte, err error) {
         const bufSize = 4096 // 4KB buffer size
 
         // Check for event in existing buffer
@@ -96,7 +104,20 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) readEvent(ctx context.Context)
                 return event, nil
         }
 
-        eventData := event
+	stopClose := context.AfterFunc(ctx, func() {
+		s.Close()
+	})
+	defer func() {
+		if !stopClose() {
+			// Drop events already read so none follows the context error.
+			s.lock.Lock()
+			s.buffer = nil
+			s.lock.Unlock()
+			eventData, err = nil, ctx.Err()
+		}
+	}()
+
+        eventData = event
         buf := make([]byte, bufSize)
 
 	// Read data in chunks until we find an event or hit EOF. A stream that
@@ -112,18 +133,19 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) readEvent(ctx context.Context)
 		}
 
 		// Check if stream is closed
-		s.lock.Lock()
-		if s.closed {
-			s.lock.Unlock()
+		if s.isClosed() {
 			return nil, io.EOF
 		}
 
                 // Read next chunk
                 n, err := s.resp.Body.Read(buf)
-                s.lock.Unlock()
 
                 // Handle read errors
                 if err != nil && err != io.EOF {
+			if s.isClosed() {
+				// Close ended the read.
+				return nil, io.EOF
+			}
                         return nil, err
                 }
 
@@ -220,7 +242,15 @@ func (s *{{ .SSE.ClientStructDeclaration.Name }}) eventLines(data []byte) [][]by
 	return lines
 }
 
-// Close closes the SSE stream and releases any associated resources.
+// isClosed reports whether the stream was closed.
+func (s *{{ .SSE.ClientStructDeclaration.Name }}) isClosed() bool {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	return s.closed
+}
+
+// Close closes the SSE stream and releases any associated resources. A receive
+// that is waiting for the server returns io.EOF.
 func (s *{{ .SSE.ClientStructDeclaration.Name }}) Close() error {
         s.lock.Lock()
         defer s.lock.Unlock()
