@@ -265,7 +265,7 @@ func (m *MethodExpr) validateRequirements() *eval.ValidationErrors {
 func (m *MethodExpr) payloadForSecurityValidation() *AttributeExpr {
 	for attribute := m.Payload; !attribute.inheritanceResolved; {
 		if len(attribute.Bases) > 0 || len(attribute.References) > 0 {
-			resolver := newPayloadDefaultResolver(m)
+			resolver := resolveMethodPayload(m)
 			entries := resolver.objectEntries(m.Payload)
 			fields := make(Object, len(entries))
 			for i, entry := range entries {

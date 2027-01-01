@@ -148,6 +148,25 @@ func TestEvaluateAttachedServicesChecksAllBeforeFinishing(t *testing.T) {
 	require.Empty(t, firstTransport.Paths)
 }
 
+func TestEvaluateAttachedServicesRevalidatesInheritedPayload(t *testing.T) {
+	root := newRootExprForTest("owner_header")
+	service, _, _ := attachTestService(root, "generated")
+	fields := &Object{}
+	fields.Set("label", &AttributeExpr{Type: String, Meta: MetaExpr{"security:token": []string{}}})
+	base := &UserTypeExpr{TypeName: "Base", AttributeExpr: &AttributeExpr{Type: fields}}
+	root.Types = append(root.Types, base)
+	payload := service.Methods[0].Payload
+	payload.Bases = []DataType{base}
+
+	err := root.EvaluateAttachedServices([]*ServiceExpr{service}, base)
+	require.ErrorContains(t, err, "defines a JWT token attribute")
+
+	fields.Set("label", &AttributeExpr{Type: String})
+	require.NoError(t, root.EvaluateAttachedServices([]*ServiceExpr{service}, base))
+	require.NotNil(t, AsObject(payload.Type).Attribute("label"))
+	require.False(t, payload.HasTag("security:token"))
+}
+
 func TestEvaluateAttachedServicesRejectsMixedHTTPRouteCollision(t *testing.T) {
 	root := newRootExprForTest("owner_header")
 	_, _, httpEndpoint := attachTestService(root, "ordinary")

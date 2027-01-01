@@ -207,6 +207,9 @@ func prepareExpressions(sets []eval.ExpressionSet) {
 // validateExpressions checks the complete design and each added expression. It
 // returns all errors together.
 func validateExpressions(root *RootExpr, sets []eval.ExpressionSet) error {
+	endPayloadResolution := root.beginPayloadResolution()
+	defer endPayloadResolution()
+
 	errors := new(eval.ValidationErrors)
 	if err := root.Validate(); err != nil {
 		errors.AddError(root, err)
