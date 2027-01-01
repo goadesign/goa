@@ -1,4 +1,4 @@
-# Upgrading to Goa v3.38.0
+# Upgrading to Goa v3.39.0
 
 Select the exact versions below only after their tags are available. Publication
 of the Goa tag does not itself publish the plugins or examples tags.
@@ -13,9 +13,145 @@ own `go.mod` or build image if needed, and run `govulncheck` to catch
 standard-library vulnerabilities. A declared minimum is not a claim that every
 dependency graph was tested on that version.
 
-The sections for v3.37.1 and earlier describe changes you may need to apply
+The sections for v3.38.0 and earlier describe changes you may need to apply
 when upgrading from an older release. The installation section selects the
 current versions after publication.
+
+## v3.39.0: designs that are now rejected
+
+`goa gen` reports a design error for the designs below. The first four could
+generate code before this release, so check them before you upgrade.
+
+| Design | What went wrong before | What to do |
+| --- | --- | --- |
+| A credential field, such as `Token` or `Password`, that gets a default value through `Extend` or `Reference` ([#4196](https://github.com/goadesign/goa/pull/4196)) | When a request had no credential, the server could pass the default to your authorization function as if the caller had sent it. | Remove the default. Goa already rejected a default written on the credential field itself. Inherited credentials must also be strings without `struct:field:type`. |
+| `SkipRequestBodyEncodeDecode` or `SkipResponseBodyEncodeDecode` on a method that also uses `JSONRPC` ([#4148](https://github.com/goadesign/goa/pull/4148)) | JSON-RPC cannot carry a raw body. Generation or the JSON-RPC call panicked. With `SkipResponseBodyEncodeDecode`, the HTTP endpoint still worked. | Remove `JSONRPC` from the method, or add a separate JSON-RPC method that returns the data as a result. |
+| `Meta("struct:field:type", ...)` on a field whose type is an object ([#4137](https://github.com/goadesign/goa/pull/4137)) | Goa ignored the setting. | Remove it. To use a library type, convert the generated value in your service code. |
+| `Headers` or `Trailers` in the gRPC response of a streaming method ([#4161](https://github.com/goadesign/goa/pull/4161)) | The server never sent the values, and the generated client did not compile. | Give the attribute a `Field` number so that the response message carries it. |
+| `MapParams` on a value that is not a map, whose map values are maps or objects, or that exists only in a `Reference` type ([#4194](https://github.com/goadesign/goa/pull/4194)) | Generation panicked, or the client did not compile. | Declare the attribute in the payload as a map of primitives or of arrays of primitives. |
+| A gRPC map whose key is not a string, a boolean or an integer ([#4193](https://github.com/goadesign/goa/pull/4193)) | Generation panicked, or `protoc` failed. | Use a supported key type. |
+
+Treat the first row as a security fix. Look for a `Default` on any credential
+field in a type that you pass to `Extend` or `Reference`. Remove it from the
+credential field or from the type it comes from, then regenerate and deploy the
+server. A request without the credential is then handled as missing, as it
+already is for a credential declared directly in the payload.
+
+## v3.39.0: HTTP, JSON-RPC and OpenAPI changes
+
+- **Arrays of strings in a path.** Spaces and commas inside an element now
+  arrive unchanged. Before, `["a,b", "c"]` arrived as three elements and a space
+  arrived as `+`. Regenerate both the client and the server to get this for every
+  value. You can update them in any order. Path helpers now write a space as
+  `%20`. ([#4124](https://github.com/goadesign/goa/pull/4124))
+- **`Bytes` and named arrays in a path.** The generated client now sends
+  `/files/abc` instead of `/files/[97 98 99]`, and joins a named array with
+  commas as it does for an inline one. If your service converts the old `Bytes`
+  text back, remove that code when you update the clients.
+  ([#4123](https://github.com/goadesign/goa/pull/4123),
+  [#4166](https://github.com/goadesign/goa/pull/4166))
+- **Errors whose Go type does not match the design.** When a service returns an
+  error that has a designed name but another Go type, HTTP, gRPC and JSON-RPC
+  servers now send the generic error response. Before, the server could panic.
+  ([#4133](https://github.com/goadesign/goa/pull/4133))
+- **Responses the client does not recognize.** Generated HTTP clients have a new
+  optional field, `ResponseErrorDecoder`. Set it to turn such a response into
+  your own error instead of `goahttp.ErrInvalidResponse`. Set it before you call
+  the endpoint constructors. A service method named `response_error_decoder`
+  clashes with this field, so its client does not compile.
+  ([#4178](https://github.com/goadesign/goa/pull/4178))
+- **Custom text types in a query parameter.** Clients now call `MarshalText` for
+  a `String` attribute with `struct:field:type`, such as `uuid.UUID`. The type
+  must implement both `encoding.TextMarshaler` and `encoding.TextUnmarshaler`.
+  ([#4134](https://github.com/goadesign/goa/pull/4134))
+- **`Empty` fields selected as a body.** `Body("a")` with an `Empty` field now
+  sends `{}` when the field is set.
+  ([#4188](https://github.com/goadesign/goa/pull/4188))
+- **Tokens in the OpenAPI 3 document.** A JWT or bearer token that the server
+  reads from a cookie, a query parameter or a header other than `Authorization`
+  is now described as an `apiKey` scheme with its real location. If you generate
+  clients from the document, regenerate them. A token in the URL path now has
+  `path` in its scheme name, for example `jwt_path_token` instead of
+  `jwt_query_token`.
+  ([#4135](https://github.com/goadesign/goa/pull/4135))
+
+## v3.39.0: gRPC changes
+
+- **Defaults for metadata.** When request metadata, a response header or a
+  response trailer is absent, the receiver now uses the default from the design
+  instead of the zero value. An empty array sends no metadata, so the receiver
+  gets the default array. Code that used the zero value to detect missing
+  metadata must compare with the default.
+  ([#4160](https://github.com/goadesign/goa/pull/4160))
+- **Unset `Any` and `Bytes` metadata.** An optional attribute that is not set is
+  no longer sent. Before, it was sent as the text `<nil>` or an empty string.
+  ([#4164](https://github.com/goadesign/goa/pull/4164))
+- **Result views with headers or trailers.** An attribute that the selected view
+  leaves out is no longer sent or required. This change can need a deployment
+  order, described below. ([#4158](https://github.com/goadesign/goa/pull/4158))
+- **Several views of one result type.** When a result contains the same type with
+  different views, each value now keeps the fields of its own view. Before, the
+  first view decided which fields were sent for all of them.
+  ([#4187](https://github.com/goadesign/goa/pull/4187),
+  [#4191](https://github.com/goadesign/goa/pull/4191))
+
+## v3.39.0: validation and middleware changes
+
+- **Nested values in client responses.** Clients generated with v3.36.0 through
+  v3.38.0 could skip validation rules inside nested collections, or not compile.
+  Regenerated HTTP and gRPC clients check these values again, so they can reject
+  an invalid response that the old client accepted. Exported gRPC validators now
+  also check each field against its own view.
+  ([#4182](https://github.com/goadesign/goa/pull/4182),
+  [#4184](https://github.com/goadesign/goa/pull/4184))
+- **gRPC trace sampling.** `MaxSamplingRate` now limits the number of traced
+  requests. Before, every request was traced. Expect fewer traces if you use it.
+  ([#4112](https://github.com/goadesign/goa/pull/4112))
+- **Logs with a trace ID.** A logger returned by `middleware.WrapLogger` now
+  writes each key and value separately. Update log queries that match the old
+  text. ([#4113](https://github.com/goadesign/goa/pull/4113))
+- **Tests that use `xraytest`.** A test that expects no messages can now fail on
+  a late message that the old timer missed.
+  ([#4186](https://github.com/goadesign/goa/pull/4186))
+
+Rebuilding your application is enough to get the trace sampling and logging
+fixes. They do not need regenerated code.
+
+## v3.39.0: plugin and generator authors
+
+- Goa checks that a JSON-RPC service has methods after every plugin's `Prepare`
+  function has run, so a plugin can still add them.
+  ([#4195](https://github.com/goadesign/goa/pull/4195))
+- `TransformProgram.PlanWithLayouts` and `NewTransformPlanWithLayouts` are new.
+  They plan each conversion function once. `PlanWithLayouts` returns an error
+  unless the program's hooks define `SameHelperDefinition`. `Plan`,
+  `NewTransformPlan` and `GoTransform` are unchanged.
+  ([#4185](https://github.com/goadesign/goa/pull/4185))
+- `NeedsValidation` now looks at the complete value, as HTTP and gRPC send it,
+  and no longer follows the views selected on nested fields. Call the new
+  `NeedsViewValidation` when you plan a service view.
+  ([#4182](https://github.com/goadesign/goa/pull/4182))
+- List the packages your file imports in the new `PayloadInitData.Packages` field
+  so that flag variables never hide them.
+  ([#4153](https://github.com/goadesign/goa/pull/4153))
+
+## v3.39.0: upgrade order and rollback
+
+1. Follow the installation section below to upgrade the Goa module and the `goa`
+   command together. Update `goa.design/plugins/v3` in the same change if you use
+   it. Then run `goa gen` and rebuild.
+2. Fix the design errors that `goa gen` reports, using the first table above.
+3. Review the generated diff. Private variables, private helper functions and
+   import aliases can be renamed, and a struct with no fields is now written as
+   `struct{}`. Command flags that worked before keep their names.
+4. Deploy clients and servers in any order, with one exception. If a gRPC result
+   view leaves out a required `Bytes` or `Any` attribute that is sent as a
+   response header or trailer, deploy the clients first. Older clients reject a
+   response without it.
+
+There is no stored data to migrate. To roll back, restore the previous Goa
+module, command and plugin versions, and regenerate with that command. If the
+exception in step 4 applies to you, roll back the servers before the clients.
 
 ## v3.38.0: authored example diagnostics
 
@@ -999,7 +1135,7 @@ preview.
 | Required gRPC scalar fields | Regenerate protobuf code and update direct message literals. Coordinate peers when required zero or empty values matter. |
 | JSON-RPC errors, selected views, or server streams | Update both generated peers and custom clients for the changed envelopes and stream lifecycle. JSON-RPC WebSocket generation has been removed. |
 | Dynamic gRPC views or optional primitive HTTP SSE data | Regenerate and deploy both peers together for the cases listed under coordinated deployment. |
-| Code-generation plugins | Upgrade `goa.design/plugins/v3` to v3.38.0 and migrate custom plugins that declare names or call removed generator APIs. |
+| Code-generation plugins | Upgrade `goa.design/plugins/v3` to v3.39.0 and migrate custom plugins that declare names or call removed generator APIs. |
 
 There is no persisted-data migration. Keep the previous binaries, dependency
 versions, design, and generated tree available for rollback.
@@ -1058,16 +1194,17 @@ Test ordinary HTTP-only services as well. Review the generated diff even when
 none of the specialized migrations below applies.
 
 <a id="install-v3371-after-publication"></a>
+<a id="install-v3380-after-publication"></a>
 
-## Install v3.38.0 after publication
+## Install v3.39.0 after publication
 
 After the exact tags are published and verified, start from a branch with the
 current generated tree committed. Install both the Goa module and the `goa`
 command from the same release version:
 
 ```bash
-go get goa.design/goa/v3@v3.38.0
-go install goa.design/goa/v3/cmd/goa@v3.38.0
+go get goa.design/goa/v3@v3.39.0
+go install goa.design/goa/v3/cmd/goa@v3.39.0
 goa version
 ```
 
@@ -1075,7 +1212,7 @@ The Go command records the same release version in `go.mod`. The installed
 command reports the same version:
 
 ```text
-Goa version v3.38.0
+Goa version v3.39.0
 ```
 
 Do not use an older `goa` command with the new module.
@@ -1095,11 +1232,11 @@ If your design imports the official plugins, update that module in the same
 application change:
 
 ```bash
-go get goa.design/plugins/v3@v3.38.0
+go get goa.design/plugins/v3@v3.39.0
 ```
 
 Wait for the matching plugins/examples tags before selecting them; their
-publication is not implied by the Goa tag. Use v3.38.0 when copying examples
+publication is not implied by the Goa tag. Use v3.39.0 when copying examples
 for this target. Custom plugins must complete
 the generator-library migration below before regenerating an application.
 
@@ -1557,14 +1694,18 @@ persisted data needs to be changed or restored.
 
 ## Existing limitations checked for this release
 
-The issue review confirmed this remaining limitation, which also affects v3.30.0:
+These designs generate code that does not compile in v3.39.0. None of them is new
+in this release:
 
-- A custom `uuid.UUID` field mapped to an HTTP query parameter can produce a
-  client that does not compile. Server-side text decoding is supported, but the
-  generated client does not perform the corresponding conversion to text.
-  Until [#3924](https://github.com/goadesign/goa/issues/3924) is resolved, keep
-  the contract field as `String` with `FormatUUID` and convert inside the
-  implementation when a UUID value is needed.
+- An HTTP query parameter, header or cookie of type `Any`, unless the generated
+  file imports `fmt` for another reason. Use a concrete type.
+  ([#4118](https://github.com/goadesign/goa/issues/4118))
+- An HTTP path parameter or header that is an array of a named type, such as
+  `ArrayOf(Label)` where `Label` is a `String`. Use an array of the primitive
+  type. ([#4120](https://github.com/goadesign/goa/issues/4120))
+- gRPC metadata of type `ArrayOf(UInt32)`. Use `ArrayOf(UInt64)`, or send the
+  attribute in the message.
+  ([#4169](https://github.com/goadesign/goa/issues/4169))
 
 ## Report a problem
 

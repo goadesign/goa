@@ -191,11 +191,11 @@ You implement the planner and application behavior; Goa-AI generates contracts, 
 
 **[Explore Goa-AI →](https://github.com/goadesign/goa-ai)** · [Quickstart](https://goa.design/docs/2-goa-ai/quickstart/) · [A service and an agent sharing one design](https://goa.design/docs/ai-development/#one-design-two-entry-points)
 
-## Upgrading to v3.38.0
+## Upgrading to v3.39.0
 
-When a design example contains an unknown field, Goa v3.38.0 points to the `Example` call that supplied the field. Tools that evaluate designs can also read the field and its location from the error. Update the Goa module and `goa` command together and regenerate.
+Goa v3.39.0 fixes many designs that failed to generate or compile, and generates code much faster when types refer to each other. It also closes a gap where a credential could inherit a default value, which let a server accept a request with no token. Update the Goa module and `goa` command together and regenerate.
 
-The **[upgrade guide](UPGRADING.md)** gives installation steps, describes the diagnostics change, and covers upgrades from older releases.
+The **[upgrade guide](UPGRADING.md)** lists the designs that are now rejected, the changes to check in your application, and the steps for upgrading from older releases.
 
 ## Keep exploring
 
