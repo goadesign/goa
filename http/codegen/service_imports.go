@@ -224,6 +224,7 @@ func httpCodecValidationImports(
 		}
 		addMapped(endpoint.PathParams())
 		addMapped(endpoint.QueryParams())
+		addMapped(mapQueryParams(endpoint))
 		addMapped(endpoint.Headers)
 		addMapped(endpoint.Cookies)
 		if policy := jsonRPCRequestIDPolicyFor(endpoint); policy != nil && policy.attribute != nil {
@@ -354,7 +355,7 @@ func httpCLIPayloadBuilderFixedImports(service *expr.HTTPServiceExpr) []*codegen
 func httpCLIRequestFlags(endpoint *expr.HTTPEndpointExpr) []httpCLIFlag {
 	var flags []httpCLIFlag
 	if endpoint.Body != nil && endpoint.Body.Type != expr.Empty {
-		flag := httpCLIFlag{attribute: endpoint.Body, required: true, hasDefault: endpoint.Body.DefaultValue != nil}
+		flag := httpCLIFlag{attribute: endpoint.Body, required: true}
 		if origin := endpoint.Body.Meta["origin:attribute"]; len(origin) > 0 {
 			flag.required = endpoint.MethodExpr.Payload.IsRequired(origin[0])
 			flag.hasDefault = endpoint.MethodExpr.Payload.GetDefault(origin[0]) != nil
@@ -367,6 +368,7 @@ func httpCLIRequestFlags(endpoint *expr.HTTPEndpointExpr) []httpCLIFlag {
 	}{
 		{mapped: endpoint.PathParams(), pathRequired: true},
 		{mapped: endpoint.QueryParams()},
+		{mapped: mapQueryParams(endpoint)},
 		{mapped: endpoint.Headers},
 		{mapped: endpoint.Cookies},
 	} {
@@ -386,21 +388,6 @@ func httpCLIRequestFlags(endpoint *expr.HTTPEndpointExpr) []httpCLIFlag {
 				hasDefault: hasDefault,
 			})
 			return nil
-		})
-	}
-	// MapParams records its value separately from the individual query
-	// parameters. Its CLI flag needs the same conversion and validation imports.
-	if name := endpoint.MapQueryParams; name != nil {
-		payload := endpoint.MethodExpr.Payload
-		attribute, required := payload, true
-		if *name != "" {
-			attribute = expr.AsObject(payload.Type).Attribute(*name)
-			required = payload.IsRequired(*name)
-		}
-		flags = append(flags, httpCLIFlag{
-			attribute:  attribute,
-			required:   required,
-			hasDefault: attribute.DefaultValue != nil,
 		})
 	}
 	if policy := jsonRPCRequestIDPolicyFor(endpoint); policy != nil && policy.attribute != nil {
@@ -789,7 +776,8 @@ func httpCodecUsesGoa(service *expr.HTTPServiceExpr, client bool) bool {
 			continue
 		}
 		if endpoint.Body != nil && endpoint.Body.Type != expr.Empty ||
-			!endpoint.Params.IsEmpty() || !endpoint.Headers.IsEmpty() || !endpoint.Cookies.IsEmpty() ||
+			!endpoint.Params.IsEmpty() || endpoint.MapQueryParams != nil ||
+			!endpoint.Headers.IsEmpty() || !endpoint.Cookies.IsEmpty() ||
 			len(endpoint.HTTPErrors) > 0 {
 			return true
 		}
@@ -966,19 +954,10 @@ func httpEndpointUsesHeaderSecurity(endpoint *expr.HTTPEndpointExpr) bool {
 // boolean values to or from HTTP text.
 func httpCodecUsesStrconv(service *expr.HTTPServiceExpr) bool {
 	for _, endpoint := range service.HTTPEndpoints {
-		if endpoint.MapQueryParams != nil {
-			attribute := endpoint.MethodExpr.Payload
-			if name := *endpoint.MapQueryParams; name != "" {
-				attribute = attribute.Find(name)
-			}
-			if dataTypeHasTextConvertedValue(attribute.Type) {
-				return true
-			}
-		}
 		responses := httpEndpointResponses(endpoint)
-		attributes := make([]*expr.MappedAttributeExpr, 0, 4+2*len(responses))
+		attributes := make([]*expr.MappedAttributeExpr, 0, 5+2*len(responses))
 		attributes = append(attributes,
-			endpoint.PathParams(), endpoint.QueryParams(), endpoint.Headers, endpoint.Cookies,
+			endpoint.PathParams(), endpoint.QueryParams(), mapQueryParams(endpoint), endpoint.Headers, endpoint.Cookies,
 		)
 		for _, response := range responses {
 			attributes = append(attributes, response.Headers, response.Cookies)

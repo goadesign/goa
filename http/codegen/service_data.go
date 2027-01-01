@@ -1654,16 +1654,16 @@ func collectPlannedTransforms(
 				servicePackage: *servicePackage,
 			})
 		} else if expr.IsArray(payload.Type) || expr.IsMap(payload.Type) {
-			if params := expr.AsObject(endpoint.Params.Type); len(*params) > 0 {
+			if param := wholePayloadParam(endpoint); param != nil {
 				requestTransforms := planned.transforms.request(endpoint, wireRequestBody)
-				requestTransforms.serverDecode = server.collectTransform((*params)[0].Attribute, payload, "unmarshal", methodName+" server parameters", wireTransformLayout{
+				requestTransforms.serverDecode = server.collectTransform(param, payload, "unmarshal", methodName+" server parameters", wireTransformLayout{
 					servicePlan: servicePlan, method: endpoint.MethodExpr,
 					wireSide:       wireTransformSource,
 					wirePolicy:     wireTypePolicy{request: true, pointer: true},
 					wireUse:        wireUnionUse{role: wireRequestBody},
 					servicePackage: *servicePackage,
 				})
-				requestTransforms.clientDecode = client.collectTransform((*params)[0].Attribute, payload, "marshal", methodName+" command parameters", wireTransformLayout{
+				requestTransforms.clientDecode = client.collectTransform(param, payload, "marshal", methodName+" command parameters", wireTransformLayout{
 					servicePlan: servicePlan, method: endpoint.MethodExpr,
 					wireSide:       wireTransformSource,
 					wirePolicy:     wireTypePolicy{request: true, useDefault: true},
@@ -2235,7 +2235,6 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 		bodyOwner    = expr.RequestBodyExampleIdentity(e)
 
 		request         *RequestData
-		mapQueryParam   *ParamData
 		origin          string
 		originAttribute *expr.AttributeExpr
 		bodyDefault     any
@@ -2290,50 +2289,12 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 			mustValidate   bool
 			mustHaveBody   = e.RequestBodyRequired()
 		)
-		if e.MapQueryParams != nil {
-			var (
-				fieldName string
-				name      = "query"
-				required  = true
-				pAtt      = payload
-			)
-			if n := *e.MapQueryParams; n != "" {
-				pAtt = expr.AsObject(payload.Type).Attribute(n)
-				required = payload.IsRequired(n)
-				name = n
-				fieldName = codegen.Goify(name, true)
-			}
-			varn := names.element(queryElement, name)
-			typeName := svcsvrctx.Scope.Name(pAtt, "", false, svcsvrctx.UseDefault)
-			typeRef := svcsvrctx.Scope.Ref(pAtt, "")
-			validate := codegen.AttributeValidationCode(pAtt, nil, httpsvrctx, required, expr.IsAlias(pAtt.Type), varn, name)
-			mapQueryParam = &ParamData{
-				MapQueryParams: e.MapQueryParams,
-				Element: &Element{
-					HTTPName:     name,
-					cliAttribute: pAtt,
-					AttributeData: &AttributeData{
-						Name:      name,
-						VarName:   varn,
-						FieldName: fieldName,
-						FieldType: pAtt.Type,
-						Required:  required,
-						Type:      pAtt.Type,
-						TypeName:  typeName,
-						TypeRef:   typeRef,
-						Validate:  validate,
-						CLIPlan: cli.NewFlagPlan(
-							pAtt,
-							typeName,
-							typeRef,
-							cliValidationRenderer(validate != "", pAtt, httpsvrctx, name),
-						),
-						DefaultValue: pAtt.DefaultValue,
-						Example:      sds.FieldExample(pAtt, e.MethodExpr.Payload, name, payloadOwner),
-					},
-				},
-			}
-			queryData = append(queryData, mapQueryParam)
+		for _, param := range sds.extractQueryParams(mapQueryParams(e), payload, sd, names.element, payloadOwner) {
+			// The map holds the whole query string, so its keys carry no
+			// parameter name.
+			param.Map, param.MapStringSlice = false, false
+			param.MapQueryParams = e.MapQueryParams
+			queryData = append(queryData, param)
 		}
 		for _, p := range cookiesData {
 			if p.Required || p.Validate != "" || needConversion(p.Type) {
@@ -2763,17 +2724,17 @@ func (sds *ServicesData) buildPayloadData(e *expr.HTTPEndpointExpr, sd *ServiceD
 				sds.recordLinkError(err)
 			}
 		} else if expr.IsArray(payload.Type) || expr.IsMap(payload.Type) {
-			if params := expr.AsObject(e.Params.Type); len(*params) > 0 {
+			if param := wholePayloadParam(e); param != nil {
 				var helpers []*codegen.TransformFunctionData
 				transformctx := wireHTTPContext(sd.serverWireTypes, sd.serverWireTypes.scope, true, true)
-				serverCode, helpers, err = sd.serverWireTypes.renderTransform(requestTransforms.serverDecode, (*params)[0].Attribute, serverArgs[0].Ref, "v", transformctx, svcsvrctx)
+				serverCode, helpers, err = sd.serverWireTypes.renderTransform(requestTransforms.serverDecode, param, serverArgs[0].Ref, "v", transformctx, svcsvrctx)
 				if err == nil {
 					sd.ServerTransformHelpers = codegen.AppendHelpers(sd.ServerTransformHelpers, helpers)
 				} else {
 					sds.recordLinkError(err)
 				}
 				transformctx = wireHTTPContext(sd.clientWireTypes, sd.clientWireTypes.scope, true, false)
-				clientCode, helpers, err = sd.clientWireTypes.renderTransform(requestTransforms.clientDecode, (*params)[0].Attribute, clientArgs[0].Ref, "v", transformctx, svcclictx)
+				clientCode, helpers, err = sd.clientWireTypes.renderTransform(requestTransforms.clientDecode, param, clientArgs[0].Ref, "v", transformctx, svcclictx)
 				if err == nil {
 					sd.ClientTransformHelpers = codegen.AppendHelpers(sd.ClientTransformHelpers, helpers)
 				} else {
@@ -4146,7 +4107,7 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 		}
 		fieldTypeRef := svcCtx.Scope.Ref(fieldAtt, fieldPackage)
 		validationAttribute := att
-		defaultValue := requestElementDefault(svcAtt, name, att)
+		defaultValue := requestElementDefault(svcAtt, name, attr)
 		// The decoder declares a value when the element is required or has a
 		// default, also for a view whose fields are all pointers. Validation
 		// needs the default of the field to agree: the wire copy of a named

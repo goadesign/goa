@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"text/template"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -20,45 +22,114 @@ import (
 	"goa.design/goa/v3/http/codegen/testdata"
 )
 
+// TestGeneratedMapQueryCLI sends MapParams values and defaulted payloads from
+// the generated command through the generated client and server. Each method
+// has its own service and API server, so no other method supplies the imports
+// or declarations it needs.
 func TestGeneratedMapQueryCLI(t *testing.T) {
+	values := func(args ...any) func() {
+		return func() {
+			dsl.Payload(func() {
+				dsl.Attribute("values", args...)
+			})
+			dsl.HTTP(func() {
+				dsl.GET("/")
+				dsl.MapParams("values")
+			})
+		}
+	}
+	whole := func(payload any) func() {
+		return func() {
+			dsl.Payload(payload)
+			dsl.HTTP(func() {
+				dsl.GET("/")
+				dsl.MapParams()
+			})
+		}
+	}
+	// Elem changes the map it applies to, so each method builds its own.
+	text := func() *expr.Map {
+		return dsl.MapOf(dsl.String, dsl.String)
+	}
+	var filters expr.UserType
+	methods := []struct {
+		service string
+		design  func()
+	}{
+		{"optional", values(text())},
+		{"required", func() {
+			dsl.Payload(func() {
+				dsl.Attribute("values", text())
+				dsl.Required("values")
+			})
+			dsl.HTTP(func() {
+				dsl.GET("/")
+				dsl.MapParams("values")
+			})
+		}},
+		{"defaulted", values(text(), func() {
+			dsl.Default(map[string]string{"preset": "ok"})
+		})},
+		{"validated", values(text(), func() {
+			dsl.Elem(func() {
+				dsl.MinLength(2)
+			})
+		})},
+		{"integers", values(dsl.MapOf(dsl.String, dsl.Int))},
+		{"anything", values(dsl.MapOf(dsl.String, dsl.Any))},
+		{"named", values("Filters")},
+		{"inline", whole(text())},
+		{"inlinenamed", func() {
+			whole(filters)()
+		}},
+		{"pathdefault", func() {
+			dsl.Payload(dsl.String, func() {
+				dsl.Default("preset")
+			})
+			dsl.HTTP(func() {
+				dsl.GET("/{id}")
+			})
+		}},
+		{"bodydefault", func() {
+			dsl.Payload(dsl.String, func() {
+				dsl.Default("preset")
+			})
+			dsl.HTTP(func() {
+				dsl.POST("/")
+			})
+		}},
+		{"bodylist", func() {
+			dsl.Payload(dsl.ArrayOf("Label"), func() {
+				dsl.Default([]string{"preset"})
+			})
+			dsl.HTTP(func() {
+				dsl.POST("/")
+			})
+		}},
+	}
+	services := make([]string, len(methods))
 	root := expr.RunDSL(t, func() {
-		dsl.API("query", func() {})
-		dsl.Service("query", func() {
-			for _, name := range []string{"optional", "required", "defaulted", "validated"} {
-				dsl.Method(name, func() {
-					dsl.Payload(func() {
-						dsl.Attribute("values", dsl.MapOf(dsl.String, dsl.String), func() {
-							if name == "defaulted" {
-								dsl.Default(map[string]string{"preset": "ok"})
-							}
-							if name == "validated" {
-								dsl.Elem(func() {
-									dsl.MinLength(2)
-								})
-							}
-						})
-						if name == "required" {
-							dsl.Required("values")
-						}
-					})
-					dsl.HTTP(func() {
-						dsl.GET("/" + name)
-						dsl.MapParams("values")
-						dsl.Response(dsl.StatusNoContent)
-					})
+		dsl.API("query", func() {
+			for _, method := range methods {
+				dsl.Server(method.service, func() {
+					dsl.Services(method.service)
 				})
 			}
-			dsl.Method("inline", func() {
-				dsl.Payload(dsl.MapOf(dsl.String, dsl.String))
-				dsl.HTTP(func() {
-					dsl.GET("/inline")
-					dsl.MapParams()
-					dsl.Response(dsl.StatusNoContent)
-				})
-			})
 		})
+		label := dsl.Type("Label", dsl.String)
+		filters = dsl.Type("Filters", dsl.MapOf(dsl.String, label), func() {
+			dsl.Default(map[string]string{"preset": "ok"})
+		})
+		for i, method := range methods {
+			services[i] = method.service
+			dsl.Service(method.service, func() {
+				dsl.Method("show", method.design)
+			})
+		}
 	})
-	runGeneratedCLIImportTest(t, root, generatedMapQueryCLITest)
+	var source strings.Builder
+	require.NoError(t, template.Must(template.New("test").Parse(generatedMapQueryCLITest)).Execute(&source, services))
+	runGeneratedCLIImportTest(t, root, source.String())
 }
 
 func TestGeneratedCLICustomTypeAlias(t *testing.T) {
@@ -114,8 +185,8 @@ func TestGeneratedCLIExplicitObjectBodies(t *testing.T) {
 	}
 }
 
-// runGeneratedCLIImportTest renders the service, HTTP client, and command
-// packages together. The separate module compiles the generated imports and
+// runGeneratedCLIImportTest renders the service, HTTP server and client, and
+// command packages together. The separate module compiles the generated imports and
 // runs the supplied tests against this checkout's runtime.
 func runGeneratedCLIImportTest(t *testing.T, root *expr.RootExpr, testSource string) {
 	t.Helper()
@@ -132,6 +203,8 @@ func prepareGeneratedCLIImportTestDir(t *testing.T, root *expr.RootExpr, testSou
 
 	files, err := service.Files(servicePlan)
 	require.NoError(t, err)
+	files = append(files, plan.ServerFiles()...)
+	files = append(files, plan.ServerTypeFiles()...)
 	files = append(files, plan.ClientFiles()...)
 	files = append(files, plan.ClientTypeFiles()...)
 	files = append(files, plan.PathFiles()...)
@@ -159,54 +232,96 @@ func executeGeneratedCLIImportTestDir(t *testing.T, directory string) {
 	require.NoError(t, err, "run generated CLI tests:\n%s", output)
 }
 
+// generatedMapQueryCLITest runs each command against the server generated for
+// the same service. Its template data is the list of service names.
 const generatedMapQueryCLITest = `package cli_test
 
 import (
+	"context"
+	"encoding/json"
 	"flag"
-	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	gencli "generated.local/gen/http/cli/query"
 	goahttp "goa.design/goa/v3/http"
+	goa "goa.design/goa/v3/pkg"
+{{- range . }}
+
+	cli{{ . }} "generated.local/gen/http/cli/{{ . }}"
+	server{{ . }} "generated.local/gen/http/{{ . }}/server"
+	{{ . }} "generated.local/gen/{{ . }}"
+{{- end }}
 )
 
-type captureDoer struct {
-	request *http.Request
+// service holds the generated functions of one service.
+type service struct {
+	mount func(goahttp.Muxer, goa.Endpoint)
+	parse func(string, string, goahttp.Doer, func(*http.Request) goahttp.Encoder, func(*http.Response) goahttp.Decoder, bool) (goa.Endpoint, any, error)
 }
 
-func (d *captureDoer) Do(request *http.Request) (*http.Response, error) {
-	d.request = request
-	return &http.Response{
-		StatusCode: http.StatusNoContent,
-		Header: make(http.Header),
-		Body: io.NopCloser(strings.NewReader("")),
-	}, nil
+// services lists the generated services by name.
+var services = map[string]service{
+{{- range . }}
+	"{{ . }}": {
+		mount: func(mux goahttp.Muxer, show goa.Endpoint) {
+			endpoints := &{{ . }}.Endpoints{Show: show}
+			server{{ . }}.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil).Mount(mux)
+		},
+		parse: cli{{ . }}.ParseEndpoint,
+	},
+{{- end }}
+}
+
+// muxDoer passes each client request to a generated server.
+type muxDoer struct {
+	mux goahttp.Muxer
+	url *url.URL
+}
+
+func (d *muxDoer) Do(request *http.Request) (*http.Response, error) {
+	d.url = request.URL
+	recorder := httptest.NewRecorder()
+	d.mux.ServeHTTP(recorder, request)
+	return recorder.Result(), nil
 }
 
 func TestMapQueryFlags(t *testing.T) {
 	tests := []struct {
-		name string
-		args []string
-		want url.Values
+		name    string
+		service string
+		args    []string
+		// query and payload are what the client sends and the service receives.
+		query     url.Values
+		payload   string
 		wantError string
 	}{
-		{name: "optional omitted", args: []string{"optional"}, want: url.Values{}},
-		{name: "optional empty", args: []string{"optional", "--values", "{}"}, want: url.Values{}},
-		{name: "optional supplied", args: []string{"optional", "--values", "{\"a\":\"hello world\"}"}, want: url.Values{"a": {"hello world"}}},
-		{name: "malformed JSON", args: []string{"optional", "--values", "{"}, wantError: "invalid JSON"},
-		{name: "required omitted", args: []string{"required"}, wantError: "missing required flag"},
-		{name: "required empty", args: []string{"required", "--values", "{}"}, want: url.Values{}},
-		{name: "default omitted", args: []string{"defaulted"}, want: url.Values{"preset": {"ok"}}},
-		{name: "default overridden", args: []string{"defaulted", "--values", "{}"}, want: url.Values{}},
-		{name: "valid Unicode length", args: []string{"validated", "--values", "{\"a\":\"éé\"}"}, want: url.Values{"a": {"éé"}}},
-		{name: "invalid Unicode length", args: []string{"validated", "--values", "{\"a\":\"é\"}"}, wantError: "length"},
-		{name: "whole inline map", args: []string{"inline", "--p", "{\"a\":\"inline\"}"}, want: url.Values{"a": {"inline"}}},
+		{name: "optional omitted", service: "optional", query: url.Values{}, payload: "{\"Values\":null}"},
+		{name: "optional empty", service: "optional", args: []string{"--values", "{}"}, query: url.Values{}, payload: "{\"Values\":null}"},
+		{name: "optional supplied", service: "optional", args: []string{"--values", "{\"a\":\"hello world\"}"}, query: url.Values{"a": {"hello world"}}, payload: "{\"Values\":{\"a\":\"hello world\"}}"},
+		{name: "malformed JSON", service: "optional", args: []string{"--values", "{"}, wantError: "invalid JSON"},
+		{name: "required omitted", service: "required", wantError: "missing required flag"},
+		{name: "required empty", service: "required", args: []string{"--values", "{}"}, wantError: "is missing from query string"},
+		{name: "required supplied", service: "required", args: []string{"--values", "{\"a\":\"b\"}"}, query: url.Values{"a": {"b"}}, payload: "{\"Values\":{\"a\":\"b\"}}"},
+		{name: "default omitted", service: "defaulted", query: url.Values{"preset": {"ok"}}, payload: "{\"Values\":{\"preset\":\"ok\"}}"},
+		{name: "default emptied", service: "defaulted", args: []string{"--values", "{}"}, query: url.Values{}, payload: "{\"Values\":{\"preset\":\"ok\"}}"},
+		{name: "valid Unicode length", service: "validated", args: []string{"--values", "{\"a\":\"éé\"}"}, query: url.Values{"a": {"éé"}}, payload: "{\"Values\":{\"a\":\"éé\"}}"},
+		{name: "invalid Unicode length", service: "validated", args: []string{"--values", "{\"a\":\"é\"}"}, wantError: "length"},
+		{name: "integers", service: "integers", args: []string{"--values", "{\"a\":7}"}, query: url.Values{"a": {"7"}}, payload: "{\"Values\":{\"a\":7}}"},
+		{name: "any value", service: "anything", args: []string{"--values", "{\"a\":\"b\"}"}, query: url.Values{"a": {"b"}}, payload: "{\"Values\":{\"a\":\"b\"}}"},
+		{name: "named map", service: "named", args: []string{"--values", "{\"a\":\"b\"}"}, query: url.Values{"a": {"b"}}, payload: "{\"Values\":{\"a\":\"b\"}}"},
+		{name: "named map default", service: "named", query: url.Values{"preset": {"ok"}}, payload: "{\"Values\":{\"preset\":\"ok\"}}"},
+		{name: "whole map", service: "inline", args: []string{"--p", "{\"a\":\"b\"}"}, query: url.Values{"a": {"b"}}, payload: "{\"a\":\"b\"}"},
+		{name: "whole map empty", service: "inline", args: []string{"--p", "{}"}, wantError: "is missing from query string"},
+		{name: "whole named map", service: "inlinenamed", args: []string{"--query", "{\"a\":\"b\"}"}, query: url.Values{"a": {"b"}}, payload: "{\"a\":\"b\"}"},
+		{name: "whole named map default", service: "inlinenamed", query: url.Values{"preset": {"ok"}}, payload: "{\"preset\":\"ok\"}"},
+		{name: "path default", service: "pathdefault", query: url.Values{}, payload: "\"preset\""},
+		{name: "body default", service: "bodydefault", query: url.Values{}, payload: "\"preset\""},
+		{name: "body list", service: "bodylist", args: []string{"--body", "[\"a\"]"}, query: url.Values{}, payload: "[\"a\"]"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -214,23 +329,32 @@ func TestMapQueryFlags(t *testing.T) {
 			t.Cleanup(func() {
 				os.Args, flag.CommandLine = savedArgs, savedFlags
 			})
-			os.Args = append([]string{"query-cli", "query"}, test.args...)
+			os.Args = append([]string{"query-cli", test.service, "show"}, test.args...)
 			flag.CommandLine = flag.NewFlagSet("query-cli", flag.ContinueOnError)
-			doer := &captureDoer{}
-			endpoint, payload, err := gencli.ParseEndpoint(
+
+			var received any
+			doer := &muxDoer{mux: goahttp.NewMuxer()}
+			generated := services[test.service]
+			generated.mount(doer.mux, func(_ context.Context, payload any) (any, error) {
+				received = payload
+				return nil, nil
+			})
+			endpoint, payload, err := generated.parse(
 				"http", "example.com", doer, goahttp.RequestEncoder, goahttp.ResponseDecoder, false,
 			)
+			if err == nil {
+				_, err = endpoint(t.Context(), payload)
+			}
 			if test.wantError != "" {
 				require.ErrorContains(t, err, test.wantError)
-				require.Nil(t, doer.request)
+				require.Nil(t, received)
 				return
 			}
 			require.NoError(t, err)
-			_, err = endpoint(t.Context(), payload)
+			require.Equal(t, test.query, doer.url.Query())
+			got, err := json.Marshal(received)
 			require.NoError(t, err)
-			require.NotNil(t, doer.request)
-			require.Equal(t, "/"+test.args[0], doer.request.URL.Path)
-			require.Equal(t, test.want, doer.request.URL.Query())
+			require.Equal(t, test.payload, string(got))
 		})
 	}
 }

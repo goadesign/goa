@@ -15,6 +15,7 @@ import (
 	"goa.design/goa/v3/codegen/cli"
 	"goa.design/goa/v3/codegen/example"
 	"goa.design/goa/v3/codegen/service"
+	"goa.design/goa/v3/eval"
 	"goa.design/goa/v3/expr"
 )
 
@@ -767,6 +768,7 @@ func NewPlans(generation *codegen.Generation, inputs ...PlanInput) ([]*Plan, err
 
 // NewJSONRPCPlans requests the HTTP body, encoder, and decoder names used by
 // every JSON-RPC design in inputs. JSON-RPC writes its files from these plans.
+// It returns an error for each JSON-RPC service that has no methods.
 func NewJSONRPCPlans(generation *codegen.Generation, inputs ...PlanInput) ([]*Plan, error) {
 	return newPlans(generation, jsonrpcTransport, inputs)
 }
@@ -1727,6 +1729,11 @@ func newPlans(generation *codegen.Generation, transport transportKind, inputs []
 	if len(inputs) != len(owned) {
 		return nil, fmt.Errorf("%s planning requires all %d transport roots, got %d", transportLabel(transport), len(owned), len(inputs))
 	}
+	if transport == jsonrpcTransport {
+		if err := requireJSONRPCMethods(inputs); err != nil {
+			return nil, err
+		}
+	}
 	packages := make(map[string]*wireTypeCatalog)
 	plans := make([]*Plan, len(inputs))
 	for index, input := range inputs {
@@ -1752,6 +1759,24 @@ func newPlans(generation *codegen.Generation, transport transportKind, inputs []
 		}
 	}
 	return plans, nil
+}
+
+// requireJSONRPCMethods reports every JSON-RPC service that has no methods.
+// Plugins can add methods to a service while they prepare the design, so this
+// is checked during planning and not while the design is evaluated.
+func requireJSONRPCMethods(inputs []PlanInput) error {
+	verr := new(eval.ValidationErrors)
+	for _, input := range inputs {
+		for _, service := range input.Root.API.JSONRPC.Services {
+			if len(service.HTTPEndpoints) == 0 {
+				verr.Add(service, "JSON-RPC configuration has no JSON-RPC methods. Add JSONRPC to a method or remove the service's JSONRPC block")
+			}
+		}
+	}
+	if len(verr.Errors) > 0 {
+		return verr
+	}
+	return nil
 }
 
 // newPlan records one design's HTTP services and submits every function name
@@ -1954,46 +1979,23 @@ func newPlan(generation *codegen.Generation, transport transportKind, input Plan
 }
 
 // httpEndpointNeedsCLIFlagPresence reports whether the generated command must
-// distinguish a missing flag from a flag whose value is empty. Each check uses
-// the same authored default that the generated payload builder receives.
+// distinguish a missing flag from a flag whose value is empty. Every flag
+// without a default needs this.
 func httpEndpointNeedsCLIFlagPresence(endpoint *expr.HTTPEndpointExpr) bool {
 	if endpoint.SkipRequestBodyEncodeDecode {
 		return true
 	}
-	if endpoint.MethodExpr.Payload.Type == expr.Empty {
+	payload := endpoint.MethodExpr.Payload
+	if payload.Type == expr.Empty {
 		return false
 	}
-	if endpoint.Body.Type != expr.Empty {
-		origin := endpoint.Body.Meta["origin:attribute"]
-		if len(origin) == 0 || endpoint.MethodExpr.Payload.GetDefault(origin[0]) == nil {
-			return true
-		}
+	if !needInit(payload.Type) {
+		// One flag holds the whole payload.
+		return payload.DefaultValue == nil
 	}
-	if !endpoint.PathParams().IsEmpty() {
-		return true
-	}
-	for _, mapped := range []*expr.MappedAttributeExpr{
-		endpoint.QueryParams(),
-		endpoint.Headers,
-		endpoint.Cookies,
-	} {
-		for _, field := range *expr.AsObject(mapped.Type) {
-			if requestElementDefault(endpoint.MethodExpr.Payload, field.Name, field.Attribute) == nil {
-				return true
-			}
-		}
-	}
-	if policy := jsonRPCRequestIDPolicyFor(endpoint); policy != nil && policy.attribute != nil && policy.defaultValue == nil {
-		return true
-	}
-	for _, requirement := range endpoint.Requirements {
-		for _, scheme := range requirement.Schemes {
-			if scheme.Kind == expr.BasicAuthKind {
-				return true
-			}
-		}
-	}
-	return !expr.IsObject(endpoint.MethodExpr.Payload.Type) && endpoint.MethodExpr.Payload.DefaultValue == nil
+	return slices.ContainsFunc(httpCLIRequestFlags(endpoint), func(flag httpCLIFlag) bool {
+		return !flag.hasDefault
+	})
 }
 
 // link reads the generated service names, builds data for every selected service once,

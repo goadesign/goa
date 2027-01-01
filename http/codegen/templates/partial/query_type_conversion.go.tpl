@@ -93,6 +93,8 @@
                 err = goa.MergeErrors(err, goa.InvalidFieldTypeError({{ printf "%q" .Name }}, {{ .VarName }}Raw, {{ printf "%q" .TypeName }}))
             }
         {{- end }}
+	{{- else if eq .Type.Name "any" }}
+		{{ .VarName }} = {{ .VarName }}Raw
 	{{- else }}
 		// unsupported type {{ .Type.Name }} for var {{ .VarName }}
 	{{- end }}
