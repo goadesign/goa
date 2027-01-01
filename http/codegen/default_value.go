@@ -14,13 +14,19 @@ import (
 )
 
 // requestElementDefault returns the default used by one generated request
-// field. Object payloads own field defaults; complete primitive and collection
-// payloads carry the default on the transport attribute itself.
+// field. Object payloads own field defaults. Complete primitive and collection
+// payloads carry the default on the attribute itself or on its named type.
 func requestElementDefault(payload *expr.AttributeExpr, name string, attribute *expr.AttributeExpr) any {
 	if expr.IsObject(payload.Type) {
 		return payload.GetDefault(name)
 	}
-	return attribute.DefaultValue
+	if attribute.DefaultValue != nil {
+		return attribute.DefaultValue
+	}
+	if named, ok := attribute.Type.(expr.UserType); ok {
+		return named.Attribute().DefaultValue
+	}
+	return nil
 }
 
 // clientBodyDefault translates an authored default into the value that the

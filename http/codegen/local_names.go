@@ -224,16 +224,43 @@ func walkRequestElements(e *expr.HTTPEndpointExpr, add func(httpElementKind, str
 	}
 	walk(pathElement, e.PathParams())
 	walk(queryElement, e.QueryParams())
-	if e.MapQueryParams != nil {
-		name, attribute := "query", e.MethodExpr.Payload
-		if *e.MapQueryParams != "" {
-			name = *e.MapQueryParams
-			attribute = attribute.Find(name)
-		}
-		add(queryElement, name, attribute)
-	}
+	walk(queryElement, mapQueryParams(e))
 	walk(headerElement, e.Headers)
 	walk(cookieElement, e.Cookies)
+}
+
+// mapQueryParams returns the map that MapParams reads from the whole query
+// string, in the form used for every other query parameter. The result is empty
+// when the endpoint does not use MapParams. A map that is the whole payload is
+// always required.
+func mapQueryParams(e *expr.HTTPEndpointExpr) *expr.MappedAttributeExpr {
+	if e.MapQueryParams == nil {
+		return expr.NewEmptyMappedAttributeExpr()
+	}
+	payload := e.MethodExpr.Payload
+	name, attribute, required := "query", payload, true
+	if *e.MapQueryParams != "" {
+		name = *e.MapQueryParams
+		attribute = payload.Find(name)
+		required = payload.IsRequired(name)
+	}
+	params := &expr.AttributeExpr{Type: &expr.Object{{Name: name, Attribute: attribute}}}
+	if required {
+		params.Validation = &expr.ValidationExpr{Required: []string{name}}
+	}
+	return expr.NewShallowMappedAttributeExpr(params)
+}
+
+// wholePayloadParam returns the path or query parameter that carries an entire
+// array or map payload, with the Go type used by the request decoder. It
+// returns nil when the endpoint has no such parameter.
+func wholePayloadParam(e *expr.HTTPEndpointExpr) *expr.AttributeExpr {
+	for _, params := range []*expr.MappedAttributeExpr{e.Params, mapQueryParams(e)} {
+		if fields := *expr.AsObject(params.Type); len(fields) > 0 {
+			return WireAttribute(fields[0].Attribute)
+		}
+	}
+	return nil
 }
 
 // elementTemporaries returns the formats of the variables that the request

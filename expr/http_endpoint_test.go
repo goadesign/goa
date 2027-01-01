@@ -142,6 +142,30 @@ func TestHTTPEndpointValidation(t *testing.T) {
 		"endpoint-body-as-user-type": {
 			DSL: testdata.EndpointBodyAsUserType,
 		},
+		"endpoint-map-params-scalar-payload": {
+			DSL:   testdata.EndpointMapParamsScalarPayload,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload is not a map`,
+		},
+		"endpoint-map-params-scalar-payload-attribute": {
+			DSL:   testdata.EndpointMapParamsScalarPayloadAttribute,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload has no attribute "filter"`,
+		},
+		"endpoint-map-params-referenced-attribute": {
+			DSL: testdata.EndpointMapParamsReferencedAttribute,
+			Error: `service "Service" HTTP endpoint "Map": MapParams is set but payload has no attribute "filter"
+service "Service" HTTP endpoint "Object": MapParams is set but payload has no attribute "filter"`,
+		},
+		"endpoint-map-params-extended-attribute": {
+			DSL: testdata.EndpointMapParamsExtendedAttribute,
+		},
+		"endpoint-map-params-not-map": {
+			DSL:   testdata.EndpointMapParamsNotMap,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload attribute "filter" is not a map`,
+		},
+		"endpoint-map-params-nested-map": {
+			DSL:   testdata.EndpointMapParamsNestedMap,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload attribute "filter" element type is not a primitive or an array of primitives`,
+		},
 		"endpoint-missing-token": {
 			DSL:   testdata.EndpointMissingToken,
 			Error: `service "Service" method "Method": payload of method "Method" of service "Service" does not define a JWT attribute, use Token to define one`,
