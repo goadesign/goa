@@ -162,10 +162,17 @@ func byLength(a *AttributeExpr, r *ExampleGenerator) any {
 	case BytesKind:
 		return []byte(r.Characters(count))
 	case MapKind:
-		raw := make(map[any]any)
 		m := dt.(*Map)
+		if mapExampleKeyType(m.KeyType.Type) == nil {
+			return nil
+		}
+		raw := make(map[any]any)
 		for i := range count {
-			raw[m.KeyType.Example(r.MapKey(i))] = m.ElemType.Example(r.MapValue(i))
+			key, comparable := m.exampleKey(r.MapKey(i))
+			if !comparable {
+				return nil
+			}
+			raw[key] = m.ElemType.Example(r.MapValue(i))
 		}
 		return m.MakeMap(raw)
 	case ArrayKind:

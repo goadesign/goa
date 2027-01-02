@@ -886,7 +886,7 @@ func markNeededViewValidators(facts *serviceFacts) {
 					view:   canonicalValidatorView(validation.viewName),
 				}
 				validations[key] = validation
-				if validation.collectionElem == nil && codegen.NeedsValidation(validation.attribute, viewValidationPolicy()) {
+				if validation.collectionElem == nil && codegen.NeedsViewValidation(validation.attribute, viewValidationPolicy()) {
 					validation.needed = true
 				}
 				for _, field := range validation.fields {

@@ -1,6 +1,9 @@
 package testdata
 
-import . "goa.design/goa/v3/dsl"
+import (
+	. "goa.design/goa/v3/dsl"
+	"goa.design/goa/v3/expr"
+)
 
 var BasicAuth = BasicAuthSecurity("basic")
 
@@ -36,6 +39,69 @@ var ValidSecuritySchemesExtendDSL = func() {
 			Payload(func() {
 				Extend(CommonAttr)
 				Extend(SecurityAttr)
+			})
+		})
+	})
+}
+
+// InvalidInheritedSecurityFieldsDSL uses credentials that acquire unsupported
+// types, representations, or defaults when the payload resolves inheritance.
+var InvalidInheritedSecurityFieldsDSL = func() {
+	jwt := JWTSecurity("jwt")
+	credentials := Type("Credentials", func() {
+		Username("username", Int)
+		Password("password", String, func() {
+			Meta("struct:field:type", "CustomPassword")
+		})
+		Token("token", String, func() {
+			Default("fixed")
+		})
+	})
+	inherited := Type("Inherited", func() {
+		Extend(credentials)
+	})
+	// The earlier type causes Source to resolve its base before Referenced.
+	var source expr.UserType
+	Type("EarlierUse", func() {
+		Attribute("source", source)
+	})
+	referenced := Type("Referenced", func() {
+		Token("token", String)
+		Reference(source)
+	})
+	source = Type("Source", func() {
+		Extend(credentials)
+	})
+	Service("InheritedSecurity", func() {
+		Method("Extended", func() {
+			Security(BasicAuth, jwt)
+			Payload(inherited)
+		})
+		Method("Referenced", func() {
+			Security(jwt)
+			Payload(func() {
+				Token("token", String)
+				Reference(inherited)
+			})
+		})
+		Method("ReferencedType", func() {
+			Security(jwt)
+			Payload(referenced)
+		})
+	})
+}
+
+// ValidOverriddenSecurityFieldDSL leaves an ordinary String after Extend
+// replaces a same-named credential field.
+var ValidOverriddenSecurityFieldDSL = func() {
+	fields := Type("Fields", func() {
+		Attribute("label", String)
+	})
+	Service("OverriddenSecurity", func() {
+		Method("Display", func() {
+			Payload(func() {
+				Token("label", String)
+				Extend(fields)
 			})
 		})
 	})

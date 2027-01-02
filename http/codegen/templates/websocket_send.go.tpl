@@ -1,3 +1,4 @@
+{{/* import locals transport: body ctx err res s v view */ -}}
 {{/*
 websocket_send.go.tpl writes one service result to a WebSocket. A method with
 several views keeps only the caller's view choice in generated code.

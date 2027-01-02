@@ -35,7 +35,8 @@ const (
 //     services and methods may use.
 //   - At the service level: JSONRPC sets the HTTP endpoint path for all
 //     JSON-RPC methods in the service and defines common errors and their
-//     error code mappings.
+//     error code mappings. At least one method in the service must use JSONRPC,
+//     unless a plugin adds the JSON-RPC methods.
 //   - At the method level: JSONRPC configures an optional request ID payload
 //     field, whether generated clients send a notification, and method-specific
 //     error code mappings.

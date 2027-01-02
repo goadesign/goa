@@ -35,6 +35,59 @@ func TestGenerateGRPCViewedResponseValidation(t *testing.T) {
 	runGeneratedTests(t, dir)
 }
 
+// TestGeneratedGRPCViewedResultImports compiles a service for each stream
+// kind. Each service has one method, so a sibling cannot supply missing imports.
+func TestGeneratedGRPCViewedResultImports(t *testing.T) {
+	root := codegen.RunDSL(t, func() {
+		item := d.ResultType("application/vnd.import-check.item", func() {
+			d.TypeName("Item")
+			d.Attributes(func() {
+				d.Field(1, "id", d.String)
+				d.Field(2, "label", d.String)
+			})
+			d.View("compact", func() { d.Attribute("id") })
+		})
+		for _, tc := range []struct {
+			service      string
+			clientStream bool
+			serverStream bool
+			fixedView    bool
+		}{
+			{service: "Inspect"},
+			{service: "Upload", clientStream: true},
+			{service: "Watch", serverStream: true},
+			{service: "Exchange", clientStream: true, serverStream: true},
+			{service: "UploadCompact", clientStream: true, fixedView: true},
+		} {
+			d.Service(tc.service, func() {
+				d.Method("Run", func() {
+					if tc.clientStream {
+						d.StreamingPayload(d.String)
+					}
+					switch {
+					case tc.serverStream:
+						d.StreamingResult(item)
+					case tc.fixedView:
+						d.Result(item, func() { d.View("compact") })
+					default:
+						d.Result(item)
+					}
+					d.GRPC(func() {})
+				})
+			})
+		}
+	})
+	plan := mustTestPlan(t, "generated.local/gen", []eval.Root{root}, planTransportData)
+	files, err := testServiceFiles(plan)
+	require.NoError(t, err)
+	transport, err := testTransportFiles(plan)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	writeGeneratedModule(t, dir, "generated.local")
+	renderGeneratedFiles(t, dir, append(files, transport...))
+	runGeneratedTests(t, dir)
+}
+
 // grpcViewedResponseValidationDSL defines required fields for two views. Two
 // sibling fields share one nested type, and the tiny view selects only one.
 func grpcViewedResponseValidationDSL() {

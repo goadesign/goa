@@ -1,3 +1,4 @@
+{{/* import locals example client: conn ctx data endpoint err host payload stdout stream */ -}}
 func doGRPC(ctx context.Context, _ string, host string, _ int, _ bool, stdout io.Writer) (err error) {
 {{- if hasAnyInputStreams .Services }}
 	switch flag.Arg(0) {

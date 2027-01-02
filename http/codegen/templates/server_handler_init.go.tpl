@@ -1,3 +1,8 @@
+{{/* import locals transport:
+acceptHeader buf cancel configurer ctx data decodeRequest decoder encodeError encodeResponse
+encoder endpoint err errhandler formatter lastEventID mux n o ok payload r res s stream
+upgrader v w wrapper wt
+*/ -}}
 {{ printf "%s creates a HTTP handler which loads the HTTP request and calls the %q service %q endpoint." .HandlerInit .ServiceName .Method.Name | comment }}
 func {{ .HandlerInit }}(
 	endpoint goa.Endpoint,

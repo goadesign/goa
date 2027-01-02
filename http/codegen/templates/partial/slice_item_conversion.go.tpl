@@ -1,3 +1,4 @@
+{{/* import locals transport: err2 v */ -}}
 		{{- if eq .Type.ElemType.Type.Name "string" }}
 			{{ .VarName }}[i] = rv
 		{{- else if eq .Type.ElemType.Type.Name "bytes" }}

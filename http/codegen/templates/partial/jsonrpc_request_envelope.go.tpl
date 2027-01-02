@@ -1,3 +1,4 @@
+{{/* import locals transport: body requestID */ -}}
 {{- if .Payload.Ref }}
 		body := &jsonrpc.Request{
 			JSONRPC: "2.0",

@@ -1,3 +1,4 @@
+{{/* import locals transport: decodeErr decoded i rv */ -}}
 	{{- if eq .Type.Name "array" }}
 		{{ .VarName }}RawSlice := strings.Split({{ .VarName }}Raw, ",")
 		{{ .VarName }} = make({{ goTypeRef .Type }}, len({{ .VarName }}RawSlice))

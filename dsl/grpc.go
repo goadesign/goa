@@ -309,7 +309,8 @@ func Metadata(fn func()) {
 // Trailers defines gRPC trailers in response metadata.
 //
 // Trailers must appear in a gRPC response expression to describe gRPC trailers
-// in response metadata.
+// in response metadata. For methods that stream requests or results, use
+// Field to send result attributes in the response message instead.
 //
 // Trailers takes one argument of function type which lists the attributes
 // that must be set in the trailer response metadata instead of the message.

@@ -65,24 +65,38 @@ func TestGeneratedArrayPathRoundTrip(t *testing.T) {
 }
 
 // arrayPathRoundTripDSL defines one method per element type with its own
-// rendering of a path element.
+// rendering of a path element, one for a named array type, and one whose second
+// route lists its parameters in another order.
 func arrayPathRoundTripDSL() {
-	method := func(name string, element any) {
+	ids := dsl.Type("IDs", dsl.ArrayOf(dsl.Int))
+	method := func(name string, items any) {
 		dsl.Method(name, func() {
 			dsl.Payload(func() {
-				dsl.Attribute("items", dsl.ArrayOf(element))
+				dsl.Attribute("items", items)
 				dsl.Required("items")
 			})
-			dsl.Result(dsl.ArrayOf(element))
+			dsl.Result(items)
 			dsl.HTTP(func() {
 				dsl.GET("/" + name + "/{items}")
 			})
 		})
 	}
 	dsl.Service("path_array", func() {
-		method("text", dsl.String)
-		method("raw", dsl.Bytes)
-		method("numbers", dsl.Float64)
+		method("text", dsl.ArrayOf(dsl.String))
+		method("raw", dsl.ArrayOf(dsl.Bytes))
+		method("numbers", dsl.ArrayOf(dsl.Float64))
+		method("named", ids)
+		dsl.Method("reordered", func() {
+			dsl.Payload(func() {
+				dsl.Attribute("items", ids)
+				dsl.Attribute("name", dsl.String)
+				dsl.Required("items", "name")
+			})
+			dsl.HTTP(func() {
+				dsl.GET("/reordered/{items}/{name}")
+				dsl.GET("/by-name/{name}/{items}")
+			})
+		})
 	})
 }
 
@@ -108,6 +122,7 @@ func TestArrayPath(t *testing.T) {
 		Text:    func(_ context.Context, v any) (any, error) { return v.(*patharray.TextPayload).Items, nil },
 		Raw:     func(_ context.Context, v any) (any, error) { return v.(*patharray.RawPayload).Items, nil },
 		Numbers: func(_ context.Context, v any) (any, error) { return v.(*patharray.NumbersPayload).Items, nil },
+		Named:   func(_ context.Context, v any) (any, error) { return v.(*patharray.NamedPayload).Items, nil },
 	}
 	mux := goahttp.NewMuxer()
 	server.New(endpoints, mux, goahttp.RequestDecoder, goahttp.ResponseEncoder, nil, nil).Mount(mux)
@@ -137,6 +152,13 @@ func TestArrayPath(t *testing.T) {
 	numbers := []float64{1.5, -2}
 	if got, err := c.Numbers()(context.Background(), &patharray.NumbersPayload{Items: numbers}); err != nil || !reflect.DeepEqual(got, numbers) {
 		t.Errorf("numbers: got %v, want %v (error: %v)", got, numbers, err)
+	}
+	ids := patharray.IDs{1, 2, 3}
+	if got, err := c.Named()(context.Background(), &patharray.NamedPayload{Items: ids}); err != nil || !reflect.DeepEqual(got, ids) {
+		t.Errorf("named: got %v, want %v (error: %v)", got, ids, err)
+	}
+	if got, want := client.ReorderedPathArrayPath2("bob", ids), "/by-name/bob/1,2,3"; got != want {
+		t.Errorf("reordered: got %q, want %q", got, want)
 	}
 }
 

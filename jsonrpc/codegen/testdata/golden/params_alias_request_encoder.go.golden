@@ -3,15 +3,15 @@
 // into the JSON-RPC message.
 func EncodeAliasRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) (string, error) {
 	return func(req *http.Request, v any) (string, error) {
-		p, ok := v.(params.Alias)
+		p, ok := v.(params2.Alias)
 		if !ok {
-			return "", goahttp.ErrInvalidType("params", "alias", "params.Alias", v)
+			return "", goahttp.ErrInvalidType("params", "alias", "params2.Alias", v)
 		}
 		b := p
 		body := &jsonrpc.Request{
 			JSONRPC: "2.0",
 			Method:  "alias",
-			Params:  []params.Alias{b},
+			Params:  []params2.Alias{b},
 		}
 		requestID := uuid.New().String()
 		body.ID = requestID

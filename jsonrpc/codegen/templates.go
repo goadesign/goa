@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"embed"
+	"sync"
 
 	"goa.design/goa/v3/codegen/template"
 )
@@ -47,3 +48,9 @@ var templateFS embed.FS
 
 // jsonrpcTemplates is the shared template reader for the jsonrpc codegen package (package-private).
 var jsonrpcTemplates = &template.TemplateReader{FS: templateFS}
+
+// jsonrpcImportLocals collects fixed names from the headers of the templates
+// that declare them. Import planning reserves these names before freeze.
+var jsonrpcImportLocals = sync.OnceValue(func() map[string][]string {
+	return jsonrpcTemplates.ImportLocals("transport")
+})

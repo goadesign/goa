@@ -1,3 +1,4 @@
+{{/* import locals transport: spayload */ -}}
 {{ comment .Description }}
 func {{ .Declaration.Name }}({{ range .Args }}{{ .Name }} {{ .TypeRef }}, {{ end }}) {{ .ReturnTypeRef }} {
 	{{ .Code }}

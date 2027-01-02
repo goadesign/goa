@@ -1,3 +1,4 @@
+{{/* import locals transport: c */ -}}
 {{- with .Data }}
 	{{- if .ClientBody }}
 			var (

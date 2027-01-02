@@ -20,10 +20,10 @@ type (
 		meta         MetaExpr
 	}
 
-	// payloadDefaultResolver simulates AttributeExpr finalization in RootExpr
-	// WalkSets order so pre-Finalize HTTP validation observes the exact field
-	// defaults that GetDefault returns after Finalize.
-	payloadDefaultResolver struct {
+	// payloadResolver simulates AttributeExpr finalization in RootExpr
+	// WalkSets order so validation can observe effective fields and defaults
+	// before Finalize without modifying the design.
+	payloadResolver struct {
 		finalized           map[*AttributeExpr]bool
 		inheritanceResolved map[*AttributeExpr]bool
 		resolving           map[*AttributeExpr]bool
@@ -117,33 +117,49 @@ func (e *HTTPEndpointExpr) ValidateParams() *eval.ValidationErrors {
 	return verr
 }
 
-// newPayloadDefaultResolver simulates AttributeExpr finalization across the
-// design's types, result types, and methods following RootExpr.WalkSets order
-// without mutating the design AST.
-func newPayloadDefaultResolver(e *HTTPEndpointExpr) *payloadDefaultResolver {
-	r := &payloadDefaultResolver{
-		finalized:           make(map[*AttributeExpr]bool),
-		inheritanceResolved: make(map[*AttributeExpr]bool),
-		resolving:           make(map[*AttributeExpr]bool),
-		objects:             make(map[*Object][]*NamedAttributeExpr),
-		fields:              make(map[*AttributeExpr]*shadowField),
+// resolveMethodPayload observes the effective payload fields and defaults,
+// sharing the analysis when called during a design validation traversal.
+func resolveMethodPayload(m *MethodExpr) *payloadResolver {
+	var design *RootExpr
+	if m.Service != nil {
+		design = m.Service.design
 	}
-	if e.MethodExpr.Service != nil && e.MethodExpr.Service.design != nil {
-		design := e.MethodExpr.Service.design
-		for _, t := range design.Types {
-			r.finalize(t.Attribute())
-		}
-		for _, rt := range design.ResultTypes {
-			r.finalize(rt.Attribute())
-		}
-		for _, svc := range design.Services {
-			for _, m := range svc.Methods {
-				r.finalizeMethod(m)
-			}
+	var resolver *payloadResolver
+	if design != nil {
+		resolver = design.payloadResolution
+	}
+	if resolver == nil {
+		resolver = new(payloadResolver)
+	}
+	if resolver.fields == nil {
+		resolver.initialize(design)
+	}
+	resolver.finalize(m.Payload)
+	return resolver
+}
+
+// initialize simulates finalization of the design types and methods in the
+// same order as RootExpr.WalkSets.
+func (r *payloadResolver) initialize(design *RootExpr) {
+	r.finalized = make(map[*AttributeExpr]bool)
+	r.inheritanceResolved = make(map[*AttributeExpr]bool)
+	r.resolving = make(map[*AttributeExpr]bool)
+	r.objects = make(map[*Object][]*NamedAttributeExpr)
+	r.fields = make(map[*AttributeExpr]*shadowField)
+	if design == nil {
+		return
+	}
+	for _, t := range design.Types {
+		r.finalize(t.Attribute())
+	}
+	for _, rt := range design.ResultTypes {
+		r.finalize(rt.Attribute())
+	}
+	for _, svc := range design.Services {
+		for _, m := range svc.Methods {
+			r.finalizeMethod(m)
 		}
 	}
-	r.finalize(e.MethodExpr.Payload)
-	return r
 }
 
 // transportDefaultAttr pairs the resolved payload field type with any metadata
@@ -181,13 +197,13 @@ func (e *HTTPEndpointExpr) validateMappedDefaults(
 	kind string,
 	mapped *MappedAttributeExpr,
 ) {
-	var resolver *payloadDefaultResolver
+	var resolver *payloadResolver
 	WalkMappedAttr(mapped, func(name, elem string, a *AttributeExpr) error { // nolint: errcheck
 		if a.DefaultValue == nil {
 			return nil
 		}
 		if resolver == nil {
-			resolver = newPayloadDefaultResolver(e)
+			resolver = resolveMethodPayload(e.MethodExpr)
 		}
 		field, payloadDefault, found := resolver.fieldDefault(e.MethodExpr.Payload, name)
 		if !found {
@@ -216,7 +232,7 @@ func (e *HTTPEndpointExpr) validateMappedDefaults(
 
 // fieldDefault returns the resolved field attribute and default value that
 // payload owns under name after simulated finalization, matching GetDefault.
-func (r *payloadDefaultResolver) fieldDefault(
+func (r *payloadResolver) fieldDefault(
 	payload *AttributeExpr,
 	name string,
 ) (*AttributeExpr, any, bool) {
@@ -232,18 +248,23 @@ func (r *payloadDefaultResolver) fieldDefault(
 		Type: sf.typ,
 		Meta: sf.meta,
 	}
-	value := sf.defaultValue
-	if value == nil {
-		if ut, ok := sf.typ.(UserType); ok && !r.isObject(ut) && ut.Attribute() != nil {
-			value = r.fieldFor(ut.Attribute()).defaultValue
-		}
+	return field, r.defaultValue(sf), true
+}
+
+// defaultValue returns the field's default or the default of its named type.
+func (r *payloadResolver) defaultValue(field *shadowField) any {
+	if field.defaultValue != nil {
+		return field.defaultValue
 	}
-	return field, value, true
+	if ut, ok := field.typ.(UserType); ok && !r.isObject(ut) && ut.Attribute() != nil {
+		return r.fieldFor(ut.Attribute()).defaultValue
+	}
+	return nil
 }
 
 // finalizeMethod simulates MethodExpr.Finalize on an earlier method in the
 // design.
-func (r *payloadDefaultResolver) finalizeMethod(m *MethodExpr) {
+func (r *payloadResolver) finalizeMethod(m *MethodExpr) {
 	if m == nil {
 		return
 	}
@@ -256,7 +277,7 @@ func (r *payloadDefaultResolver) finalizeMethod(m *MethodExpr) {
 }
 
 // finalize simulates AttributeExpr.Finalize without mutating AST nodes.
-func (r *payloadDefaultResolver) finalize(a *AttributeExpr) {
+func (r *payloadResolver) finalize(a *AttributeExpr) {
 	if a == nil || a.finalized || r.finalized[a] {
 		return
 	}
@@ -289,7 +310,7 @@ func (r *payloadDefaultResolver) finalize(a *AttributeExpr) {
 
 // resolveInheritance simulates AttributeExpr.resolveInheritance, applying
 // References in their current state before resolving and merging Bases.
-func (r *payloadDefaultResolver) resolveInheritance(a *AttributeExpr) {
+func (r *payloadResolver) resolveInheritance(a *AttributeExpr) {
 	if a == nil || a.finalized || r.finalized[a] || r.inheritanceResolved[a] || r.resolving[a] {
 		return
 	}
@@ -319,7 +340,7 @@ func (r *payloadDefaultResolver) resolveInheritance(a *AttributeExpr) {
 }
 
 // merge simulates AttributeExpr.Merge onto shadow object entries.
-func (r *payloadDefaultResolver) merge(a, other *AttributeExpr) {
+func (r *payloadResolver) merge(a, other *AttributeExpr) {
 	if a == nil || other == nil {
 		return
 	}
@@ -336,7 +357,7 @@ func (r *payloadDefaultResolver) merge(a, other *AttributeExpr) {
 }
 
 // inherit simulates AttributeExpr.Inherit onto shadow fields.
-func (r *payloadDefaultResolver) inherit(a, parent *AttributeExpr) {
+func (r *payloadResolver) inherit(a, parent *AttributeExpr) {
 	if !r.shouldInherit(a, parent) {
 		return
 	}
@@ -348,7 +369,7 @@ func (r *payloadDefaultResolver) inherit(a, parent *AttributeExpr) {
 
 // inheritRecursive copies missing default values and types from matching fields
 // on parent into a's shadow fields.
-func (r *payloadDefaultResolver) inheritRecursive(
+func (r *payloadResolver) inheritRecursive(
 	a, parent *AttributeExpr,
 	seen map[*AttributeExpr]struct{},
 ) {
@@ -387,13 +408,13 @@ func (r *payloadDefaultResolver) inheritRecursive(
 }
 
 // shouldInherit reports whether both attributes are objects in the shadow model.
-func (r *payloadDefaultResolver) shouldInherit(a, parent *AttributeExpr) bool {
+func (r *payloadResolver) shouldInherit(a, parent *AttributeExpr) bool {
 	return a != nil && r.isObject(r.effectiveType(a)) &&
 		parent != nil && r.isObject(r.effectiveType(parent))
 }
 
 // fieldFor returns the mutable shadow record for an AST AttributeExpr.
-func (r *payloadDefaultResolver) fieldFor(a *AttributeExpr) *shadowField {
+func (r *payloadResolver) fieldFor(a *AttributeExpr) *shadowField {
 	if sf, ok := r.fields[a]; ok {
 		return sf
 	}
@@ -407,7 +428,7 @@ func (r *payloadDefaultResolver) fieldFor(a *AttributeExpr) *shadowField {
 }
 
 // effectiveType returns the simulated DataType of a.
-func (r *payloadDefaultResolver) effectiveType(a *AttributeExpr) DataType {
+func (r *payloadResolver) effectiveType(a *AttributeExpr) DataType {
 	if a == nil {
 		return nil
 	}
@@ -415,7 +436,7 @@ func (r *payloadDefaultResolver) effectiveType(a *AttributeExpr) DataType {
 }
 
 // asObject unwraps UserType chains in the shadow model to their underlying Object.
-func (r *payloadDefaultResolver) asObject(dt DataType) *Object {
+func (r *payloadResolver) asObject(dt DataType) *Object {
 	seen := make(map[UserType]struct{})
 	for {
 		switch t := dt.(type) {
@@ -434,12 +455,12 @@ func (r *payloadDefaultResolver) asObject(dt DataType) *Object {
 }
 
 // isObject reports whether dt resolves to an Object in the shadow model.
-func (r *payloadDefaultResolver) isObject(dt DataType) bool {
+func (r *payloadResolver) isObject(dt DataType) bool {
 	return r.asObject(dt) != nil
 }
 
 // objectEntries returns the shadow named-attribute slice for a's Object.
-func (r *payloadDefaultResolver) objectEntries(a *AttributeExpr) []*NamedAttributeExpr {
+func (r *payloadResolver) objectEntries(a *AttributeExpr) []*NamedAttributeExpr {
 	obj := r.asObject(r.effectiveType(a))
 	if obj == nil {
 		return nil
@@ -454,7 +475,7 @@ func (r *payloadDefaultResolver) objectEntries(a *AttributeExpr) []*NamedAttribu
 }
 
 // setObjectEntry replaces or appends name in a's shadow Object slice.
-func (r *payloadDefaultResolver) setObjectEntry(a *AttributeExpr, name string, attr *AttributeExpr) {
+func (r *payloadResolver) setObjectEntry(a *AttributeExpr, name string, attr *AttributeExpr) {
 	obj := r.asObject(r.effectiveType(a))
 	entries := r.objectEntries(a)
 	for i, nat := range entries {

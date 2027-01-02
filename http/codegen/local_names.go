@@ -88,11 +88,25 @@ func localNameAvailable(name string, uses []localNameUse) bool {
 	return true
 }
 
-// scopedElementNames names response elements with a scope shared by the
-// service.
+// scopedElementNames names elements with a scope shared by the service.
 func scopedElementNames(scope *codegen.NameScope) elementNamer {
 	return func(_ httpElementKind, name string) string {
 		return scope.Name(codegen.Goify(name, false))
+	}
+}
+
+// responseElementNames keeps the header and cookie variables in one response
+// clear of the imports used by its decoder, constructor, and stream readers.
+func (sds *ServicesData) responseElementNames(sd *ServiceData, scope *codegen.NameScope, streamFiles ...string) elementNamer {
+	imports := sds.importNames(sd, "client/encode_decode.go")
+	imports = append(imports, sds.importNames(sd, "client/types.go")...)
+	for _, file := range streamFiles {
+		imports = append(imports, sds.importNames(sd, file)...)
+	}
+	use := localNameUse{scope: localname.Scope(imports...), temporaries: []string{"%sRaw"}}
+	base := scopedElementNames(scope)
+	return func(kind httpElementKind, name string) string {
+		return uniqueLocalName(base(kind, name), use)
 	}
 }
 
@@ -210,16 +224,43 @@ func walkRequestElements(e *expr.HTTPEndpointExpr, add func(httpElementKind, str
 	}
 	walk(pathElement, e.PathParams())
 	walk(queryElement, e.QueryParams())
-	if e.MapQueryParams != nil {
-		name, attribute := "query", e.MethodExpr.Payload
-		if *e.MapQueryParams != "" {
-			name = *e.MapQueryParams
-			attribute = attribute.Find(name)
-		}
-		add(queryElement, name, attribute)
-	}
+	walk(queryElement, mapQueryParams(e))
 	walk(headerElement, e.Headers)
 	walk(cookieElement, e.Cookies)
+}
+
+// mapQueryParams returns the map that MapParams reads from the whole query
+// string, in the form used for every other query parameter. The result is empty
+// when the endpoint does not use MapParams. A map that is the whole payload is
+// always required.
+func mapQueryParams(e *expr.HTTPEndpointExpr) *expr.MappedAttributeExpr {
+	if e.MapQueryParams == nil {
+		return expr.NewEmptyMappedAttributeExpr()
+	}
+	payload := e.MethodExpr.Payload
+	name, attribute, required := "query", payload, true
+	if *e.MapQueryParams != "" {
+		name = *e.MapQueryParams
+		attribute = payload.Find(name)
+		required = payload.IsRequired(name)
+	}
+	params := &expr.AttributeExpr{Type: &expr.Object{{Name: name, Attribute: attribute}}}
+	if required {
+		params.Validation = &expr.ValidationExpr{Required: []string{name}}
+	}
+	return expr.NewShallowMappedAttributeExpr(params)
+}
+
+// wholePayloadParam returns the path or query parameter that carries an entire
+// array or map payload, with the Go type used by the request decoder. It
+// returns nil when the endpoint has no such parameter.
+func wholePayloadParam(e *expr.HTTPEndpointExpr) *expr.AttributeExpr {
+	for _, params := range []*expr.MappedAttributeExpr{e.Params, mapQueryParams(e)} {
+		if fields := *expr.AsObject(params.Type); len(fields) > 0 {
+			return WireAttribute(fields[0].Attribute)
+		}
+	}
+	return nil
 }
 
 // elementTemporaries returns the formats of the variables that the request

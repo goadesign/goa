@@ -21,7 +21,8 @@ import (
 // HTTP endpoint request and response headers.
 //
 // To define gRPC response header metadata, Headers must appear in a GRPC
-// response expression.
+// response expression. For gRPC methods that stream requests or results,
+// use Field to send result attributes in the response message instead.
 //
 // Headers accepts one argument which is a function listing the headers.
 //

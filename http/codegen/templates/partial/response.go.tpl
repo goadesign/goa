@@ -1,3 +1,4 @@
+{{/* import locals transport: body enc val */ -}}
 	{{- $servBodyLen := len .ServerBody }}
 	{{- if gt $servBodyLen 0 }}
 	enc := encoder(ctx, w)

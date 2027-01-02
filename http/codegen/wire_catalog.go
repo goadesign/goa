@@ -7,6 +7,7 @@ package codegen
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -103,6 +104,7 @@ type (
 		identity     wireUnionIdentity
 		policy       wireTypePolicy
 		attribute    *expr.AttributeExpr
+		layout       *codegen.GoTypePlan
 		declaration  *codegen.NameDeclaration
 		kind         *codegen.NameDeclaration
 		kindDecls    []*codegen.NameDeclaration
@@ -148,6 +150,7 @@ type (
 	wireValidationRoot struct {
 		attribute *expr.AttributeExpr
 		policy    wireTypePolicy
+		use       wireUnionUse
 	}
 
 	// wireUnionIdentity records which OneOf was written, where HTTP uses it, and
@@ -161,6 +164,7 @@ type (
 	// wireTypeRecord stores one generated type and its optional functions.
 	wireTypeRecord struct {
 		identity         wireTypeIdentity
+		nameOrder        wireNameOrder
 		declaration      *codegen.NameDeclaration
 		validator        *codegen.NameDeclaration
 		nestedValidator  *codegen.NameDeclaration
@@ -192,6 +196,9 @@ type (
 		preferred string
 		attribute *expr.AttributeExpr
 		policy    wireTypePolicy
+		// unionUse is the HTTP body role and response view that name every OneOf
+		// reached from this type. It is empty when the type reaches none.
+		unionUse wireUnionUse
 	}
 
 	// wireTypePolicy records how one copied type represents fields, pointers,
@@ -224,6 +231,14 @@ type (
 		right *expr.AttributeExpr
 	}
 
+	// wireComparison compares the definitions of two HTTP types.
+	wireComparison struct {
+		seen map[wireAttributePair]struct{}
+		// unordered is true after finding a difference that the design gives no
+		// stable way to order, such as two declarations with one ID and name.
+		unordered bool
+	}
+
 	// wireNameOrder contains designed values used to choose stable suffixes when
 	// several declarations ask for the same Go name.
 	wireNameOrder struct {
@@ -235,12 +250,17 @@ type (
 		preferred           string
 		shape               string
 		view                string
+		unionRole           uint8
+		unionView           string
 		request             bool
 		pointer             bool
 		arrayElementPointer bool
 		defaults            bool
 		conversion          string
 		location            codegen.TransformHelperDefinitionLocation
+		// definition is the position of a type among those that match in every
+		// field above but differ in validation, default values, or metadata.
+		definition int
 	}
 
 	// wireAttributeScope chooses the Go type name for each copied HTTP field.
@@ -306,7 +326,7 @@ func (c *wireTypeCatalog) collectWithReleasedNames(attribute *expr.AttributeExpr
 		root = api[0]
 	}
 	use := wireUnionUse{role: role, view: policy.view}
-	record, _ := c.collectRecursive(attribute, role, policy, use, preferred, suffix, root, true, releasedNames, make(map[expr.UserType]struct{}), make(map[expr.UserType]struct{}))
+	record := c.collectRecursive(attribute, role, policy, use, preferred, suffix, root, true, releasedNames, make(map[expr.UserType]struct{}))
 	return record
 }
 
@@ -325,10 +345,10 @@ func (c *wireTypeCatalog) collectChildrenWithReleasedNames(attribute *expr.Attri
 		root = api[0]
 	}
 	if userType, ok := attribute.Type.(expr.UserType); ok {
-		c.collectRecursive(userType.Attribute(), wireAttribute, policy, use, "", suffix, root, false, releasedNames, make(map[expr.UserType]struct{}), make(map[expr.UserType]struct{}))
+		c.collectRecursive(userType.Attribute(), wireAttribute, policy, use, "", suffix, root, false, releasedNames, make(map[expr.UserType]struct{}))
 		return
 	}
-	c.collectRecursive(attribute, wireAttribute, policy, use, "", suffix, root, false, releasedNames, make(map[expr.UserType]struct{}), make(map[expr.UserType]struct{}))
+	c.collectRecursive(attribute, wireAttribute, policy, use, "", suffix, root, false, releasedNames, make(map[expr.UserType]struct{}))
 }
 
 // Declare requests every type and function name this HTTP package can write.
@@ -342,12 +362,13 @@ func (c *wireTypeCatalog) Declare() error {
 		return fmt.Errorf("HTTP type declarations require a generated package")
 	}
 	c.planNestedValidators()
+	c.orderRecords()
 	for _, record := range c.records {
 		record.declaration = codegen.NewPreferredName(
 			codegen.NameType,
 			record.preferredName(),
 			codegen.ExportedName,
-			record.identity.order(wireNameType),
+			record.order(wireNameType),
 		)
 		if err := c.pkg.DeclareName(record.declaration); err != nil {
 			return err
@@ -358,7 +379,7 @@ func (c *wireTypeCatalog) Declare() error {
 				record.declaration,
 				"Validate",
 				"",
-				record.identity.order(wireNameValidator),
+				record.order(wireNameValidator),
 			)
 			if err != nil {
 				return err
@@ -370,7 +391,7 @@ func (c *wireTypeCatalog) Declare() error {
 					record.declaration,
 					"validate",
 					"",
-					record.identity.order(wireNameNestedValidator),
+					record.order(wireNameNestedValidator),
 				)
 				if err != nil {
 					return err
@@ -384,7 +405,7 @@ func (c *wireTypeCatalog) Declare() error {
 				record.declaration,
 				"New",
 				"",
-				record.identity.order(wireNameConstructor),
+				record.order(wireNameConstructor),
 			)
 			if err != nil {
 				return err
@@ -445,17 +466,35 @@ func (c *wireTypeCatalog) Declare() error {
 			union.storageNames[index] = storageNames.Unique(codegen.Goify(branch.Name, false))
 		}
 	}
+	for _, union := range c.unions {
+		policy := union.policy
+		policy.view = ""
+		scope := &wireAttributeScope{catalog: c, policy: policy, use: union.identity.owner.use}
+		layout, err := scope.planGoType(union.attribute, wireGoLayoutPolicy(policy), true)
+		if err != nil {
+			return err
+		}
+		union.layout = layout
+	}
 	// Collect each helper with its actual Go types before sharing declarations.
 	// The complete name order selects the same occurrence after grouping.
 	registry := codegen.NewTransformHelperRegistry()
 	records := make(map[wireNameOrder]*wireTransformHelperRecord)
 	for _, transform := range c.transforms {
-		helpers := transform.plan.Helpers()
+		plan, err := codegen.NewTransformPlanWithLayouts(transform.source, transform.target, "",
+			func() (*codegen.GoTypePlan, *codegen.GoTypePlan, error) {
+				if err := c.planTransformLayouts(transform); err != nil {
+					return nil, nil, err
+				}
+				return transform.sourceLayout, transform.targetLayout, nil
+			})
+		if err != nil {
+			return err
+		}
+		transform.plan = plan
+		helpers := plan.Helpers()
 		if len(helpers) == 0 {
 			continue
-		}
-		if err := c.planTransformLayouts(transform); err != nil {
-			return err
 		}
 		orders := make(map[codegen.TransformHelperDefinitionLocation]wireNameOrder, len(helpers))
 		for _, helper := range helpers {
@@ -516,17 +555,21 @@ func (c *wireTypeCatalog) Declare() error {
 }
 
 // collectTransform records one request or response conversion before Goa
-// chooses the names of any extra conversion functions. The returned handle
-// selects this record when the caller later writes the conversion.
+// chooses the names of any extra conversion functions. Declare plans it once
+// the Go types on both sides are known. The returned handle selects this record
+// when the caller later writes the conversion.
 func (c *wireTypeCatalog) collectTransform(source, target *expr.AttributeExpr, prefix, owner string, layout wireTransformLayout) wireTransformHandle {
 	if c.declared {
 		panic("cannot collect an HTTP conversion after package declarations are submitted")
 	}
-	source = expr.DupAtt(source)
-	target = expr.DupAtt(target)
-	plan, err := codegen.NewTransformPlan(source, target, "", nil)
-	if err != nil {
-		panic(err)
+	// Retained service layouts use the authored graph, including shared
+	// inherited fields reached through recursive types.
+	if layout.wireSide == wireTransformSource {
+		source = expr.DupAtt(source)
+		target = expr.NewAttributeGraphCopier().Copy(target)
+	} else {
+		source = expr.NewAttributeGraphCopier().Copy(source)
+		target = expr.DupAtt(target)
 	}
 	record := &wireTransformRecord{
 		source: source,
@@ -534,7 +577,6 @@ func (c *wireTypeCatalog) collectTransform(source, target *expr.AttributeExpr, p
 		prefix: prefix,
 		owner:  owner,
 		layout: layout,
-		plan:   plan,
 	}
 	c.transforms = append(c.transforms, record)
 	return wireTransformHandle{catalog: c, record: record}
@@ -554,7 +596,7 @@ func (c *wireTypeCatalog) planTransformLayouts(transform *wireTransformRecord) e
 	policy := transform.layout.wirePolicy
 	scope := &wireAttributeScope{catalog: c, policy: policy, use: transform.layout.wireUse}
 	if userType, ok := wireAttribute.Type.(expr.UserType); ok {
-		scope.viewRoot = c.find(newWireTypeIdentity(wireAttribute, scope.use.role, policy, wireTypePreferredName(userType, policy)))
+		scope.viewRoot = c.find(newWireTypeIdentity(wireAttribute, scope.use.role, policy, scope.use, wireTypePreferredName(userType, policy)))
 	}
 	wireLayout, err := scope.planGoType(wireAttribute, wireGoLayoutPolicy(policy), false)
 	if err != nil {
@@ -576,11 +618,11 @@ func (c *wireTypeCatalog) transformHelperIdentity(transform *wireTransformRecord
 	if err != nil {
 		return wireTransformHelperIdentity{}, err
 	}
-	source, err := c.transformTypeIdentity(helper.Source, sourceWire, transform.layout.wirePolicy, transform.layout.servicePointer, transform.layout.servicePackage, sourceLayout)
+	source, err := c.transformTypeIdentity(helper.Source, sourceWire, transform.layout, sourceLayout)
 	if err != nil {
 		return wireTransformHelperIdentity{}, err
 	}
-	target, err := c.transformTypeIdentity(helper.Target, targetWire, transform.layout.wirePolicy, transform.layout.servicePointer, transform.layout.servicePackage, targetLayout)
+	target, err := c.transformTypeIdentity(helper.Target, targetWire, transform.layout, targetLayout)
 	if err != nil {
 		return wireTransformHelperIdentity{}, err
 	}
@@ -592,12 +634,13 @@ func (c *wireTypeCatalog) transformHelperIdentity(transform *wireTransformRecord
 
 // transformTypeIdentity returns the declaration and field rules that determine
 // a generated conversion function's parameter or result type.
-func (c *wireTypeCatalog) transformTypeIdentity(attribute *expr.AttributeExpr, wire bool, policy wireTypePolicy, servicePointer bool, servicePackage codegen.ImportSpec, planned *codegen.GoTypePlan) (wireTransformTypeIdentity, error) {
+func (c *wireTypeCatalog) transformTypeIdentity(attribute *expr.AttributeExpr, wire bool, layout wireTransformLayout, planned *codegen.GoTypePlan) (wireTransformTypeIdentity, error) {
 	userType, ok := attribute.Type.(expr.UserType)
 	if !ok {
 		return wireTransformTypeIdentity{}, fmt.Errorf("HTTP conversion function type %q is not named", attribute.Type.Name())
 	}
 	if !wire {
+		servicePackage := layout.servicePackage
 		if servicePackage.Path != planned.Owner() {
 			servicePackage = codegen.ImportSpec{
 				Path: planned.Owner(),
@@ -612,15 +655,16 @@ func (c *wireTypeCatalog) transformTypeIdentity(attribute *expr.AttributeExpr, w
 			attribute:      attribute,
 			servicePackage: servicePackage,
 			layout: codegen.GoLayoutPolicy{
-				Pointer:    servicePointer,
+				Pointer:    layout.servicePointer,
 				UseDefault: true,
 				SumType:    true,
 			},
 		}, nil
 	}
+	policy := layout.wirePolicy
 	policy.view = ""
 	preferred := wireTypePreferredName(userType, policy)
-	record := c.find(newWireTypeIdentity(attribute, wireAttribute, policy, preferred))
+	record := c.find(newWireTypeIdentity(attribute, wireAttribute, policy, layout.wireUse, preferred))
 	if record == nil {
 		return wireTransformTypeIdentity{}, fmt.Errorf("HTTP conversion function type %q was not recorded", preferred)
 	}
@@ -703,18 +747,21 @@ func (c *wireTypeCatalog) declareTransformHelper(helper *wireTransformHelperReco
 // function's parameter or result type.
 func (i wireTransformTypeIdentity) orderKey() string {
 	if i.wire != nil {
-		order := i.wire.identity.order(wireNameType)
+		order := i.wire.order(wireNameType)
 		return fmt.Sprintf(
-			"wire:%q:%d:%q:%q:%q:%t:%t:%t:%t",
+			"wire:%q:%d:%q:%q:%q:%d:%q:%t:%t:%t:%t:%d",
 			order.source,
 			order.role,
 			order.preferred,
 			order.shape,
 			order.view,
+			order.unionRole,
+			order.unionView,
 			order.request,
 			order.pointer,
 			order.arrayElementPointer,
 			order.defaults,
+			order.definition,
 		)
 	}
 	return fmt.Sprintf(
@@ -1058,11 +1105,7 @@ func (c *wireTypeCatalog) Link() {
 	}
 	for _, record := range c.records {
 		record.name = record.declaration.Name()
-		use := wireUnionUse{
-			role: record.identity.role,
-			view: record.identity.policy.view,
-		}
-		resolver := c.rootResolver(c.scope, record.identity.policy, use, record)
+		resolver := c.rootResolver(c.scope, record.identity.policy, record.identity.unionUse, record)
 		layout, err := resolver.(*wireAttributeScope).goTypeLayout(
 			record.identity.attribute,
 			wireGoLayoutPolicy(record.identity.policy),
@@ -1074,10 +1117,7 @@ func (c *wireTypeCatalog) Link() {
 		record.ref = layout.Ref()
 	}
 	for _, union := range c.unions {
-		actual := union.attribute.Type.(*expr.Union)
-		policy := union.policy
-		policy.view = ""
-		union.data = buildHTTPUnionTypeData(actual, c.resolverForUse(c.scope, policy, union.identity.owner.use), union)
+		union.data = buildHTTPUnionTypeData(union, c.pkg)
 	}
 	c.linked = true
 }
@@ -1107,11 +1147,11 @@ func wireGoLayoutPolicy(policy wireTypePolicy) codegen.GoLayoutPolicy {
 
 // lookup returns the chosen Go names for an equivalent copied type. It panics
 // when the type was not recorded before names were assigned.
-func (c *wireTypeCatalog) lookup(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, preferred string) *wireTypeRecord {
+func (c *wireTypeCatalog) lookup(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, preferred string) *wireTypeRecord {
 	if !c.linked {
 		panic("cannot resolve an HTTP type before its generated package freezes")
 	}
-	identity := newWireTypeIdentity(attribute, role, policy, preferred)
+	identity := newWireTypeIdentity(attribute, role, policy, use, preferred)
 	record := c.find(identity)
 	if record != nil {
 		c.bindOccurrence(attribute, record)
@@ -1123,7 +1163,7 @@ func (c *wireTypeCatalog) lookup(attribute *expr.AttributeExpr, role wireTypeRol
 // lookupUser returns the generated name information for a named design type.
 // It returns nil for inline and primitive values because they define no named
 // type at the top level.
-func (c *wireTypeCatalog) lookupUser(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy) *wireTypeRecord {
+func (c *wireTypeCatalog) lookupUser(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse) *wireTypeRecord {
 	if attribute.Type == expr.Empty {
 		return nil
 	}
@@ -1131,7 +1171,7 @@ func (c *wireTypeCatalog) lookupUser(attribute *expr.AttributeExpr, role wireTyp
 	if !ok {
 		return nil
 	}
-	return c.lookup(attribute, role, policy, wireTypePreferredName(userType, policy))
+	return c.lookup(attribute, role, policy, use, wireTypePreferredName(userType, policy))
 }
 
 // applyNames associates every copied nested attribute with the Go type name
@@ -1141,23 +1181,22 @@ func (c *wireTypeCatalog) applyNames(attribute *expr.AttributeExpr, role wireTyp
 	c.applyNamesRecursive(attribute, role, policy, use, make(map[expr.UserType]struct{}))
 }
 
-// applyNamesRecursive follows each named field once, including fields that
-// refer back to an outer type.
-func (c *wireTypeCatalog) applyNamesRecursive(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, seen map[expr.UserType]struct{}) {
+// applyNamesRecursive names every field but enters each copied type once.
+// Copies of one designed type are entered separately because their fields may
+// differ.
+func (c *wireTypeCatalog) applyNamesRecursive(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, visited map[expr.UserType]struct{}) {
 	if attribute.Type == expr.Empty {
 		return
 	}
 	if userType, ok := attribute.Type.(expr.UserType); ok {
-		c.lookupUser(attribute, role, policy)
-		origin := userType.Origin()
-		if _, ok := seen[origin]; ok {
+		c.lookupUser(attribute, role, policy, use)
+		if _, ok := visited[userType]; ok {
 			return
 		}
-		seen[origin] = struct{}{}
+		visited[userType] = struct{}{}
 		nestedPolicy := policy
 		nestedPolicy.view = ""
-		c.applyNamesRecursive(userType.Attribute(), wireAttribute, nestedPolicy, use, seen)
-		delete(seen, origin)
+		c.applyNamesRecursive(userType.Attribute(), wireAttribute, nestedPolicy, use, visited)
 		return
 	}
 	nestedPolicy := policy
@@ -1165,13 +1204,13 @@ func (c *wireTypeCatalog) applyNamesRecursive(attribute *expr.AttributeExpr, rol
 	switch actual := attribute.Type.(type) {
 	case *expr.Object:
 		for _, named := range *actual {
-			c.applyNamesRecursive(named.Attribute, wireAttribute, nestedPolicy, use, seen)
+			c.applyNamesRecursive(named.Attribute, wireAttribute, nestedPolicy, use, visited)
 		}
 	case *expr.Array:
-		c.applyNamesRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, seen)
+		c.applyNamesRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, visited)
 	case *expr.Map:
-		c.applyNamesRecursive(actual.KeyType, wireAttribute, nestedPolicy, use, seen)
-		c.applyNamesRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, seen)
+		c.applyNamesRecursive(actual.KeyType, wireAttribute, nestedPolicy, use, visited)
+		c.applyNamesRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, visited)
 	case *expr.Union:
 		if record := c.unionBindings[wireUnionBinding{union: actual, use: use}]; record != nil {
 			c.applyUnionRecord(attribute, record)
@@ -1316,23 +1355,20 @@ func (r *wireTypeRecord) errorDescription() string {
 	return description.String()
 }
 
-// collectRecursive records named types and stops when a type refers back to one
-// it is already reading. Released names are kept separately from current type
-// identity so several old declarations can share one current declaration.
-// Each occurrence still records its name and validation requirements. After an
-// exact copied definition's children have been collected, later references in
-// this walk reuse that work. Separate copies with the same origin are visited
-// independently because they may contain different fields or authored unions.
-// The boolean result is false when an active ancestor stopped any descendants;
-// that definition must be visited again if it occurs outside that ancestor.
-func (c *wireTypeCatalog) collectRecursive(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, preferred, releasedSuffix, api string, root bool, releasedNames map[expr.UserType]string, seen, completed map[expr.UserType]struct{}) (*wireTypeRecord, bool) {
+// collectRecursive records every named type below attribute. Released names are
+// kept separately from current type identity so several old declarations can
+// share one current declaration. Each field records its name and validation
+// requirements, but the walk enters each copied type once. Copies of one
+// designed type are entered separately because they may contain different
+// fields or authored unions.
+func (c *wireTypeCatalog) collectRecursive(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, preferred, releasedSuffix, api string, root bool, releasedNames map[expr.UserType]string, visited map[expr.UserType]struct{}) *wireTypeRecord {
 	if attribute.Type == expr.Empty {
-		return nil, true
+		return nil
 	}
 	var record *wireTypeRecord
 	if userType, ok := attribute.Type.(expr.UserType); ok {
 		preferred = wireTypePreferredName(userType, policy)
-		identity := newWireTypeIdentity(attribute, role, policy, preferred)
+		identity := newWireTypeIdentity(attribute, role, policy, use, preferred)
 		identity.api = api
 		record = c.findOrAppend(identity)
 		released := preferred
@@ -1342,50 +1378,37 @@ func (c *wireTypeCatalog) collectRecursive(attribute *expr.AttributeExpr, role w
 			released += releasedSuffix
 		}
 		record.addReleasedName(released)
-		origin := userType.Origin()
-		if _, ok := seen[origin]; ok {
-			return record, false
+		if _, ok := visited[userType]; ok {
+			return record
 		}
-		if _, ok := completed[userType]; ok {
-			return record, true
-		}
-		seen[origin] = struct{}{}
+		visited[userType] = struct{}{}
 		nestedPolicy := policy
 		nestedPolicy.view = ""
-		_, visitedAll := c.collectRecursive(userType.Attribute(), wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-		delete(seen, origin)
-		if visitedAll {
-			completed[userType] = struct{}{}
-		}
-		return record, visitedAll
+		c.collectRecursive(userType.Attribute(), wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
+		return record
 	}
 	if preferred != "" {
-		identity := newWireTypeIdentity(attribute, role, policy, preferred)
+		identity := newWireTypeIdentity(attribute, role, policy, use, preferred)
 		identity.api = api
 		record = c.findOrAppend(identity)
 		record.addReleasedName(preferred)
 	}
-	visitedAll := true
 	switch actual := attribute.Type.(type) {
 	case *expr.Object:
 		nestedPolicy := policy
 		nestedPolicy.view = ""
 		for _, named := range sortedWireAttributes(*actual) {
-			_, visited := c.collectRecursive(named.Attribute, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-			visitedAll = visitedAll && visited
+			c.collectRecursive(named.Attribute, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
 		}
 	case *expr.Array:
 		nestedPolicy := policy
 		nestedPolicy.view = ""
-		_, visited := c.collectRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-		visitedAll = visitedAll && visited
+		c.collectRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
 	case *expr.Map:
 		nestedPolicy := policy
 		nestedPolicy.view = ""
-		_, visited := c.collectRecursive(actual.KeyType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-		visitedAll = visitedAll && visited
-		_, visited = c.collectRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-		visitedAll = visitedAll && visited
+		c.collectRecursive(actual.KeyType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
+		c.collectRecursive(actual.ElemType, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
 	case *expr.Union:
 		nestedPolicy := policy
 		nestedPolicy.view = ""
@@ -1396,11 +1419,10 @@ func (c *wireTypeCatalog) collectRecursive(attribute *expr.AttributeExpr, role w
 			policy:    policy,
 		})
 		for _, named := range actual.Values {
-			_, visited := c.collectRecursive(named.Attribute, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, seen, completed)
-			visitedAll = visitedAll && visited
+			c.collectRecursive(named.Attribute, wireAttribute, nestedPolicy, use, "", releasedSuffix, api, false, releasedNames, visited)
 		}
 	}
-	return record, visitedAll
+	return record
 }
 
 // addReleasedName records one spelling used before HTTP types were retained.
@@ -1421,6 +1443,32 @@ func (r *wireTypeRecord) preferredName() string {
 	return r.identity.preferred
 }
 
+// orderRecords decides which record comes first when several ask for the same
+// Go name. Records that match in every designed name and shape are ordered by
+// their complete definitions.
+func (c *wireTypeCatalog) orderRecords() {
+	groups := make(map[wireNameOrder][]*wireTypeRecord)
+	for _, record := range c.records {
+		record.nameOrder = record.identity.nameOrder()
+		groups[record.nameOrder] = append(groups[record.nameOrder], record)
+	}
+	for _, group := range groups {
+		compare := func(left, right *wireTypeRecord) int {
+			order, _ := compareWireDefinitions(left.identity, right.identity)
+			return order
+		}
+		slices.SortFunc(group, compare)
+		for index, record := range group[1:] {
+			// Records without a stable order keep one position so declaring
+			// their names reports the conflict.
+			record.nameOrder.definition = group[index].nameOrder.definition
+			if compare(group[index], record) != 0 {
+				record.nameOrder.definition++
+			}
+		}
+	}
+}
+
 // findOrAppend reuses a record with the same generated type definition or adds
 // a new record.
 func (c *wireTypeCatalog) findOrAppend(identity wireTypeIdentity) *wireTypeRecord {
@@ -1438,10 +1486,11 @@ func (c *wireTypeCatalog) findOrAppend(identity wireTypeIdentity) *wireTypeRecor
 
 // addValidationRoot records an inline HTTP value whose generated decoder or
 // constructor runs validation.
-func (c *wireTypeCatalog) addValidationRoot(attribute *expr.AttributeExpr, policy wireTypePolicy) {
+func (c *wireTypeCatalog) addValidationRoot(attribute *expr.AttributeExpr, policy wireTypePolicy, use wireUnionUse) {
 	c.validationRoots = append(c.validationRoots, wireValidationRoot{
 		attribute: expr.DupAtt(attribute),
 		policy:    policy,
+		use:       use,
 	})
 }
 
@@ -1453,31 +1502,31 @@ func (c *wireTypeCatalog) planNestedValidators() {
 	}
 	for _, record := range c.records {
 		if record.needsValidator {
-			c.markNestedValidatorCalls(record.identity.attribute, record.identity.policy)
+			c.markNestedValidatorCalls(record.identity.attribute, record.identity.policy, record.identity.unionUse)
 		}
 	}
 	for _, root := range c.validationRoots {
-		c.markNestedValidatorCalls(root.attribute, root.policy)
+		c.markNestedValidatorCalls(root.attribute, root.policy, root.use)
 	}
 }
 
 // markNestedValidatorCalls follows inline validation until it reaches a named
 // type. A named type gets one private helper because the caller supplies its
 // complete error path.
-func (c *wireTypeCatalog) markNestedValidatorCalls(attribute *expr.AttributeExpr, policy wireTypePolicy) {
+func (c *wireTypeCatalog) markNestedValidatorCalls(attribute *expr.AttributeExpr, policy wireTypePolicy, use wireUnionUse) {
 	if userType, ok := attribute.Type.(expr.UserType); ok && !expr.IsAlias(userType) {
 		attribute = userType.Attribute()
 	}
 	policy.view = ""
-	c.markInlineValidationCalls(attribute, policy, policy.pointer)
+	c.markInlineValidationCalls(attribute, policy, use, policy.pointer)
 }
 
 // markInlineValidationCalls records named calls inside one generated
 // validation body. Anonymous values and aliases remain inside their caller.
-func (c *wireTypeCatalog) markInlineValidationCalls(attribute *expr.AttributeExpr, policy wireTypePolicy, pointer bool) {
+func (c *wireTypeCatalog) markInlineValidationCalls(attribute *expr.AttributeExpr, policy wireTypePolicy, use wireUnionUse, pointer bool) {
 	if userType, ok := attribute.Type.(expr.UserType); ok {
 		if expr.IsAlias(userType) {
-			c.markInlineValidationCalls(userType.Attribute(), policy, pointer)
+			c.markInlineValidationCalls(userType.Attribute(), policy, use, pointer)
 			return
 		}
 		layout := codegen.GoLayoutPolicy{
@@ -1491,7 +1540,7 @@ func (c *wireTypeCatalog) markInlineValidationCalls(attribute *expr.AttributeExp
 			return
 		}
 		preferred := wireTypePreferredName(userType, policy)
-		record := c.find(newWireTypeIdentity(attribute, wireAttribute, policy, preferred))
+		record := c.find(newWireTypeIdentity(attribute, wireAttribute, policy, use, preferred))
 		if record == nil {
 			panic(fmt.Sprintf("HTTP nested validator for %q was not collected", preferred))
 		}
@@ -1505,21 +1554,21 @@ func (c *wireTypeCatalog) markInlineValidationCalls(attribute *expr.AttributeExp
 	switch actual := attribute.Type.(type) {
 	case *expr.Object:
 		for _, field := range *actual {
-			c.markInlineValidationCalls(field.Attribute, policy, pointer)
+			c.markInlineValidationCalls(field.Attribute, policy, use, pointer)
 		}
 	case *expr.Array:
-		c.markInlineValidationCalls(actual.ElemType, policy, pointer)
+		c.markInlineValidationCalls(actual.ElemType, policy, use, pointer)
 	case *expr.Map:
-		c.markInlineValidationCalls(actual.KeyType, policy, false)
+		c.markInlineValidationCalls(actual.KeyType, policy, use, false)
 		valuePointer := pointer
 		if expr.IsPrimitive(actual.ElemType.Type) {
 			valuePointer = false
 		}
-		c.markInlineValidationCalls(actual.ElemType, policy, valuePointer)
+		c.markInlineValidationCalls(actual.ElemType, policy, use, valuePointer)
 	case *expr.Union:
 		for _, branch := range actual.Values {
 			branchPointer := pointer && expr.IsObject(branch.Attribute.Type)
-			c.markInlineValidationCalls(branch.Attribute, policy, branchPointer)
+			c.markInlineValidationCalls(branch.Attribute, policy, use, branchPointer)
 		}
 	}
 }
@@ -1544,19 +1593,19 @@ func (c *wireTypeCatalog) unionIdentity(attribute *expr.AttributeExpr, use wireU
 			use:      use,
 		},
 	}
-	c.collectUnionDeclarations(attribute, role, policy, &identity.declarations)
+	c.collectUnionDeclarations(attribute, role, policy, use, &identity.declarations)
 	return identity
 }
 
 // collectUnionDeclarations records the named types referenced by each branch.
 // Named definitions own their fields and are collected separately.
-func (c *wireTypeCatalog) collectUnionDeclarations(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, declarations *[]*wireTypeRecord) {
+func (c *wireTypeCatalog) collectUnionDeclarations(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, declarations *[]*wireTypeRecord) {
 	if attribute.Type == expr.Empty {
 		return
 	}
 	if userType, ok := attribute.Type.(expr.UserType); ok {
 		preferred := wireTypePreferredName(userType, policy)
-		record := c.find(newWireTypeIdentity(attribute, role, policy, preferred))
+		record := c.find(newWireTypeIdentity(attribute, role, policy, use, preferred))
 		if record == nil {
 			panic(fmt.Sprintf("HTTP union branch type %q was not submitted before package names were assigned", preferred))
 		}
@@ -1568,16 +1617,16 @@ func (c *wireTypeCatalog) collectUnionDeclarations(attribute *expr.AttributeExpr
 	switch actual := attribute.Type.(type) {
 	case *expr.Object:
 		for _, named := range *actual {
-			c.collectUnionDeclarations(named.Attribute, wireAttribute, nestedPolicy, declarations)
+			c.collectUnionDeclarations(named.Attribute, wireAttribute, nestedPolicy, use, declarations)
 		}
 	case *expr.Array:
-		c.collectUnionDeclarations(actual.ElemType, wireAttribute, nestedPolicy, declarations)
+		c.collectUnionDeclarations(actual.ElemType, wireAttribute, nestedPolicy, use, declarations)
 	case *expr.Map:
-		c.collectUnionDeclarations(actual.KeyType, wireAttribute, nestedPolicy, declarations)
-		c.collectUnionDeclarations(actual.ElemType, wireAttribute, nestedPolicy, declarations)
+		c.collectUnionDeclarations(actual.KeyType, wireAttribute, nestedPolicy, use, declarations)
+		c.collectUnionDeclarations(actual.ElemType, wireAttribute, nestedPolicy, use, declarations)
 	case *expr.Union:
 		for _, named := range actual.Values {
-			c.collectUnionDeclarations(named.Attribute, wireAttribute, nestedPolicy, declarations)
+			c.collectUnionDeclarations(named.Attribute, wireAttribute, nestedPolicy, use, declarations)
 		}
 	}
 }
@@ -1662,27 +1711,26 @@ func (c *wireTypeCatalog) bindOccurrence(attribute *expr.AttributeExpr, record *
 }
 
 // applyReleasedNames gives a copied composite body the public nested type
-// names used to build its released constructor name.
-func (c *wireTypeCatalog) applyReleasedNames(attribute *expr.AttributeExpr, policy wireTypePolicy, seen map[expr.UserType]struct{}) {
+// names used to build its released constructor name. It enters each copied type
+// once.
+func (c *wireTypeCatalog) applyReleasedNames(attribute *expr.AttributeExpr, policy wireTypePolicy, use wireUnionUse, visited map[expr.UserType]struct{}) {
 	if attribute.Type == expr.Empty {
 		return
 	}
 	if userType, ok := attribute.Type.(expr.UserType); ok {
 		preferred := wireTypePreferredName(userType, policy)
-		record := c.find(newWireTypeIdentity(attribute, wireAttribute, policy, preferred))
+		record := c.find(newWireTypeIdentity(attribute, wireAttribute, policy, use, preferred))
 		if record == nil {
 			panic(fmt.Sprintf("HTTP type %q was not submitted before its constructor name was built", preferred))
 		}
 		userType.Attribute().AddMeta("struct:type:name", record.preferredName())
-		origin := userType.Origin()
-		if _, ok := seen[origin]; ok {
+		if _, ok := visited[userType]; ok {
 			return
 		}
-		seen[origin] = struct{}{}
+		visited[userType] = struct{}{}
 		nestedPolicy := policy
 		nestedPolicy.view = ""
-		c.applyReleasedNames(userType.Attribute(), nestedPolicy, seen)
-		delete(seen, origin)
+		c.applyReleasedNames(userType.Attribute(), nestedPolicy, use, visited)
 		return
 	}
 	nestedPolicy := policy
@@ -1690,33 +1738,33 @@ func (c *wireTypeCatalog) applyReleasedNames(attribute *expr.AttributeExpr, poli
 	switch actual := attribute.Type.(type) {
 	case *expr.Object:
 		for _, named := range *actual {
-			c.applyReleasedNames(named.Attribute, nestedPolicy, seen)
+			c.applyReleasedNames(named.Attribute, nestedPolicy, use, visited)
 		}
 	case *expr.Array:
-		c.applyReleasedNames(actual.ElemType, nestedPolicy, seen)
+		c.applyReleasedNames(actual.ElemType, nestedPolicy, use, visited)
 	case *expr.Map:
-		c.applyReleasedNames(actual.KeyType, nestedPolicy, seen)
-		c.applyReleasedNames(actual.ElemType, nestedPolicy, seen)
+		c.applyReleasedNames(actual.KeyType, nestedPolicy, use, visited)
+		c.applyReleasedNames(actual.ElemType, nestedPolicy, use, visited)
 	case *expr.Union:
 		for _, named := range actual.Values {
-			c.applyReleasedNames(named.Attribute, nestedPolicy, seen)
+			c.applyReleasedNames(named.Attribute, nestedPolicy, use, visited)
 		}
 	}
 }
 
 // releasedCompositeName returns the old public name for an array or map after
 // applying its nested public type names.
-func (c *wireTypeCatalog) releasedCompositeName(body *expr.AttributeExpr, policy wireTypePolicy) string {
+func (c *wireTypeCatalog) releasedCompositeName(body *expr.AttributeExpr, policy wireTypePolicy, use wireUnionUse) string {
 	body = expr.DupAtt(body)
-	c.applyReleasedNames(body, policy, make(map[expr.UserType]struct{}))
+	c.applyReleasedNames(body, policy, use, make(map[expr.UserType]struct{}))
 	name := codegen.NewAttributeScope(codegen.NewNameScope()).Name(body, "", policy.pointer, policy.useDefault)
 	return codegen.Goify(name, true)
 }
 
 // releasedCompositeConstructorName returns the old public constructor name for
 // an array or map body.
-func (c *wireTypeCatalog) releasedCompositeConstructorName(body *expr.AttributeExpr, policy wireTypePolicy) string {
-	return "New" + c.releasedCompositeName(body, policy)
+func (c *wireTypeCatalog) releasedCompositeConstructorName(body *expr.AttributeExpr, policy wireTypePolicy, use wireUnionUse) string {
+	return "New" + c.releasedCompositeName(body, policy, use)
 }
 
 // Name returns the type name selected for this HTTP attribute copy.
@@ -1840,7 +1888,7 @@ func (s *wireAttributeScope) Enter(attribute *expr.AttributeExpr) codegen.Attrib
 	viewRoot := s.viewRoot
 	if policy.view != "" && (s.viewRoot == nil || !wireTypeIdentitiesEqual(
 		s.viewRoot.identity,
-		newWireTypeIdentity(attribute, s.viewRoot.identity.role, policy, s.viewRoot.identity.preferred),
+		newWireTypeIdentity(attribute, s.viewRoot.identity.role, policy, s.use, s.viewRoot.identity.preferred),
 	)) {
 		policy.view = ""
 		viewRoot = nil
@@ -1884,12 +1932,12 @@ func (s *wireAttributeScope) record(attribute *expr.AttributeExpr) *wireTypeReco
 	}
 	preferred := wireTypePreferredName(userType, s.policy)
 	if s.viewRoot != nil {
-		identity := newWireTypeIdentity(attribute, s.viewRoot.identity.role, s.policy, s.viewRoot.identity.preferred)
+		identity := newWireTypeIdentity(attribute, s.viewRoot.identity.role, s.policy, s.use, s.viewRoot.identity.preferred)
 		if wireTypeIdentitiesEqual(s.viewRoot.identity, identity) {
 			return s.viewRoot
 		}
 	}
-	identity := newWireTypeIdentity(attribute, wireAttribute, s.policy, preferred)
+	identity := newWireTypeIdentity(attribute, wireAttribute, s.policy, s.use, preferred)
 	if record := s.catalog.bindings[attribute]; record != nil && wireTypeIdentitiesEqual(record.identity, identity) {
 		return record
 	}
@@ -1942,7 +1990,7 @@ func (c *wireTypeCatalog) findUnionOwner(owner wireUnionOwner) *wireUnionRecord 
 // wireUnionIdentitiesEqual reports whether two copies come from the same OneOf,
 // serve the same HTTP use, and emit the same branch declarations.
 func wireUnionIdentitiesEqual(left, right wireUnionIdentity) bool {
-	return left.declaration == right.declaration && left.owner.use == right.owner.use && slices.Equal(left.declarations, right.declarations)
+	return left.declaration == right.declaration && left.owner == right.owner && slices.Equal(left.declarations, right.declarations)
 }
 
 // nameFor returns the exact public name for one union in this HTTP body role.
@@ -2008,8 +2056,9 @@ func validateHTTPUnionBranchGoNames(union *expr.Union) error {
 }
 
 // newWireTypeIdentity records the designed value and the rules that determine
-// its generated Go type.
-func newWireTypeIdentity(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, preferred string) wireTypeIdentity {
+// its generated Go type. use names every OneOf the value reaches, so it changes
+// the definition of a value that reaches one and is ignored for any other.
+func newWireTypeIdentity(attribute *expr.AttributeExpr, role wireTypeRole, policy wireTypePolicy, use wireUnionUse, preferred string) wireTypeIdentity {
 	identity := wireTypeIdentity{role: role, preferred: preferred, attribute: expr.DupAtt(attribute), policy: policy}
 	if userType, ok := attribute.Type.(expr.UserType); ok {
 		if resultType, ok := userType.(*expr.ResultTypeExpr); ok {
@@ -2020,6 +2069,9 @@ func newWireTypeIdentity(attribute *expr.AttributeExpr, role wireTypeRole, polic
 			identity.sourceID = userType.Origin().ID()
 			identity.role = 0
 		}
+	}
+	if attributeContainsUnion(attribute, make(map[expr.UserType]struct{})) {
+		identity.unionUse = use
 	}
 	return identity
 }
@@ -2060,37 +2112,59 @@ func releasedWireTypeSuffix(attribute *expr.AttributeExpr, role wireTypeRole) st
 
 // wireTypeIdentitiesEqual reports whether two records produce the same Go type.
 func wireTypeIdentitiesEqual(left, right wireTypeIdentity) bool {
-	if left.sourceID != right.sourceID || left.resultID != right.resultID || left.role != right.role || left.preferred != right.preferred || !wireTypePoliciesEqual(left.policy, right.policy) {
+	if left.sourceID != right.sourceID || left.resultID != right.resultID || left.role != right.role || left.preferred != right.preferred || left.unionUse != right.unionUse || !wireTypePoliciesEqual(left.policy, right.policy) {
 		return false
 	}
-	if left.sourceID != "" {
-		leftType := left.attribute.Type.(expr.UserType)
-		rightType := right.attribute.Type.(expr.UserType)
-		return wireAttributesEqual(leftType.Attribute(), rightType.Attribute(), make(map[wireAttributePair]struct{}))
-	}
-	if leftType, ok := left.attribute.Type.(expr.UserType); ok {
-		rightType, ok := right.attribute.Type.(expr.UserType)
-		return ok && wireAttributesEqual(leftType.Attribute(), rightType.Attribute(), make(map[wireAttributePair]struct{}))
-	}
-	return wireAttributesEqual(left.attribute, right.attribute, make(map[wireAttributePair]struct{}))
+	_, same := compareWireDefinitions(left, right)
+	return same
 }
 
-// order returns the designed values used to choose a stable suffix when several
-// HTTP declarations ask for the same Go name.
-func (i wireTypeIdentity) order(kind wireNameKind) wireNameOrder {
+// compareWireDefinitions orders two types by the facts that change their
+// generated fields or validation function, and reports whether they share one
+// Go type. Two different types compare as zero when the design gives no stable
+// way to order them.
+func compareWireDefinitions(left, right wireTypeIdentity) (order int, same bool) {
+	// A type and a result type can have the same ID.
+	if order := cmp.Compare(left.resultID, right.resultID); order != 0 {
+		return order, false
+	}
+	comparison := &wireComparison{seen: make(map[wireAttributePair]struct{})}
+	leftType, leftNamed := left.attribute.Type.(expr.UserType)
+	rightType, rightNamed := right.attribute.Type.(expr.UserType)
+	if leftNamed && rightNamed {
+		order = comparison.attributes(leftType.Attribute(), rightType.Attribute())
+	} else {
+		order = comparison.attributes(left.attribute, right.attribute)
+	}
+	return order, order == 0 && !comparison.unordered
+}
+
+// nameOrder returns the designed values used to choose a stable suffix when
+// several HTTP types ask for the same Go name.
+func (i wireTypeIdentity) nameOrder() wireNameOrder {
 	return wireNameOrder{
-		kind:                kind,
+		kind:                wireNameType,
 		api:                 i.api,
 		source:              i.sourceID + i.resultID,
 		role:                uint8(i.role),
 		preferred:           i.preferred,
 		shape:               expr.Hash(i.attribute.Type, false, false, false),
 		view:                i.policy.view,
+		unionRole:           uint8(i.unionUse.role),
+		unionView:           i.unionUse.view,
 		request:             i.policy.request,
 		pointer:             i.policy.pointer,
 		arrayElementPointer: i.policy.arrayElementPointer,
 		defaults:            i.policy.useDefault,
 	}
+}
+
+// order returns the name order for the type or one of its functions. Declare
+// must call orderRecords first.
+func (r *wireTypeRecord) order(kind wireNameKind) wireNameOrder {
+	order := r.nameOrder
+	order.kind = kind
+	return order
 }
 
 // ComparePackageName orders HTTP declarations from designed values so memory
@@ -2106,12 +2180,15 @@ func (o wireNameOrder) ComparePackageName(other codegen.PackageNameOrder) int {
 		cmp.Compare(o.preferred, right.preferred),
 		cmp.Compare(o.shape, right.shape),
 		cmp.Compare(o.view, right.view),
+		cmp.Compare(o.unionRole, right.unionRole),
+		cmp.Compare(o.unionView, right.unionView),
 		cmp.Compare(boolOrder(o.request), boolOrder(right.request)),
 		cmp.Compare(boolOrder(o.pointer), boolOrder(right.pointer)),
 		cmp.Compare(boolOrder(o.arrayElementPointer), boolOrder(right.arrayElementPointer)),
 		cmp.Compare(boolOrder(o.defaults), boolOrder(right.defaults)),
 		cmp.Compare(o.conversion, right.conversion),
 		o.location.Compare(right.location),
+		cmp.Compare(o.definition, right.definition),
 	} {
 		if compared != 0 {
 			return compared
@@ -2137,91 +2214,178 @@ func wireTypePoliciesEqual(left, right wireTypePolicy) bool {
 	return left == right
 }
 
-// wireAttributesEqual compares the designed facts that change a generated type
-// or its validation function. It handles types that refer back to themselves.
-func wireAttributesEqual(left, right *expr.AttributeExpr, seen map[wireAttributePair]struct{}) bool {
+// attributes orders two attributes by the designed facts that change a
+// generated type or its validation function. It handles types that refer back
+// to themselves.
+func (c *wireComparison) attributes(left, right *expr.AttributeExpr) int {
 	if left == right {
-		return true
+		return 0
 	}
 	pair := wireAttributePair{left: left, right: right}
-	if _, ok := seen[pair]; ok {
-		return true
+	if _, ok := c.seen[pair]; ok {
+		return 0
 	}
-	seen[pair] = struct{}{}
-	if !reflect.DeepEqual(left.DefaultValue, right.DefaultValue) || !reflect.DeepEqual(left.Validation, right.Validation) || !wireMetadataEqual(left.Meta, right.Meta) {
-		return false
+	c.seen[pair] = struct{}{}
+	if order := cmp.Or(
+		cmp.Compare(left.Type.Kind(), right.Type.Kind()),
+		c.values(left.Validation, right.Validation),
+		c.values(left.DefaultValue, right.DefaultValue),
+		c.metadata(left.Meta, right.Meta),
+	); order != 0 {
+		return order
 	}
 	switch ltype := left.Type.(type) {
+	case *expr.ResultTypeExpr:
+		rtype := right.Type.(*expr.ResultTypeExpr)
+		if order := cmp.Or(cmp.Compare(ltype.Identifier, rtype.Identifier), cmp.Compare(ltype.Name(), rtype.Name())); order != 0 {
+			return order
+		}
+		return c.attributes(ltype.Attribute(), rtype.Attribute())
 	case expr.UserType:
-		rtype, ok := right.Type.(expr.UserType)
-		if !ok {
-			return false
+		rtype := right.Type.(expr.UserType)
+		if lorigin, rorigin := ltype.Origin(), rtype.Origin(); lorigin != rorigin {
+			if order := cmp.Or(cmp.Compare(lorigin.ID(), rorigin.ID()), cmp.Compare(lorigin.Name(), rorigin.Name())); order != 0 {
+				return order
+			}
+			c.unordered = true
 		}
-		if lresult, ok := ltype.(*expr.ResultTypeExpr); ok {
-			rresult, ok := rtype.(*expr.ResultTypeExpr)
-			return ok && lresult.Identifier == rresult.Identifier && lresult.Name() == rresult.Name() && wireAttributesEqual(lresult.Attribute(), rresult.Attribute(), seen)
-		}
-		return ltype.Origin() == rtype.Origin() && wireAttributesEqual(ltype.Attribute(), rtype.Attribute(), seen)
+		return c.attributes(ltype.Attribute(), rtype.Attribute())
 	case *expr.Object:
-		rtype, ok := right.Type.(*expr.Object)
-		if !ok || len(*ltype) != len(*rtype) {
-			return false
-		}
-		for index, field := range *ltype {
-			other := (*rtype)[index]
-			if field.Name != other.Name || !wireAttributesEqual(field.Attribute, other.Attribute, seen) {
-				return false
-			}
-		}
-		return true
+		return c.fields(*ltype, *right.Type.(*expr.Object))
 	case *expr.Array:
-		rtype, ok := right.Type.(*expr.Array)
-		return ok && ltype.NonNullableElems == rtype.NonNullableElems && wireAttributesEqual(ltype.ElemType, rtype.ElemType, seen)
+		rtype := right.Type.(*expr.Array)
+		if order := cmp.Compare(boolOrder(ltype.NonNullableElems), boolOrder(rtype.NonNullableElems)); order != 0 {
+			return order
+		}
+		return c.attributes(ltype.ElemType, rtype.ElemType)
 	case *expr.Map:
-		rtype, ok := right.Type.(*expr.Map)
-		return ok && wireAttributesEqual(ltype.KeyType, rtype.KeyType, seen) && wireAttributesEqual(ltype.ElemType, rtype.ElemType, seen)
+		rtype := right.Type.(*expr.Map)
+		if order := c.attributes(ltype.KeyType, rtype.KeyType); order != 0 {
+			return order
+		}
+		return c.attributes(ltype.ElemType, rtype.ElemType)
 	case *expr.Union:
-		rtype, ok := right.Type.(*expr.Union)
-		if !ok || ltype.Name() != rtype.Name() || ltype.GetTypeKey() != rtype.GetTypeKey() || ltype.GetValueKey() != rtype.GetValueKey() || ltype.Flatten != rtype.Flatten || ltype.Untagged != rtype.Untagged || len(ltype.Values) != len(rtype.Values) {
-			return false
+		rtype := right.Type.(*expr.Union)
+		if order := cmp.Or(
+			cmp.Compare(ltype.Name(), rtype.Name()),
+			cmp.Compare(ltype.GetTypeKey(), rtype.GetTypeKey()),
+			cmp.Compare(ltype.GetValueKey(), rtype.GetValueKey()),
+			cmp.Compare(boolOrder(ltype.Flatten), boolOrder(rtype.Flatten)),
+			cmp.Compare(boolOrder(ltype.Untagged), boolOrder(rtype.Untagged)),
+		); order != 0 {
+			return order
 		}
-		for index, branch := range ltype.Values {
-			other := rtype.Values[index]
-			if branch.Name != other.Name || !wireAttributesEqual(branch.Attribute, other.Attribute, seen) {
-				return false
-			}
-		}
-		return true
+		return c.fields(ltype.Values, rtype.Values)
 	default:
-		return left.Type.Kind() == right.Type.Kind() && left.Type.Name() == right.Type.Name()
+		return 0
 	}
 }
 
-// wireMetadataEqual compares design metadata while ignoring the Go name added later.
-func wireMetadataEqual(left, right expr.MetaExpr) bool {
-	keys := make([]string, 0, len(left))
-	for key := range left {
-		if key != "struct:type:name" {
-			keys = append(keys, key)
+// fields orders object fields or OneOf branches in design order.
+func (c *wireComparison) fields(left, right []*expr.NamedAttributeExpr) int {
+	return slices.CompareFunc(left, right, func(left, right *expr.NamedAttributeExpr) int {
+		if order := cmp.Compare(left.Name, right.Name); order != 0 {
+			return order
 		}
+		return c.attributes(left.Attribute, right.Attribute)
+	})
+}
+
+// metadata orders design metadata. It ignores the names Goa records when it
+// copies or renames a type because they do not change its Go definition.
+func (c *wireComparison) metadata(left, right expr.MetaExpr) int {
+	if len(left) == 0 && len(right) == 0 {
+		return 0
 	}
-	slices.Sort(keys)
-	otherKeys := make([]string, 0, len(right))
-	for key := range right {
-		if key != "struct:type:name" {
-			otherKeys = append(otherKeys, key)
+	left, right = maps.Clone(left), maps.Clone(right)
+	for _, key := range []string{"name:original", "struct:type:name"} {
+		delete(left, key)
+		delete(right, key)
+	}
+	if maps.EqualFunc(left, right, slices.Equal[[]string]) {
+		return 0
+	}
+	return c.values(left, right)
+}
+
+// values orders two values written in the design. Values that differ without a
+// stable order, such as two functions, compare as zero and are not the same.
+func (c *wireComparison) values(left, right any) int {
+	if reflect.DeepEqual(left, right) {
+		return 0
+	}
+	order := compareWireValues(reflect.ValueOf(left), reflect.ValueOf(right))
+	if order == 0 {
+		c.unordered = true
+	}
+	return order
+}
+
+// compareWireValues orders two Go values by type and contents. It never uses a
+// memory address or calls a method defined on the value.
+func compareWireValues(left, right reflect.Value) int {
+	if !left.IsValid() || !right.IsValid() {
+		return cmp.Compare(boolOrder(left.IsValid()), boolOrder(right.IsValid()))
+	}
+	// Different types can print the same name. Their contents are still compared
+	// so that the order is the same for any set of values.
+	if order := cmp.Or(
+		cmp.Compare(left.Kind(), right.Kind()),
+		cmp.Compare(left.Type().String(), right.Type().String()),
+		cmp.Compare(left.Type().PkgPath(), right.Type().PkgPath()),
+	); order != 0 {
+		return order
+	}
+	switch left.Kind() {
+	case reflect.Bool:
+		return cmp.Compare(boolOrder(left.Bool()), boolOrder(right.Bool()))
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return cmp.Compare(left.Int(), right.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return cmp.Compare(left.Uint(), right.Uint())
+	case reflect.Float32, reflect.Float64:
+		return cmp.Compare(left.Float(), right.Float())
+	case reflect.String:
+		return cmp.Compare(left.String(), right.String())
+	case reflect.Interface, reflect.Pointer:
+		return compareWireValues(left.Elem(), right.Elem())
+	case reflect.Struct:
+		for index := range min(left.NumField(), right.NumField()) {
+			if order := compareWireValues(left.Field(index), right.Field(index)); order != 0 {
+				return order
+			}
 		}
-	}
-	slices.Sort(otherKeys)
-	if !slices.Equal(keys, otherKeys) {
-		return false
-	}
-	for _, key := range keys {
-		if !slices.Equal(left[key], right[key]) {
-			return false
+		return cmp.Compare(left.NumField(), right.NumField())
+	case reflect.Slice, reflect.Array:
+		for index := range min(left.Len(), right.Len()) {
+			if order := compareWireValues(left.Index(index), right.Index(index)); order != 0 {
+				return order
+			}
 		}
+		return cmp.Compare(left.Len(), right.Len())
+	case reflect.Map:
+		return slices.CompareFunc(sortedWireMap(left), sortedWireMap(right), compareWireMapEntries)
+	default:
+		return 0
 	}
-	return true
+}
+
+// sortedWireMap returns the key and value of each map entry in a stable order.
+func sortedWireMap(value reflect.Value) [][2]reflect.Value {
+	entries := make([][2]reflect.Value, 0, value.Len())
+	for iterator := value.MapRange(); iterator.Next(); {
+		entries = append(entries, [2]reflect.Value{iterator.Key(), iterator.Value()})
+	}
+	slices.SortFunc(entries, compareWireMapEntries)
+	return entries
+}
+
+// compareWireMapEntries orders two map entries by key and then by value.
+func compareWireMapEntries(left, right [2]reflect.Value) int {
+	if order := compareWireValues(left[0], right[0]); order != 0 {
+		return order
+	}
+	return compareWireValues(left[1], right[1])
 }
 
 // sortedWireAttributes keeps generated Go names stable when object fields are

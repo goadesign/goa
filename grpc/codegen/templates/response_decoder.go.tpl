@@ -1,3 +1,4 @@
+{{/* import locals transport: ctx err hdr message ok res trlr v vals view vres */ -}}
 {{ printf "%s decodes responses from the %s %s endpoint." .ClientDecodeDeclaration.Name .ServiceName .Method.Name | comment }}
 func {{ .ClientDecodeDeclaration.Name }}(ctx context.Context, v any, hdr, trlr metadata.MD) (any, error) {
 {{- if or .Response.Headers .Response.Trailers }}

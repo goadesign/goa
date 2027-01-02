@@ -1,3 +1,4 @@
+{{/* import locals transport: byts err */ -}}
 {{/*
 sse_format.go.tpl converts one planned service value to SSE event text. Every
 type choice is resolved before this template writes the send method.

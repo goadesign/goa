@@ -43,10 +43,8 @@ func TestGRPCPlanIgnoresDesignChangesAfterPlanning(t *testing.T) {
 			f.endpoint.Request.Type = expr.Empty
 			f.endpoint.StreamingRequest.Type = expr.Empty
 		}},
-		{"response message and metadata", func(f *grpcPlanRetentionFixture) {
+		{"response message", func(f *grpcPlanRetentionFixture) {
 			f.endpoint.Response.Message.Type = expr.Empty
-			f.endpoint.Response.Headers = expr.NewEmptyMappedAttributeExpr()
-			f.endpoint.Response.Trailers = expr.NewEmptyMappedAttributeExpr()
 			f.endpoint.Response.StatusCode = 13
 		}},
 		{"request metadata", func(f *grpcPlanRetentionFixture) {
@@ -105,12 +103,14 @@ func TestGRPCPlanCopiesMethodErrors(t *testing.T) {
 }
 
 // TestGRPCPlanKeepsEmptyPayloadResponseConversion checks that a method without
-// a payload still saves and renders its result conversion.
+// a payload still saves and renders its result conversion and metadata.
 func TestGRPCPlanKeepsEmptyPayloadResponseConversion(t *testing.T) {
 	baseline := renderGRPCPlanRetentionFixture(t, grpcEmptyPayloadFixture(t), nil)
 	actual := renderGRPCPlanRetentionFixture(t, grpcEmptyPayloadFixture(t), func(f *grpcPlanRetentionFixture) {
 		f.method.Result.Type = expr.Empty
 		f.endpoint.Response.Message.Type = expr.Empty
+		f.endpoint.Response.Headers = expr.NewEmptyMappedAttributeExpr()
+		f.endpoint.Response.Trailers = expr.NewEmptyMappedAttributeExpr()
 	})
 	require.Equal(t, baseline, actual)
 }
@@ -126,8 +126,8 @@ func TestGRPCPlanKeepsServiceFieldNames(t *testing.T) {
 	require.Equal(t, baseline, actual)
 }
 
-// grpcPlanRetentionDSL creates one streaming endpoint with request and
-// response metadata and message validation.
+// grpcPlanRetentionDSL creates one streaming endpoint with request metadata
+// and message validation.
 func grpcPlanRetentionDSL(t *testing.T) *grpcPlanRetentionFixture {
 	t.Helper()
 	fixture := new(grpcPlanRetentionFixture)
@@ -153,10 +153,6 @@ func grpcPlanRetentionDSL(t *testing.T) *grpcPlanRetentionFixture {
 				dsl.StreamingResult(result)
 				dsl.GRPC(func() {
 					dsl.Metadata(func() { dsl.Attribute("token:authorization") })
-					dsl.Response(dsl.CodeOK, func() {
-						dsl.Headers(func() { dsl.Attribute("count:x-count") })
-						dsl.Trailers(func() { dsl.Attribute("value:x-value") })
-					})
 				})
 			})
 		})
@@ -174,12 +170,19 @@ func grpcEmptyPayloadFixture(t *testing.T) *grpcPlanRetentionFixture {
 	fixture.root = expr.RunDSL(t, func() {
 		result := dsl.Type("SavedEmptyPayloadResult", func() {
 			dsl.Field(1, "value", dsl.String)
-			dsl.Required("value")
+			dsl.Attribute("count", dsl.Int)
+			dsl.Attribute("trace", dsl.String)
+			dsl.Required("value", "count", "trace")
 		})
 		dsl.Service("SavedEmptyPayload", func() {
 			fixture.method = dsl.Method("Read", func() {
 				dsl.Result(result)
-				dsl.GRPC(func() {})
+				dsl.GRPC(func() {
+					dsl.Response(dsl.CodeOK, func() {
+						dsl.Headers(func() { dsl.Attribute("count:x-count") })
+						dsl.Trailers(func() { dsl.Attribute("trace:x-trace") })
+					})
+				})
 			})
 		})
 	})

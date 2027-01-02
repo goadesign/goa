@@ -6,33 +6,18 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	"goa.design/goa/v3/codegen"
 	"goa.design/goa/v3/expr"
 )
 
 func TestBuildHTTPUnionTypeDataMarksNilableBranches(t *testing.T) {
-	union := unionWithBranchTypes()
-	kindNames := []string{"ValueKindArray", "ValueKindBool", "ValueKindBytes", "ValueKindMap", "ValueKindObject", "ValueKindString"}
-	constructorNames := []string{"NewValueArray", "NewValueBool", "NewValueBytes", "NewValueMap", "NewValueObject", "NewValueString"}
-	kindDeclarations := make([]*codegen.NameDeclaration, len(kindNames))
-	constructorDeclarations := make([]*codegen.NameDeclaration, len(constructorNames))
-	for index := range kindNames {
-		kindDeclarations[index] = codegen.NewExactName(codegen.NameConstant, kindNames[index])
-		constructorDeclarations[index] = codegen.NewExactName(codegen.NameFunction, constructorNames[index])
-	}
-	record := &wireUnionRecord{
-		declaration:  codegen.NewExactName(codegen.NameType, "Value"),
-		kind:         codegen.NewExactName(codegen.NameType, "ValueKind"),
-		kindDecls:    kindDeclarations,
-		ctorDecls:    constructorDeclarations,
-		name:         "Value",
-		kindName:     "ValueKind",
-		kindConsts:   kindNames,
-		constructors: constructorNames,
-		storageNames: []string{"array", "bool_", "bytes", "map_", "object", "string_"},
-	}
-	data := buildHTTPUnionTypeData(union, codegen.NewAttributeScope(codegen.NewNameScope()), record)
+	catalog, generation := testWireTypeCatalog(t)
+	catalog.collect(&expr.AttributeExpr{Type: unionWithBranchTypes()}, wireRequestBody, wireTypePolicy{})
+	linkTestWireTypeCatalog(t, generation, catalog)
+	unions := catalog.unionTypes()
+	require.Len(t, unions, 1)
+	data := unions[0]
 
 	nilable := make(map[string]bool, len(data.Fields))
 	for _, field := range data.Fields {

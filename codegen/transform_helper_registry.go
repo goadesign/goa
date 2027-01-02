@@ -40,14 +40,13 @@ type (
 	// transformHelperCandidate stores one planned function call and the Go types
 	// selected at that call's field or collection position.
 	transformHelperCandidate struct {
-		index        int
-		plan         *TransformPlan
-		helper       TransformHelper
-		definition   TransformHelperDefinition
-		order        PackageNameOrder
-		sourceLayout *GoTypePlan
-		targetLayout *GoTypePlan
-		children     []*transformHelperCandidate
+		transformFunctionFacts
+		index      int
+		plan       *TransformPlan
+		helper     TransformHelper
+		definition TransformHelperDefinition
+		order      PackageNameOrder
+		children   []*transformHelperCandidate
 	}
 
 	// transformGoLayoutPair stops comparison when two recursive generated types
@@ -79,6 +78,11 @@ func (p *TransformPlan) HelperLayouts(id TransformHelperID, source, target *GoTy
 	if id.plan != p || id.index < 0 || id.index >= len(p.helpers) {
 		return nil, nil, fmt.Errorf("transform helper does not belong to this plan")
 	}
+	return p.helperLayouts(p.helpers[id.index], source, target)
+}
+
+// helperLayouts returns the Go types that source and target give to helper.
+func (p *TransformPlan) helperLayouts(helper TransformHelper, source, target *GoTypePlan) (*GoTypePlan, *GoTypePlan, error) {
 	if source == nil || target == nil {
 		return nil, nil, fmt.Errorf("transform helper layouts must not be nil")
 	}
@@ -88,12 +92,11 @@ func (p *TransformPlan) HelperLayouts(id TransformHelperID, source, target *GoTy
 	if target.occurrence == nil || target.occurrence.AuthoredAttribute() != p.targetCopier.Original(p.target).AuthoredAttribute() {
 		return nil, nil, fmt.Errorf("transform helper target layout describes another root")
 	}
-	helper := p.helpers[id.index]
-	source, err := transformLayoutAtLocation(source, p.rootSource, helper.location, p.wrappers, false, nil)
+	source, err := transformLayoutAtLocation(source, p.rootSource, helper.route, p.wrappers, false, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("find source layout for transform helper occurrence %d: %w", helper.Occurrence, err)
 	}
-	target, err = transformLayoutAtLocation(target, p.rootTarget, helper.location, p.wrappers, true, nil)
+	target, err = transformLayoutAtLocation(target, p.rootTarget, helper.route, p.wrappers, true, nil)
 	if err != nil {
 		return nil, nil, fmt.Errorf("find target layout for transform helper occurrence %d: %w", helper.Occurrence, err)
 	}
@@ -137,13 +140,17 @@ func (r *TransformHelperRegistry) Collect(plan *TransformPlan, sourceLayout, tar
 			return fmt.Errorf("order transform helper occurrence %d: %w", helper.Occurrence, err)
 		}
 		r.candidates = append(r.candidates, &transformHelperCandidate{
-			index:        len(r.candidates),
-			plan:         plan,
-			helper:       helper,
-			definition:   definition,
-			order:        candidateOrder,
-			sourceLayout: source,
-			targetLayout: target,
+			transformFunctionFacts: transformFunctionFacts{
+				source:       helper.Source,
+				target:       helper.Target,
+				sourceLayout: source,
+				targetLayout: target,
+			},
+			index:      len(r.candidates),
+			plan:       plan,
+			helper:     helper,
+			definition: definition,
+			order:      candidateOrder,
 		})
 	}
 	return nil
@@ -308,25 +315,12 @@ func transformHelperClasses(candidates []*transformHelperCandidate, previous []i
 }
 
 // transformHelperCandidatesEqual compares the facts that determine one
-// function body, then compares its child calls using the previous pass. Different
-// Go types reject sharing before transport hooks walk source and target fields.
+// function body, then compares its child calls using the previous pass.
 func transformHelperCandidatesEqual(left, right *transformHelperCandidate, previous []int) bool {
 	if left.plan.program != right.plan.program {
 		return false
 	}
-	if !transformGoLayoutsEqual(left.sourceLayout, right.sourceLayout, true, make(map[transformGoLayoutPair]struct{})) {
-		return false
-	}
-	if !transformGoLayoutsEqual(left.targetLayout, right.targetLayout, true, make(map[transformGoLayoutPair]struct{})) {
-		return false
-	}
-	if left.plan.program != nil && !transformProgramHelpersEqual(left, right) {
-		return false
-	}
-	if !transformSemanticAttributesEqual(left.helper.Source, right.helper.Source, make(map[transformSemanticAttributePair]struct{})) {
-		return false
-	}
-	if !transformSemanticAttributesEqual(left.helper.Target, right.helper.Target, make(map[transformSemanticAttributePair]struct{})) {
+	if !transformFunctionFactsEqual(left.plan.program, left.transformFunctionFacts, right.transformFunctionFacts) {
 		return false
 	}
 	if len(left.children) != len(right.children) {
@@ -340,24 +334,15 @@ func transformHelperCandidatesEqual(left, right *transformHelperCandidate, previ
 	return true
 }
 
-// transformProgramHelpersEqual asks one shared hook program whether helpers
-// from separate plans have the same conversion inputs. The remaining registry
-// comparison still checks their generated Go layouts and ordered child calls.
-func transformProgramHelpersEqual(left, right *transformHelperCandidate) bool {
-	hooks := left.plan.program.hooks
-	if hooks.SameHelperDefinition == nil {
-		return transformAttributesEqual(left.definition.Source, right.definition.Source, make(map[transformAttributePair]struct{})) &&
-			transformAttributesEqual(left.definition.Target, right.definition.Target, make(map[transformAttributePair]struct{}))
-	}
-	return hooks.SameHelperDefinition(left.definition.Source, left.definition.Target, right.definition.Source, right.definition.Target)
-}
-
 // transformGoLayoutsEqual compares every generated type fact read by a
 // conversion. The root field name and enclosing field pointer are excluded
 // because a helper receives the field value as its own function parameter.
 func transformGoLayoutsEqual(left, right *GoTypePlan, root bool, seen map[transformGoLayoutPair]struct{}) bool {
+	if left == right {
+		return true
+	}
 	if left == nil || right == nil {
-		return left == right
+		return false
 	}
 	pair := transformGoLayoutPair{left: left, right: right}
 	if _, ok := seen[pair]; ok {
@@ -399,8 +384,11 @@ func transformGoLayoutsEqual(left, right *GoTypePlan, root bool, seen map[transf
 // conversion writers. The saved Go declarations identify named types, so
 // separately copied Goa types do not differ by copy address.
 func transformSemanticAttributesEqual(left, right *expr.AttributeExpr, seen map[transformSemanticAttributePair]struct{}) bool {
+	if left == right {
+		return true
+	}
 	if left == nil || right == nil {
-		return left == right
+		return false
 	}
 	pair := transformSemanticAttributePair{left: left, right: right}
 	if _, ok := seen[pair]; ok {

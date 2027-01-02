@@ -1,3 +1,4 @@
+{{/* import locals transport: err2 pv v */ -}}
 	{{- if eq .Type.Name "bytes" }}
 		{{ .VarName }} = []byte({{.VarName}}Raw)
 	{{- else if eq .Type.Name "int" }}
@@ -92,6 +93,8 @@
                 err = goa.MergeErrors(err, goa.InvalidFieldTypeError({{ printf "%q" .Name }}, {{ .VarName }}Raw, {{ printf "%q" .TypeName }}))
             }
         {{- end }}
+	{{- else if eq .Type.Name "any" }}
+		{{ .VarName }} = {{ .VarName }}Raw
 	{{- else }}
 		// unsupported type {{ .Type.Name }} for var {{ .VarName }}
 	{{- end }}

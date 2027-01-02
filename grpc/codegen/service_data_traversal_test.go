@@ -659,8 +659,8 @@ func TestAddValidationKeepsDistinctErrorPaths(t *testing.T) {
 	require.Contains(t, rootValidation.Def, secondValidation.Declaration.Name()+"(e)")
 }
 
-// TestCollectValidationsSharesRecursiveSiblings checks that identical array
-// element checks share a name that does not depend on the first sibling.
+// TestCollectValidationsSharesRecursiveSiblings checks that separate copies
+// of the same array element have all their uses bound to shared validators.
 func TestCollectValidationsSharesRecursiveSiblings(t *testing.T) {
 	minimum := 2
 	child := grpcValidationTraversalType("Child", "child", &expr.AttributeExpr{
@@ -676,7 +676,7 @@ func TestCollectValidationsSharesRecursiveSiblings(t *testing.T) {
 		},
 	})
 	firstElement := &expr.AttributeExpr{Type: child}
-	secondElement := &expr.AttributeExpr{Type: child}
+	secondElement := &expr.AttributeExpr{Type: expr.Dup(child).(expr.UserType)}
 	root := &expr.AttributeExpr{Type: &expr.UserTypeExpr{
 		TypeName: "Root",
 		UID:      "root",
@@ -703,6 +703,12 @@ func TestCollectValidationsSharesRecursiveSiblings(t *testing.T) {
 	require.NotNil(t, secondValidation)
 	require.Same(t, firstValidation, secondValidation)
 	require.Equal(t, "validateTestAPI_TestService_Child_At_elem", firstValidation.Declaration.Name())
+	firstNext := expr.AsObject(firstElement.Type).Attribute("next")
+	secondNext := expr.AsObject(secondElement.Type).Attribute("next")
+	require.NotSame(t, firstNext, secondNext)
+	nextValidation := addValidation(firstNext, sd, true)
+	require.NotNil(t, nextValidation)
+	require.Same(t, nextValidation, addValidation(secondNext, sd, true))
 }
 
 func TestCollectValidationsDistinguishesEqualUIDOrigins(t *testing.T) {

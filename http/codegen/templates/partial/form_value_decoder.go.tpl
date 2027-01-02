@@ -1,3 +1,4 @@
+{{/* import locals transport: valueErr */ -}}
 					if !utf8.ValidString({{ .VarName }}Raw) {
 						return payload, goa.DecodePayloadError({{ printf "%q" (printf "form field %s must contain UTF-8 text" .Name) }})
 					}

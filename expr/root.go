@@ -45,6 +45,9 @@ type (
 		Creations []*TypeMap
 		// Schemes list the registered security schemes.
 		Schemes []*SchemeExpr
+
+		// payloadResolution is shared by validators in the current traversal.
+		payloadResolution *payloadResolver
 	}
 
 	// MetaExpr is a set of key/value pairs
@@ -112,6 +115,8 @@ func (r *RootExpr) WalkSets(walk eval.SetWalker) {
 			methods = append(methods, m)
 		}
 	}
+	endPayloadResolution := r.beginPayloadResolution()
+	defer endPayloadResolution()
 	walk(methods)
 
 	// HTTP services and endpoints
@@ -576,6 +581,16 @@ func (r *RootExpr) Finalize() {
 	}
 	for _, s := range r.API.Servers {
 		s.Finalize()
+	}
+}
+
+// beginPayloadResolution shares one analysis across a traversal. The caller
+// defers the returned function to release the analysis after validation.
+func (r *RootExpr) beginPayloadResolution() func() {
+	previous := r.payloadResolution
+	r.payloadResolution = new(payloadResolver)
+	return func() {
+		r.payloadResolution = previous
 	}
 }
 

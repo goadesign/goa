@@ -1,4 +1,4 @@
-// StreamTextServerStream implements the params.StreamTextServerStream
+// StreamTextServerStream implements the params2.StreamTextServerStream
 // interface using Server-Sent Events.
 type StreamTextServerStream struct {
 	// sseServerStream writes JSON-RPC messages as server-sent events.

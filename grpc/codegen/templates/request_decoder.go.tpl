@@ -1,3 +1,4 @@
+{{/* import locals transport: body cred ctx envelope err index md message ok payload v */ -}}
 {{ printf "%s decodes requests sent to %q service %q endpoint." .ServerDecodeDeclaration.Name .ServiceName .Method.Name | comment }}
 func {{ .ServerDecodeDeclaration.Name }}(ctx context.Context, v any, md metadata.MD) (any, error) {
 {{- if .Request.LegacyDecode }}

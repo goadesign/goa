@@ -1,3 +1,7 @@
+{{/* import locals transport:
+form formBytes formItemRaw formValueRaw index mediaErr mediaType parseErr present readErr
+values
+*/ -}}
 		// Read only the body so query parameters cannot supply missing form fields.
 		formBytes, readErr := io.ReadAll(r.Body)
 		err = readErr

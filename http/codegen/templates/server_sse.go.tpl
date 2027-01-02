@@ -1,3 +1,6 @@
+{{/* import locals transport:
+body ctx data err event hasData i id lineEnd next projected remaining res retry s v view
+*/ -}}
 {{/*
 server_sse.go.tpl writes the HTTP server stream for one SSE endpoint. The plan
 provides the exact response value and selected view used for each event.

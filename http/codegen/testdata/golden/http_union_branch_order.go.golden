@@ -196,8 +196,8 @@ func (u *RelationshipResponseBody) UnmarshalJSON(data []byte) error {
 
 // NewWithEarlierSnapshotWithEarlierSnapshotOK builds a "values" service
 // "with_earlier_snapshot" endpoint result from a HTTP "OK" response.
-func NewWithEarlierSnapshotWithEarlierSnapshotOK(body *WithEarlierSnapshotResponseBody) *values.WithEarlierSnapshot {
-	v := &values.WithEarlierSnapshot{}
+func NewWithEarlierSnapshotWithEarlierSnapshotOK(body *WithEarlierSnapshotResponseBody) *values2.WithEarlierSnapshot {
+	v := &values2.WithEarlierSnapshot{}
 	v.Snapshot = unmarshalSnapshotResponseBodyToValuesSnapshot(body.Snapshot)
 	v.Edit = unmarshalEditResponseBodyToValuesEdit(body.Edit)
 
@@ -206,8 +206,8 @@ func NewWithEarlierSnapshotWithEarlierSnapshotOK(body *WithEarlierSnapshotRespon
 
 // NewWithEditOnlyWithEditOnlyOK builds a "values" service "with_edit_only"
 // endpoint result from a HTTP "OK" response.
-func NewWithEditOnlyWithEditOnlyOK(body *WithEditOnlyResponseBody) *values.WithEditOnly {
-	v := &values.WithEditOnly{}
+func NewWithEditOnlyWithEditOnlyOK(body *WithEditOnlyResponseBody) *values2.WithEditOnly {
+	v := &values2.WithEditOnly{}
 	v.Edit = unmarshalEditResponseBodyToValuesEdit(body.Edit)
 
 	return v
