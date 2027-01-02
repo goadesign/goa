@@ -4734,15 +4734,6 @@ func needClientResponseInit(dt expr.DataType) bool {
 	}
 }
 
-// upgradeParams returns the data required to render the websocket_upgrade
-// template.
-func upgradeParams(e *EndpointData, fn string) map[string]any {
-	return map[string]any{
-		"ViewedResult": e.Method.ViewedResult,
-		"Function":     fn,
-	}
-}
-
 // NeedDialer returns true if at least one method in the defined services
 // uses WebSocket for sending payload or result.
 func NeedDialer(data []*ServiceData) bool {

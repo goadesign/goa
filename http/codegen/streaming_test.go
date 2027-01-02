@@ -194,28 +194,34 @@ func TestServerStreaming(t *testing.T) {
 func TestVariableViewWebSocketSendWritesTypedBranches(t *testing.T) {
 	root := expr.RunDSL(t, testdata.StreamingResultWithViewsDSL)
 	files := linkedHTTPPlanForRoot(t, root).ServerFiles()
-	var code string
+	var prepare, code string
 	for _, file := range files {
 		for _, section := range file.SectionTemplates {
-			if section.Name == "server-websocket-send" {
+			switch section.Name {
+			case "server-websocket-prepare":
+				prepare = codegen.SectionCode(t, section)
+			case "server-websocket-send":
 				code = codegen.SectionCode(t, section)
 			}
 		}
 	}
 	require.NotEmpty(t, code)
 	require.NotContains(t, code, "var body any")
-	require.Contains(t, code, `if view == "" {`)
-	require.Contains(t, code, `view = "default"`)
-	require.Contains(t, code, `if s.sentView != "" && view != s.sentView`)
-	require.Contains(t, code, `respHdr.Add("goa-view", view)`)
+	require.Contains(t, prepare, `if view == "" {`)
+	require.Contains(t, prepare, `view = "default"`)
+	require.Contains(t, prepare, `if s.sentView != "" && view != s.sentView`)
+	require.Contains(t, prepare, `respHdr.Add("goa-view", view)`)
+	require.Contains(t, prepare, `return goa.InvalidEnumValueError("view", view`)
+	require.Contains(t, code, "s.Prepare()")
+	require.Contains(t, code, "switch view := s.sentView; view")
 	require.Contains(t, code, `case "tiny":`)
 	require.Contains(t, code, `res := streamingresultwithviewsservice.NewViewedUsertype(v, "tiny")`)
 	require.Contains(t, code, "return s.conn.WriteJSON(NewStreamingResultWithViewsMethodResponseBodyTiny(res.Projected))")
 	require.Contains(t, code, `default:`)
 	require.Contains(t, code, `return goa.InvalidEnumValueError("view", view`)
 	require.Less(t,
-		strings.Index(code, `InvalidEnumValueError("view", view`),
-		strings.Index(code, "s.once.Do"),
+		strings.Index(prepare, `InvalidEnumValueError("view", view`),
+		strings.Index(prepare, "s.once.Do"),
 	)
 }
 

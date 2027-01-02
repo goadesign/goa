@@ -59,16 +59,12 @@ func NewConnConfigurer(fn goahttp.ConnConfigureFunc) *ConnConfigurer {
 	}
 }
 
-// Send streams instances of "string" to the "ConfigurableStream" endpoint
-// websocket connection.
-func (s *ConfigurableStreamServerStream) Send(v string) error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
+// Prepare upgrades and configures the WebSocket once without sending a
+// message. Call it after authorization, application checks and any view
+// selection. Otherwise the stream upgrades lazily.
+func (s *ConfigurableStreamServerStream) Prepare() error {
 	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
+		conn, err := s.upgrader.Upgrade(s.w, s.r, nil)
 		if err != nil {
 			s.upgradeErr = err
 			return
@@ -78,8 +74,14 @@ func (s *ConfigurableStreamServerStream) Send(v string) error {
 		}
 		s.conn = conn
 	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	return s.upgradeErr
+}
+
+// Send streams instances of "string" to the "ConfigurableStream" endpoint
+// websocket connection.
+func (s *ConfigurableStreamServerStream) Send(v string) error {
+	if err := s.Prepare(); err != nil {
+		return err
 	}
 	res := v
 	return s.conn.WriteJSON(res)
@@ -102,26 +104,10 @@ func (s *ConfigurableStreamServerStream) Close() error {
 // close opens the websocket connection when needed, sends its normal close
 // message, and closes it.
 func (s *ConfigurableStreamServerStream) close() error {
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Close().
-	s.once.Do(func() {
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, nil)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if err := s.Prepare(); err != nil {
+		return err
 	}
-	if err = s.conn.WriteControl(
+	if err := s.conn.WriteControl(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "server closing connection"),
 		time.Now().Add(time.Second),

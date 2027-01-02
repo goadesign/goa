@@ -9,22 +9,15 @@ func (s *{{ .VarDeclaration.Name }}) Close() error {
 
 {{ comment "close opens the websocket connection when needed, sends its normal close message, and closes it." }}
 func (s *{{ .VarDeclaration.Name }}) close() error {
-	var err error
 	{{- if and .Endpoint.Method.ViewedResult (not .Endpoint.Method.ViewedResult.ViewName) }}
-	view := s.view
-	if view == "" {
-		view = "default"
-	}
-	switch view {
-	{{- range .Endpoint.Method.ViewedResult.Views }}
-	case {{ printf "%q" .Name }}:
+	// A later view change must not prevent closing an established connection.
+	if err := s.Prepare(); err != nil && s.conn == nil {
+	{{- else }}
+	if err := s.Prepare(); err != nil {
 	{{- end }}
-	default:
-		return goa.InvalidEnumValueError("view", view, []any{ {{ range .Endpoint.Method.ViewedResult.Views }}{{ printf "%q" .Name }}, {{ end }} })
+		return err
 	}
-	{{- end }}
-	{{- template "partial_websocket_upgrade" (upgradeParams .Endpoint "Close") }}
-	if err = s.conn.WriteControl(
+	if err := s.conn.WriteControl(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "server closing connection"),
 		time.Now().Add(time.Second),

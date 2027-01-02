@@ -66,6 +66,7 @@ const (
 
 	// WebSocket templates
 	websocketStructTypeT               = "websocket_struct_type"
+	websocketPrepareT                  = "websocket_prepare"
 	websocketSendT                     = "websocket_send"
 	websocketRecvT                     = "websocket_recv"
 	websocketCloseT                    = "websocket_close"
@@ -98,7 +99,6 @@ const (
 	formValueDecoderP       = "form_value_decoder"
 	sseFormatP              = "sse_format"
 	sseParseP               = "sse_parse"
-	websocketUpgradeP       = "websocket_upgrade"
 	clientTypeConversionP   = "client_type_conversion"
 	clientTypeExpressionP   = "client_type_expression"
 	clientMapConversionP    = "client_map_conversion"

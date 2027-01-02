@@ -65,15 +65,13 @@ func NewConnConfigurer(fn goahttp.ConnConfigureFunc) *ConnConfigurer {
 	}
 }
 
-// Send streams instances of "testservice.User" to the "StreamUserWithViews"
-// endpoint websocket connection.
-func (s *StreamUserWithViewsServerStream) Send(v *testservice.User) error {
+// Prepare upgrades and configures the WebSocket once without sending a
+// message. Call it after authorization, application checks and any view
+// selection. Otherwise the stream upgrades lazily.
+func (s *StreamUserWithViewsServerStream) Prepare() error {
 	view := s.view
 	if view == "" {
 		view = "default"
-	}
-	if s.sentView != "" && view != s.sentView {
-		return goa.InvalidEnumValueError("view", view, []any{s.sentView})
 	}
 	switch view {
 	case "default":
@@ -81,32 +79,34 @@ func (s *StreamUserWithViewsServerStream) Send(v *testservice.User) error {
 	default:
 		return goa.InvalidEnumValueError("view", view, []any{"default", "tiny"})
 	}
-	var err error
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Send().
 	s.once.Do(func() {
 		respHdr := make(http.Header)
 		respHdr.Add("goa-view", view)
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, respHdr)
+		conn, err := s.upgrader.Upgrade(s.w, s.r, respHdr)
 		if err != nil {
 			s.upgradeErr = err
 			return
 		}
+		s.sentView = view
 		if s.configurer != nil {
 			conn = s.configurer(conn, s.cancel)
 		}
 		s.conn = conn
 	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
+	if s.sentView != "" && view != s.sentView {
+		return goa.InvalidEnumValueError("view", view, []any{s.sentView})
 	}
-	if s.sentView == "" {
-		s.sentView = view
+	return s.upgradeErr
+}
+
+// Send streams instances of "testservice.User" to the "StreamUserWithViews"
+// endpoint websocket connection.
+func (s *StreamUserWithViewsServerStream) Send(v *testservice.User) error {
+	if err := s.Prepare(); err != nil {
+		return err
 	}
-	switch view {
-	case "default", "":
+	switch view := s.sentView; view {
+	case "default":
 		res := testservice.NewViewedUser(v, "default")
 		return s.conn.WriteJSON(NewStreamUserWithViewsResponseBody(res.Projected))
 	case "tiny":
@@ -134,38 +134,11 @@ func (s *StreamUserWithViewsServerStream) Close() error {
 // close opens the websocket connection when needed, sends its normal close
 // message, and closes it.
 func (s *StreamUserWithViewsServerStream) close() error {
-	var err error
-	view := s.view
-	if view == "" {
-		view = "default"
+	// A later view change must not prevent closing an established connection.
+	if err := s.Prepare(); err != nil && s.conn == nil {
+		return err
 	}
-	switch view {
-	case "default":
-	case "tiny":
-	default:
-		return goa.InvalidEnumValueError("view", view, []any{"default", "tiny"})
-	}
-	// Upgrade the HTTP connection to a websocket connection only once. Connection
-	// upgrade is done here so that authorization logic in the endpoint is executed
-	// before calling the actual service method which may call Close().
-	s.once.Do(func() {
-		respHdr := make(http.Header)
-		respHdr.Add("goa-view", view)
-		var conn *websocket.Conn
-		conn, err = s.upgrader.Upgrade(s.w, s.r, respHdr)
-		if err != nil {
-			s.upgradeErr = err
-			return
-		}
-		if s.configurer != nil {
-			conn = s.configurer(conn, s.cancel)
-		}
-		s.conn = conn
-	})
-	if s.upgradeErr != nil {
-		return s.upgradeErr
-	}
-	if err = s.conn.WriteControl(
+	if err := s.conn.WriteControl(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "server closing connection"),
 		time.Now().Add(time.Second),

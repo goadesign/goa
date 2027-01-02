@@ -6,31 +6,10 @@ several views keeps only the caller's view choice in generated code.
 {{ comment .SendDesc }}
 func (s *{{ .VarDeclaration.Name }}) {{ .SendName }}(v {{ .SendTypeRef }}) error {
 {{- if eq .Type "server" }}
-	{{- if and .Endpoint.Method.ViewedResult (not .Endpoint.Method.ViewedResult.ViewName) }}
-		view := s.view
-		if view == "" {
-			view = "default"
-		}
-		if s.sentView != "" && view != s.sentView {
-			return goa.InvalidEnumValueError("view", view, []any{s.sentView})
-		}
-		switch view {
-		{{- range .Endpoint.Method.ViewedResult.Views }}
-		case {{ printf "%q" .Name }}:
-		{{- end }}
-		default:
-			return goa.InvalidEnumValueError("view", view, []any{ {{ range .Endpoint.Method.ViewedResult.Views }}{{ printf "%q" .Name }}, {{ end }} })
-		}
-	{{- end }}
-	{{- if not (isClientStreamKind .Kind) }}
-		var err error
-		{{- template "partial_websocket_upgrade" (upgradeParams .Endpoint .SendName) }}
-		{{- if and .Endpoint.Method.ViewedResult (not .Endpoint.Method.ViewedResult.ViewName) }}
-		if s.sentView == "" {
-			s.sentView = view
-		}
-		{{- end }}
-	{{- else }}
+	if err := s.Prepare(); err != nil {
+		return err
+	}
+	{{- if isClientStreamKind .Kind }}
 		defer s.conn.Close()
 	{{- end }}
 	{{- if .Endpoint.Method.ViewedResult }}
@@ -48,9 +27,9 @@ func (s *{{ .VarDeclaration.Name }}) {{ .SendName }}(v {{ .SendTypeRef }}) error
 					{{- $vsb := (viewedServerBody $.Response.ServerBody .Endpoint.Method.ViewedResult.ViewName) }}
 					body := {{ $vsb.Init.Declaration.Name }}({{ range $vsb.Init.ServerArgs }}{{ .Ref }}, {{ end }})
 				{{- else }}
-					switch view {
+					switch view := s.sentView; view {
 					{{- range .Endpoint.Method.ViewedResult.Views }}
-						case {{ printf "%q" .Name }}{{ if eq .Name "default" }}, ""{{ end }}:
+						case {{ printf "%q" .Name }}:
 							res := {{ $.PkgName }}.{{ $.Endpoint.Method.ViewedResult.Init.Declaration.Name }}(v, {{ printf "%q" .Name }})
 						{{- $vsb := (viewedServerBody $.Response.ServerBody .Name) }}
 							return s.conn.WriteJSON({{ $vsb.Init.Declaration.Name }}({{ range $vsb.Init.ServerArgs }}{{ .Ref }}, {{ end }}))
