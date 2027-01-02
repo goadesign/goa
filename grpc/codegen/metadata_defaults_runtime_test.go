@@ -166,7 +166,7 @@ func TestDefaults(t *testing.T) {
 				Tags:  []genjobs.Color{""},
 				Raw:   []byte{},
 				Extra: "",
-				IDs:   []uint32{4294967295},
+				Ids:   []uint32{4294967295},
 				Note:  &note,
 			}, decoded)
 		})
