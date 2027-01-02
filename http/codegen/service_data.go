@@ -767,6 +767,9 @@ type (
 		StringSlice bool
 		// Slice is true if the attribute type is an array.
 		Slice bool
+		// OmitNil is true if the Go field is an interface whose nil value
+		// must be left out of a request.
+		OmitNil bool
 		// cliAttribute carries the wire type and validation used by the flag.
 		cliAttribute *expr.AttributeExpr
 	}
@@ -4133,6 +4136,7 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 			HTTPName:     elem,
 			Slice:        slice,
 			StringSlice:  stringSlice,
+			OmitNil:      isInterfaceField(fieldAtt),
 			cliAttribute: validationAttribute,
 			AttributeData: &AttributeData{
 				Name:           name,
@@ -4165,6 +4169,14 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 		}, att)
 		return nil
 	})
+}
+
+// isInterfaceField reports whether the Go field of an attribute of type Any is
+// an interface. A struct:field:type override may select a type that cannot be
+// compared to nil.
+func isInterfaceField(attribute *expr.AttributeExpr) bool {
+	customType, _ := codegen.GetMetaType(attribute)
+	return attribute.Type.Kind() == expr.AnyKind && customType == ""
 }
 
 // elementInitArg returns a payload constructor argument backed by a copy of

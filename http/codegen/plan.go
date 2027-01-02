@@ -595,6 +595,9 @@ type (
 		StringSlice bool
 		// Slice reports whether the value is an array.
 		Slice bool
+		// OmitNil reports whether the shared request template must leave out a
+		// nil interface value.
+		OmitNil bool
 	}
 
 	// JSONRPCHeaderData contains one response header read by JSON-RPC clients.

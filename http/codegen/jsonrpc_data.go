@@ -526,6 +526,7 @@ func copyJSONRPCElement(element *Element) JSONRPCElementData {
 		HTTPName:     element.HTTPName,
 		StringSlice:  element.StringSlice,
 		Slice:        element.Slice,
+		OmitNil:      element.OmitNil,
 	}
 	if array := expr.AsArray(dataType); array != nil {
 		result.ElemTypeName = array.ElemType.Type.Name()

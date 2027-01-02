@@ -35,7 +35,7 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 		{{- end }}
 	{{- range .Payload.Request.Headers }}
 		{{- if .FieldName }}
-			{{- if .FieldPointer }}
+			{{- if or .FieldPointer .OmitNil }}
 		if p.{{ .FieldName }} != nil {
 			{{- else }}
 			{
@@ -83,7 +83,7 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 			{{- if .FieldName }}
 				{{- $target = printf "p.%s" .FieldName }}
 			{{- end }}
-			{{- if or .FieldPointer (eq .Type.Name "bytes") }}
+			{{- if or .FieldPointer (eq .Type.Name "bytes") .OmitNil }}
 		if {{ $target }} != nil {
 			{{- else }}
 			{
@@ -145,9 +145,10 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 		{{- else if .Map }}
 			{{- template "partial_client_map_conversion" (mapConversionData .Type .FieldType .HTTPName "p" .FieldName true) }}
 		{{- else if .FieldName }}
+			{{- $checkNil := or .FieldPointer .OmitNil }}
 			{{- /* Named DSL string types keep their existing string conversion. */}}
 			{{- $marshalText := and .IsTextUnmarshaler (not (isAlias .FieldType)) }}
-			{{- if .FieldPointer }}
+			{{- if $checkNil }}
 		if p.{{ .FieldName }} != nil {
 			{{- else if $marshalText }}
 		{
@@ -171,7 +172,7 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 			{{- end }}
 		values.Add("{{ .HTTPName }}", {{ template "partial_client_type_expression" (typeConversionData .Type .FieldType "" $target) }})
 			{{- end }}
-			{{- if or .FieldPointer $marshalText }}
+			{{- if or $checkNil $marshalText }}
 		}
 			{{- end }}
 		{{- else }}
