@@ -10,6 +10,16 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// yamlMarshaler is written as the value it holds.
+type yamlMarshaler struct{ value any }
+
+// panicMarshaler must not be written.
+type panicMarshaler struct{}
+
+func (m yamlMarshaler) MarshalYAML() (any, error) { return m.value, nil }
+
+func (panicMarshaler) MarshalYAML() (any, error) { panic("ignored field was written") }
+
 func TestToYAMLStrings(t *testing.T) {
 	const address = "0xf47261b0000000000000000000000000e41d2489571d322189246dafa5ebde1f4699f498"
 	cases := []struct {
@@ -111,6 +121,56 @@ func TestToYAMLKeepsValuesNextToQuotedStrings(t *testing.T) {
 			require.Equal(t, c.Want, toYAML(c.Value))
 		})
 	}
+}
+
+func TestToYAMLQuotesNodes(t *testing.T) {
+	const date = "3117-95-58"
+	scalar := func(style yaml.Style, tag, value string) *yaml.Node {
+		return &yaml.Node{Kind: yaml.ScalarNode, Style: style, Tag: tag, Value: value}
+	}
+	cases := []struct {
+		Name string
+		Node *yaml.Node
+		Want string
+	}{
+		{"double quoted", scalar(yaml.DoubleQuotedStyle, "!!str", date), `"3117-95-58"`},
+		{"single quoted", scalar(yaml.SingleQuotedStyle, "!!str", date), `'3117-95-58'`},
+		{"plain", scalar(0, "!!str", date), `"3117-95-58"`},
+		{"plain without a tag", scalar(0, "", date), `"3117-95-58"`},
+		{"written tag", scalar(yaml.TaggedStyle, "!!str", date), `!!str "3117-95-58"`},
+		{"other tag", scalar(0, "!version", date), `!version 3117-95-58`},
+		{"number", scalar(0, "!!int", "0xff"), `0xff`},
+		{"list", &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{
+			scalar(0, "!!str", "text"), scalar(0, "!!str", date),
+		}}, `[text, "3117-95-58"]`},
+	}
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) {
+			before, err := yaml.Marshal(c.Node)
+			require.NoError(t, err)
+			for name, value := range map[string]any{
+				"node":                     *c.Node,
+				"pointer":                  c.Node,
+				"marshaler with a node":    yamlMarshaler{*c.Node},
+				"marshaler with a pointer": yamlMarshaler{c.Node},
+			} {
+				// The other string makes sure that the map is copied.
+				encoded := toYAML(map[string]any{"date": date, "value": value})
+				require.Equal(t, "date: \"3117-95-58\"\nvalue: "+c.Want+"\n", encoded, name)
+			}
+			after, err := yaml.Marshal(c.Node)
+			require.NoError(t, err)
+			require.Equal(t, string(before), string(after), "the node was changed")
+		})
+	}
+}
+
+func TestToYAMLSkipsIgnoredFields(t *testing.T) {
+	value := struct {
+		Date    string         `yaml:"date"`
+		Ignored panicMarshaler `yaml:"-"`
+	}{Date: "3117-95-58"}
+	require.Equal(t, "date: \"3117-95-58\"\n", toYAML(value))
 }
 
 func TestToYAMLQuotesStringsNextToText(t *testing.T) {
