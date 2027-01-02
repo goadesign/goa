@@ -4136,7 +4136,7 @@ func (sds *ServicesData) extractElements(kind httpElementKind, a *expr.MappedAtt
 			HTTPName:     elem,
 			Slice:        slice,
 			StringSlice:  stringSlice,
-			OmitNil:      isInterfaceField(att),
+			OmitNil:      isInterfaceField(fieldAtt),
 			cliAttribute: validationAttribute,
 			AttributeData: &AttributeData{
 				Name:           name,

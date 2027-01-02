@@ -53,6 +53,11 @@ func TestHTTPAnyElementImports(t *testing.T) {
 		{name: "query_custom_type", fields: custom, client: true, http: func() {
 			dsl.Param("value")
 		}},
+		{name: "query_transport_type", fields: values, client: true, http: func() {
+			dsl.Param("value", func() {
+				dsl.Meta("struct:field:type", "string")
+			})
+		}},
 		{name: "request_header_custom_type", fields: custom, client: true, http: func() {
 			dsl.Header("value")
 		}},

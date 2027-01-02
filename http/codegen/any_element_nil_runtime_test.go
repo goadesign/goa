@@ -49,6 +49,22 @@ func TestGeneratedClientOmitsNilAny(t *testing.T) {
 					dsl.Param("query")
 				})
 			})
+			dsl.Method("override", func() {
+				dsl.Payload(func() {
+					dsl.Attribute("transport", dsl.Any)
+					dsl.Attribute("payload", dsl.Any, func() {
+						dsl.Meta("struct:field:type", "string")
+					})
+				})
+				dsl.HTTP(func() {
+					dsl.GET("/override")
+					// The payload field stays an interface.
+					dsl.Param("transport", func() {
+						dsl.Meta("struct:field:type", "string")
+					})
+					dsl.Param("payload")
+				})
+			})
 		})
 	})
 	plan := linkedHTTPPlanForRoot(t, root)
@@ -115,6 +131,20 @@ func TestNilRequiredAny(t *testing.T) {
 	require.NoError(t, EncodeFindRequest(nil)(request, &genevents.FindPayload{}))
 	_, err := genserver.DecodeFindRequest(goahttp.NewMuxer(), goahttp.RequestDecoder)(request)
 	require.ErrorContains(t, err, "\"query\" is missing")
+}
+
+func TestOverriddenAny(t *testing.T) {
+	for name, test := range map[string]struct {
+		payload *genevents.OverridePayload
+		want    string
+	}{
+		"nil":    {&genevents.OverridePayload{Payload: "two"}, "payload=two"},
+		"values": {&genevents.OverridePayload{Transport: 1, Payload: "two"}, "payload=two&transport=1"},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/override", nil)
+		require.NoError(t, EncodeOverrideRequest(nil)(request, test.payload), name)
+		require.Equal(t, test.want, request.URL.RawQuery, name)
+	}
 }
 
 func TestAnyValues(t *testing.T) {
