@@ -101,16 +101,25 @@ func clientFile(planned *servicePlan) *codegen.File {
 	title := fmt.Sprintf("%s client JSON-RPC transport", planned.name)
 	sections := make([]*codegen.SectionTemplate, 0, 3+len(planned.endpoints))
 	sections = append(sections, codegen.Header(title, "client", nil))
+	// Keep the SSE helpers available to plugins that replace these templates.
 	sections = append(sections, &codegen.SectionTemplate{
 		Name:   "jsonrpc-client-struct",
 		Source: jsonrpcTemplates.Read(clientStructT),
 		Data:   renderData,
+		FuncMap: map[string]any{
+			"hasSSE":        hasJSONRPCSSE,
+			"isSSEEndpoint": isJSONRPCSSEEndpoint,
+		},
 	})
 
 	sections = append(sections, &codegen.SectionTemplate{
 		Name:   "jsonrpc-client-init",
 		Source: jsonrpcTemplates.Read(clientInitT),
 		Data:   renderData,
+		FuncMap: map[string]any{
+			"hasSSE":        hasJSONRPCSSE,
+			"isSSEEndpoint": isJSONRPCSSEEndpoint,
+		},
 	})
 
 	funcs := viewedResultFuncs(planned)
@@ -127,4 +136,29 @@ func clientFile(planned *servicePlan) *codegen.File {
 	}
 
 	return &codegen.File{Path: path, SectionTemplates: sections}
+}
+
+// hasJSONRPCSSE reports whether a service has a method that sends server-sent
+// events.
+func hasJSONRPCSSE(data any) bool {
+	service := jsonRPCClientService(data)
+	for _, endpoint := range service.Endpoints {
+		if endpoint.SSE != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// jsonRPCClientService returns the copied service values used to write a
+// generated client.
+func jsonRPCClientService(data any) httpcodegen.JSONRPCServiceSnapshot {
+	switch value := data.(type) {
+	case httpcodegen.JSONRPCServiceSnapshot:
+		return value
+	case *clientTemplateData:
+		return value.JSONRPCServiceSnapshot
+	default:
+		panic(fmt.Sprintf("JSON-RPC client received data of type %T", data))
+	}
 }
