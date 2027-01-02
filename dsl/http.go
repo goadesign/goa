@@ -734,10 +734,12 @@ func Param(name string, args ...any) {
 // MapParams must appear in a Method HTTP expression to map the query string
 // parameters with the Method's Payload.
 //
-// MapParams accepts one optional argument which specifes the Payload
+// MapParams accepts one optional argument which specifies the Payload
 // attribute to which the query string parameters must be mapped. This Payload
 // attribute must be a map. If no argument is specified, the query string
 // parameters are mapped with the entire Payload (the Payload must be a map).
+// The map keys must be primitives. The map elements must be primitives or
+// arrays of primitives.
 //
 // Example:
 //
@@ -837,7 +839,8 @@ func FormRequest() {
 // which to stream the request body. This makes it possible to stream requests
 // without requiring the entire content to be loaded in memory for
 // encoding/decoding. Note that the use of this function is incompatible with
-// gRPC and calling it on a method that defines a gRPC transport is an error.
+// gRPC and JSON-RPC: calling it on a method that defines either transport is an
+// error.
 //
 // SkipRequestBodyEncodeDecode must appear in a HTTP endpoint expression.
 //
@@ -870,8 +873,8 @@ func SkipRequestBodyEncodeDecode() {
 // also gets access to a reader to stream the incoming response body. This makes
 // it possible to stream responses without requiring the entire content to be
 // loaded in memory for encoding/decoding. Note that the use of this function is
-// incompatible with gRPC and calling it on a method that defines a gRPC
-// transport is an error.
+// incompatible with gRPC and JSON-RPC: calling it on a method that defines
+// either transport is an error.
 //
 // SkipResponseBodyEncodeDecode must appear in a HTTP endpoint expression.
 //

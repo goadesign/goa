@@ -170,7 +170,7 @@ func ProtobufUnionUsesHelper(source, target *expr.AttributeExpr) bool {
 		return UnaliasPrimitive(source).Type != UnaliasPrimitive(target).Type
 	}
 	_, named := source.Type.(expr.UserType)
-	return named
+	return named || expr.IsObject(source.Type)
 }
 
 // sameHelperAttribute compares the facts that can change gRPC conversion
@@ -178,8 +178,11 @@ func ProtobufUnionUsesHelper(source, target *expr.AttributeExpr) bool {
 // not affect that code. Required fields, defaults, generated field types, and
 // protobuf wrappers do.
 func sameHelperAttribute(first, next *expr.AttributeExpr, seen map[attributePair]struct{}) bool {
+	if first == next {
+		return true
+	}
 	if first == nil || next == nil {
-		return first == next
+		return false
 	}
 	pair := attributePair{first: first, next: next}
 	if _, ok := seen[pair]; ok {

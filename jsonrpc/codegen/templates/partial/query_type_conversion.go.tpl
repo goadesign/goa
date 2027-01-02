@@ -1,3 +1,4 @@
+{{/* import locals transport: err2 pv v */ -}}
 	{{- if eq .TypeName "bytes" }}
 		{{ .VarName }} = []byte({{.VarName}}Raw)
 	{{- else if eq .TypeName "int" }}

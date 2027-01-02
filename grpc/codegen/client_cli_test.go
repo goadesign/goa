@@ -2,6 +2,8 @@ package codegen
 
 import (
 	"bytes"
+	"encoding/json"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -10,6 +12,7 @@ import (
 	"goa.design/goa/v3/codegen/cli"
 	"goa.design/goa/v3/codegen/testutil"
 	"goa.design/goa/v3/dsl"
+	"goa.design/goa/v3/expr"
 	"goa.design/goa/v3/grpc/codegen/testdata"
 )
 
@@ -163,32 +166,115 @@ func TestClientCLIMessageExampleProjectsDesignAttributeNames(t *testing.T) {
 	require.Contains(t, builderCode, `\"page_size\": 25`)
 }
 
-// TestClientCLINonObjectPayloadWithMessageExample verifies that a non-object
-// payload using an explicit single-field gRPC Message renders its example
-// without panicking.
-func TestClientCLINonObjectPayloadWithMessageExample(t *testing.T) {
-	root := RunGRPCDSL(t, func() {
-		item := dsl.Type("RecordItem", func() {
-			dsl.Field(1, "ItemID", dsl.String)
-		})
-		items := dsl.ArrayOf(item)
-		dsl.Service("Catalog", func() {
-			dsl.Method("Batch", func() {
-				dsl.Payload(items)
-				dsl.GRPC(func() {
-					dsl.Message(func() {
-						dsl.Field(1, "items", items)
-						dsl.Example([]dsl.Val{{"ItemID": "i-1"}})
+// TestClientCLINamedCollectionExamples checks that examples for collection
+// entries wrapped in protobuf messages use the generated field names and
+// preserve authored map keys.
+func TestClientCLINamedCollectionExamples(t *testing.T) {
+	cases := []struct {
+		name       string
+		collection func(expr.UserType) expr.DataType
+		example    dsl.Val
+		want       string
+	}{
+		{
+			name: "map of named arrays",
+			collection: func(item expr.UserType) expr.DataType {
+				return dsl.MapOf(dsl.String, dsl.Type("Row", dsl.ArrayOf(item)))
+			},
+		},
+		{
+			name: "array of named maps",
+			collection: func(item expr.UserType) expr.DataType {
+				return dsl.ArrayOf(dsl.Type("Table", dsl.MapOf(dsl.String, item)))
+			},
+		},
+		{
+			name: "authored map key named field",
+			collection: func(item expr.UserType) expr.DataType {
+				return dsl.ArrayOf(dsl.Type("Table", dsl.MapOf(dsl.String, item)))
+			},
+			example: dsl.Val{"entries": []map[string]dsl.Val{{"field": {"ItemID": "explicit-id"}}}},
+			want:    `{"entries":[{"field":{"field":{"item_id":"explicit-id"}}}]}`,
+		},
+		{
+			name: "authored map of named arrays inside an array",
+			collection: func(item expr.UserType) expr.DataType {
+				row := dsl.Type("Row", dsl.ArrayOf(item))
+				return dsl.ArrayOf(dsl.Type("Table", dsl.MapOf(dsl.String, row)))
+			},
+			example: dsl.Val{"entries": []map[string][]dsl.Val{{"field": {{"ItemID": "explicit-id"}}}}},
+			want:    `{"entries":[{"field":{"field":{"field":[{"item_id":"explicit-id"}]}}}]}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := RunGRPCDSL(t, func() {
+				item := dsl.Type("RecordItem", func() {
+					dsl.Field(1, "ItemID", dsl.String)
+				})
+				collection := tc.collection(item)
+				dsl.Service("Catalog", func() {
+					dsl.Method("List", func() {
+						dsl.Payload(func() { dsl.Field(1, "entries", collection) })
+						dsl.GRPC(func() {
+							if tc.example != nil {
+								dsl.Message(func() { dsl.Example(tc.example) })
+							}
+						})
 					})
 				})
 			})
+
+			files := clientCLIFiles(CreateGRPCServices(root))
+			require.Len(t, files, 2)
+			builder := codegen.SectionsCode(t, files[1].Section("cli-build-payload"))
+			require.Contains(t, builder, "\\\"item_id\\\"")
+			if tc.want != "" {
+				var example bytes.Buffer
+				require.NoError(t, json.Indent(&example, []byte(tc.want), "   ", "   "))
+				require.Contains(t, builder, strconv.Quote("'"+example.String()+"'"))
+			}
 		})
-	})
+	}
+}
 
-	services := CreateGRPCServices(root)
-	files := clientCLIFiles(services)
-	require.Len(t, files, 2)
+// TestClientCLINonObjectPayloadWithMessageExample checks both supported example
+// forms for an explicit gRPC Message around a non-object payload.
+func TestClientCLINonObjectPayloadWithMessageExample(t *testing.T) {
+	itemsExample := []dsl.Val{{"ItemID": "i-1"}}
+	for _, tc := range []struct {
+		name    string
+		example any
+	}{
+		{name: "service value", example: itemsExample},
+		{name: "wrapped message", example: dsl.Val{"field": itemsExample}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := RunGRPCDSL(t, func() {
+				item := dsl.Type("RecordItem", func() {
+					dsl.Field(1, "ItemID", dsl.String)
+				})
+				items := dsl.ArrayOf(item)
+				dsl.Service("Catalog", func() {
+					dsl.Method("Batch", func() {
+						dsl.Payload(items)
+						dsl.GRPC(func() {
+							dsl.Message(func() {
+								dsl.Field(1, "items", items)
+								dsl.Example(tc.example)
+							})
+						})
+					})
+				})
+			})
 
-	builderCode := codegen.SectionsCode(t, files[1].Section("cli-build-payload"))
-	require.Contains(t, builderCode, `\"item_id\": \"i-1\"`)
+			files := clientCLIFiles(CreateGRPCServices(root))
+			require.Len(t, files, 2)
+
+			builderCode := codegen.SectionsCode(t, files[1].Section("cli-build-payload"))
+			var example bytes.Buffer
+			require.NoError(t, json.Indent(&example, []byte(`{"field":[{"item_id":"i-1"}]}`), "   ", "   "))
+			require.Contains(t, builderCode, strconv.Quote("'"+example.String()+"'"))
+		})
+	}
 }

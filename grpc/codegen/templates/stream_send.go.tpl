@@ -1,3 +1,4 @@
+{{/* import locals transport: ctx err res s v view vres */ -}}
 {{ comment .SendDesc }}
 func (s *{{ .Declaration.Name }}) {{ .SendName }}(res {{ .SendRef }}) error {
 {{- if and .Endpoint.Method.ViewedResult (eq .Type "server") }}
@@ -10,10 +11,8 @@ func (s *{{ .Declaration.Name }}) {{ .SendName }}(res {{ .SendRef }}) error {
 		return goa.InvalidEnumValueError("view", view, []any{s.sentView})
 	}
 	{{- end }}
-	{{- if .Endpoint.Method.ViewedResult.ViewName }}
-		vres := {{ .Endpoint.ServerServicePkgName }}.{{ .Endpoint.Method.ViewedResult.Init.Declaration.Name }}(res, {{ printf "%q" .Endpoint.Method.ViewedResult.ViewName }})
-	{{- else }}
-		vres := {{ .Endpoint.ServerServicePkgName }}.{{ .Endpoint.Method.ViewedResult.Init.Declaration.Name }}(res, view)
+	{{- if .SendConvert.Init.Args }}
+		vres := {{ .Endpoint.ServerServicePkgName }}.{{ .Endpoint.Method.ViewedResult.Init.Declaration.Name }}(res, {{ if .Endpoint.Method.ViewedResult.ViewName }}{{ printf "%q" .Endpoint.Method.ViewedResult.ViewName }}{{ else }}view{{ end }})
 	{{- end }}
 {{- end }}
 	{{- if gt (len .SendConverts) 1 }}
@@ -21,7 +20,7 @@ func (s *{{ .Declaration.Name }}) {{ .SendName }}(res {{ .SendRef }}) error {
 	switch view {
 	{{- range .SendConverts }}
 	case {{ printf "%q" .View }}{{ if eq .View "default" }}, ""{{ end }}:
-		v = {{ .Convert.Init.Declaration.Name }}(vres.Projected)
+		v = {{ .Convert.Init.Declaration.Name }}({{ if .Convert.Init.Args }}vres.Projected{{ end }})
 	{{- end }}
 	{{- if and .Endpoint.Method.ViewedResult (eq .Type "server") (not .Endpoint.Method.ViewedResult.ViewName) }}
 	default:
@@ -29,7 +28,7 @@ func (s *{{ .Declaration.Name }}) {{ .SendName }}(res {{ .SendRef }}) error {
 	{{- end }}
 	}
 	{{- else }}
-	v := {{ .SendConvert.Init.Declaration.Name }}({{ if and .Endpoint.Method.ViewedResult (eq .Type "server") }}vres.Projected{{ else }}res{{ end }})
+	v := {{ .SendConvert.Init.Declaration.Name }}({{ if .SendConvert.Init.Args }}{{ if and .Endpoint.Method.ViewedResult (eq .Type "server") }}vres.Projected{{ else }}res{{ end }}{{ end }})
 	{{- end }}
 	{{- if and .Endpoint.Method.ViewedResult (eq .Type "server") (not .Endpoint.Method.ViewedResult.ViewName) }}
 	if s.sentView == "" {

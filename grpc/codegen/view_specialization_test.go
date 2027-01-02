@@ -209,6 +209,54 @@ func TestViewedResponseValidationNamesIgnoreViewOrder(t *testing.T) {
 	require.Equal(t, "ValidateShowResponse", forward[expr.DefaultView])
 }
 
+// TestViewedResponseNestedValidatorNames checks that two views sharing a wire
+// message call different validators when they retain different nested rules.
+func TestViewedResponseNestedValidatorNames(t *testing.T) {
+	root := RunGRPCDSL(t, func() {
+		d.API("ViewAPI", func() {})
+		detail := d.ResultType("application/vnd.view-detail", func() {
+			d.TypeName("ViewDetail")
+			d.Attributes(func() {
+				d.Field(1, "code", d.String, func() { d.MinLength(2) })
+				d.Field(2, "label", d.String, func() { d.MaxLength(6) })
+			})
+			d.View("tiny", func() { d.Attribute("code") })
+		})
+		result := d.ResultType("application/vnd.view-result", func() {
+			d.Attributes(func() { d.Field(1, "detail", detail) })
+			d.View("tiny", func() { d.Attribute("detail", func() { d.View("tiny") }) })
+		})
+		d.Service("ViewService", func() {
+			d.Method("Show", func() {
+				d.Result(result)
+				d.GRPC(func() {})
+			})
+		})
+	})
+	services := CreateGRPCServices(root)
+	service := services.Get("ViewService")
+	validators := make(map[string]*ValidationData)
+	for _, validator := range service.validations {
+		validators[validator.Declaration.Name()] = validator
+	}
+	conversions := make(map[string]*ValidationData)
+	for _, conversion := range service.Endpoints[0].Response.ClientConverts {
+		conversions[conversion.View] = conversion.Convert.Validation
+	}
+
+	const fullName = "validateViewAPI_ViewService_ViewDetail_At_detail_From_Show_Response_Field_detail"
+	const tinyName = "validateViewAPI_ViewService_ViewDetail_At_detail_From_Show_Response_View_tiny_Field_detail"
+	require.Contains(t, validators, fullName)
+	require.Contains(t, validators, tinyName)
+	require.Equal(t, validators[fullName].SrcRef, validators[tinyName].SrcRef)
+	require.Contains(t, validators[fullName].Def, `InvalidLengthError("detail.code"`)
+	require.Contains(t, validators[fullName].Def, `InvalidLengthError("detail.label"`)
+	require.Contains(t, validators[tinyName].Def, `InvalidLengthError("detail.code"`)
+	require.NotContains(t, validators[tinyName].Def, `InvalidLengthError("detail.label"`)
+	require.Contains(t, conversions[expr.DefaultView].Def, fullName+"(message.Detail)")
+	require.Contains(t, conversions["tiny"].Def, tinyName+"(message.Detail)")
+}
+
 // TestGRPCProtobufValidationForRecursiveView checks that selected and omitted
 // recursive fields are each visited once while their validation rules are kept
 // or removed.

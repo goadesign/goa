@@ -15,7 +15,7 @@
 # - "all" is the default target, it runs "lint" and "test"
 #
 MAJOR=3
-MINOR=38
+MINOR=39
 BUILD=0
 PREVIEW_NUMBER?=
 

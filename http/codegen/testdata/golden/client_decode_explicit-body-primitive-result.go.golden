@@ -4,6 +4,15 @@
 // MethodExplicitBodyPrimitiveResultMultipleView endpoint. restoreBody controls
 // whether the response body should be restored after having been read.
 func DecodeMethodExplicitBodyPrimitiveResultMultipleViewResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return decodeMethodExplicitBodyPrimitiveResultMultipleViewResponse(decoder, restoreBody, nil)
+}
+
+// decodeMethodExplicitBodyPrimitiveResultMultipleViewResponse decodes a
+// response like DecodeMethodExplicitBodyPrimitiveResultMultipleViewResponse
+// and calls responseErrorDecoder for a response no generated case recognizes.
+// A nil responseErrorDecoder, or one that returns a nil error, keeps the
+// invalid response fallback.
+func decodeMethodExplicitBodyPrimitiveResultMultipleViewResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool, responseErrorDecoder func(*http.Response) error) func(*http.Response) (any, error) {
 	return func(resp *http.Response) (result any, decodeErr error) {
 		responseBody := resp.Body
 		if restoreBody {
@@ -61,6 +70,13 @@ func DecodeMethodExplicitBodyPrimitiveResultMultipleViewResponse(decoder func(*h
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				return nil, goahttp.ErrDecodingError("ServiceExplicitBodyPrimitiveResultMultipleView", "MethodExplicitBodyPrimitiveResultMultipleView", err)
+			}
+			if responseErrorDecoder != nil {
+				errResp := *resp
+				errResp.Body = io.NopCloser(bytes.NewReader(body))
+				if err := responseErrorDecoder(&errResp); err != nil {
+					return nil, err
+				}
 			}
 			return nil, goahttp.ErrInvalidResponse("ServiceExplicitBodyPrimitiveResultMultipleView", "MethodExplicitBodyPrimitiveResultMultipleView", resp.StatusCode, string(body))
 		}

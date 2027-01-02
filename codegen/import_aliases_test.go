@@ -132,6 +132,30 @@ func TestImportAliasHighestPriorityWinsPerPath(t *testing.T) {
 	require.Equal(t, "json", freeze(true))
 }
 
+// TestImportAliasAvoidsLocals checks numeric suffixes, required qualifiers,
+// and the separate namespace of true package declarations.
+func TestImportAliasAvoidsLocals(t *testing.T) {
+	generation := mustTestGeneration(t, "generated.local/gen", nil)
+	pkg := mustClaimTestPackage(t, generation, "generated.local/gen/consumer")
+	service := NewImport("request", "generated.local/gen/request")
+	require.NoError(t, pkg.ReserveImportLocals("request", "request3", "ordinary"))
+	require.NoError(t, pkg.RequireImport(NewImport("request2", "example.com/required")))
+	require.NoError(t, pkg.RequireImport(NewImport("ordinary", "example.com/fixed")))
+	require.NoError(t, pkg.ReserveGeneratedImport(service))
+	require.NoError(t, pkg.ReserveGeneratedImport(SimpleImport("generated.local/gen/other")))
+	declaration := NewExactName(NameType, "request")
+	require.NoError(t, pkg.DeclareName(declaration))
+	require.NoError(t, generation.Freeze())
+
+	require.Equal(t, "request4", pkg.ImportName(service.Path))
+	require.Equal(t, "request4", pkg.Import(service.Path).Name)
+	require.Equal(t, "request2", pkg.ImportName("example.com/required"))
+	require.Equal(t, "ordinary", pkg.ImportName("example.com/fixed"))
+	require.Equal(t, "other", pkg.ImportName("generated.local/gen/other"))
+	require.Equal(t, "request", declaration.Name())
+	require.Error(t, pkg.ReserveImportLocals("late"))
+}
+
 // TestGeneratedImportPreferenceIsOrderIndependent verifies that repeated
 // generated-package preferences for one path use deterministic spelling.
 func TestGeneratedImportPreferenceIsOrderIndependent(t *testing.T) {

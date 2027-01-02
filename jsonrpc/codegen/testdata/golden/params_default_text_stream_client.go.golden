@@ -1,8 +1,8 @@
 type (
 	// StreamDefaultTextClientStream reads results sent as server-sent events.
 	StreamDefaultTextClientStream interface {
-		Recv() (*params.DefaultTextEvent, error)
-		RecvWithContext(context.Context) (*params.DefaultTextEvent, error)
+		Recv() (*params2.DefaultTextEvent, error)
+		RecvWithContext(context.Context) (*params2.DefaultTextEvent, error)
 		Close() error
 	}
 
@@ -169,17 +169,17 @@ func (s *StreamDefaultTextStreamImpl) finishSSELine(line string) string {
 }
 
 // Recv reads instances of "DefaultTextEvent" from the stream.
-func (s *StreamDefaultTextStreamImpl) Recv() (*params.DefaultTextEvent, error) {
+func (s *StreamDefaultTextStreamImpl) Recv() (*params2.DefaultTextEvent, error) {
 	return s.RecvWithContext(context.Background())
 }
 
 // RecvWithContext reads instances of "DefaultTextEvent" from the stream with
 // context.
-func (s *StreamDefaultTextStreamImpl) RecvWithContext(ctx context.Context) (*params.DefaultTextEvent, error) {
+func (s *StreamDefaultTextStreamImpl) RecvWithContext(ctx context.Context) (*params2.DefaultTextEvent, error) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
-	var zero *params.DefaultTextEvent
+	var zero *params2.DefaultTextEvent
 
 	if s.closed {
 		return zero, io.EOF
@@ -291,7 +291,7 @@ func (s *StreamDefaultTextStreamImpl) endStream(err error) error {
 }
 
 // decodeResult passes one successful stream item to the decoder configured by NewClient.
-func (s *StreamDefaultTextStreamImpl) decodeResult(data json.RawMessage) (*params.DefaultTextEvent, error) {
+func (s *StreamDefaultTextStreamImpl) decodeResult(data json.RawMessage) (*params2.DefaultTextEvent, error) {
 	resp := &http.Response{
 		StatusCode: http.StatusOK,
 		Body:       io.NopCloser(bytes.NewReader(data)),
@@ -303,13 +303,13 @@ func (s *StreamDefaultTextStreamImpl) decodeResult(data json.RawMessage) (*param
 	)
 	if len(data) > 0 {
 		if err = decoder.Decode(&body.Data); err != nil {
-			var zero *params.DefaultTextEvent
+			var zero *params2.DefaultTextEvent
 			return zero, goahttp.ErrDecodingError("params", "stream_default_text", err)
 		}
 	}
 	err = ValidateStreamDefaultTextResponseBody(&body)
 	if err != nil {
-		var zero *params.DefaultTextEvent
+		var zero *params2.DefaultTextEvent
 		return zero, goahttp.ErrValidationError("params", "stream_default_text", err)
 	}
 	result := NewStreamDefaultTextDefaultTextEventOK(&body)

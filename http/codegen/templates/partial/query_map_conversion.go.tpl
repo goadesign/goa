@@ -1,3 +1,6 @@
+{{/* import locals transport:
+closeIdx keya keyaRaw keyb keybRaw openIdx val vala valaRaw valb valbRaw
+*/ -}}
 	if {{ .VarName }} == nil {
 		{{ .VarName }} = make({{ goTypeRef .Type }})
 	}

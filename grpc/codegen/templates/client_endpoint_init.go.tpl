@@ -1,3 +1,6 @@
+{{/* import locals transport:
+c cause child ctx ctxErr err inv joined message ok opts remote request res resp rpc singleCause v
+*/ -}}
 {{- $retry := and .Method.Idempotent (eq .Method.StreamKind 1) }}
 {{ printf "%s calls the %q function in %s.%s interface." .Method.VarName .Method.VarName .ClientProtobufPkgName .ClientInterface | comment }}
 func (c *{{ .ClientStructDeclaration.Name }}) {{ .Method.VarName }}() goa.Endpoint {

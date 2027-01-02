@@ -4,6 +4,7 @@ package codegen
 
 import (
 	"fmt"
+	"path"
 	"strings"
 
 	"goa.design/goa/v3/codegen"
@@ -20,6 +21,23 @@ func addEndpointImports(file *codegen.File, services *ServicesData) *codegen.Fil
 	header := file.SectionTemplates[0].Data.(map[string]any)
 	header["Imports"] = imports.Imports()
 	return file
+}
+
+// importNames returns the names of the packages imported by one generated file.
+// The file is relative to the service directory, for example "client/cli.go".
+func (d *ServicesData) importNames(sd *ServiceData, file string) []string {
+	filePath := path.Join("grpc", sd.Service.PathName, file)
+	imports := d.fileImports[path.Join(codegen.Gendir, filePath)]
+	if imports == nil {
+		panic(fmt.Sprintf("gRPC file %q has no planned imports", filePath))
+	}
+	output := d.generation.Package(path.Join(d.GenPkg(), path.Dir(filePath)))
+	paths := imports.Paths()
+	names := make([]string, len(paths))
+	for index, importPath := range paths {
+		names[index] = output.ImportName(importPath)
+	}
+	return names
 }
 
 // grpcFilePathKey makes generated file paths independent of the host path

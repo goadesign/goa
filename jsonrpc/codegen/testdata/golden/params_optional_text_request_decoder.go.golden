@@ -1,8 +1,8 @@
 // DecodeOptionalTextRequest returns a decoder for requests sent to the params
 // optional_text endpoint.
-func DecodeOptionalTextRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.Decoder) func(*http.Request, *jsonrpc.RawRequest) (*params.OptionalTextPayload, error) {
-	return func(r *http.Request, req *jsonrpc.RawRequest) (*params.OptionalTextPayload, error) {
-		var payload *params.OptionalTextPayload
+func DecodeOptionalTextRequest(mux goahttp.Muxer, decoder func(*http.Request) goahttp.Decoder) func(*http.Request, *jsonrpc.RawRequest) (*params2.OptionalTextPayload, error) {
+	return func(r *http.Request, req *jsonrpc.RawRequest) (*params2.OptionalTextPayload, error) {
+		var payload *params2.OptionalTextPayload
 		if len(req.Params) > 0 {
 			param, paramErr := jsonrpc.SinglePositionalParam(req.Params)
 			if paramErr != nil {

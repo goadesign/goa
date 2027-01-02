@@ -425,11 +425,17 @@ func (e *HTTPEndpointExpr) Validate() error {
 		verr.Add(e, "Endpoint name cannot be empty")
 	}
 
-	// SkipRequestBodyEncodeDecode is not compatible with gRPC or WebSocket
+	// SkipRequestBodyEncodeDecode is not compatible with gRPC, JSON-RPC, or
+	// WebSocket: none of them gives the method a raw HTTP request body.
 	if e.SkipRequestBodyEncodeDecode {
 		if s := e.MethodExpr.Service.design.API.GRPC.Service(e.Service.Name()); s != nil {
 			if s.Endpoint(e.Name()) != nil {
 				verr.Add(e, "Endpoint cannot use SkipRequestBodyEncodeDecode and define a gRPC transport.")
+			}
+		}
+		if s := e.MethodExpr.Service.design.API.JSONRPC.Service(e.Service.Name()); s != nil {
+			if s.Endpoint(e.Name()) != nil {
+				verr.Add(e, "Endpoint cannot use SkipRequestBodyEncodeDecode and define a JSON-RPC transport.")
 			}
 		}
 		if e.MethodExpr.IsPayloadStreaming() {
@@ -440,11 +446,17 @@ func (e *HTTPEndpointExpr) Validate() error {
 		}
 	}
 
-	// SkipResponseBodyEncodeDecode is not compatible with gRPC or WebSocket.
+	// SkipResponseBodyEncodeDecode is not compatible with gRPC, JSON-RPC, or
+	// WebSocket: none of them returns a raw HTTP response body.
 	if e.SkipResponseBodyEncodeDecode {
 		if s := e.MethodExpr.Service.design.API.GRPC.Service(e.Service.Name()); s != nil {
 			if s.Endpoint(e.Name()) != nil {
 				verr.Add(e, "Endpoint response cannot use SkipResponseBodyEncodeDecode and define a gRPC transport.")
+			}
+		}
+		if s := e.MethodExpr.Service.design.API.JSONRPC.Service(e.Service.Name()); s != nil {
+			if s.Endpoint(e.Name()) != nil {
+				verr.Add(e, "Endpoint response cannot use SkipResponseBodyEncodeDecode and define a JSON-RPC transport.")
 			}
 		}
 		if e.MethodExpr.IsPayloadStreaming() {
@@ -761,10 +773,8 @@ func (e *HTTPEndpointExpr) Validate() error {
 		hasHeaders = !e.Headers.IsEmpty()
 		hasCookies = !e.Cookies.IsEmpty()
 	)
+	verr.Merge(e.validateMapParams())
 	if isEmpty(e.MethodExpr.Payload) {
-		if e.MapQueryParams != nil {
-			verr.Add(e, "MapParams is set but Payload is not defined")
-		}
 		if e.MultipartRequest {
 			verr.Add(e, "MultipartRequest is set but Payload is not defined")
 		}
@@ -780,9 +790,6 @@ func (e *HTTPEndpointExpr) Validate() error {
 		return verr
 	}
 	if IsArray(e.MethodExpr.Payload.Type) {
-		if e.MapQueryParams != nil {
-			verr.Add(e, "MapParams is set but Payload type is array. Payload type must be map or an object with a map attribute")
-		}
 		if hasParams && e.MultipartRequest {
 			verr.Add(e, "Payload type is array but HTTP endpoint defines MultipartRequest and route/query string parameters. At most one of these must be defined.")
 		}
@@ -816,23 +823,9 @@ func (e *HTTPEndpointExpr) Validate() error {
 		}
 	}
 
-	if pMap := AsMap(e.MethodExpr.Payload.Type); pMap != nil {
-		if e.MapQueryParams != nil {
-			if e.MultipartRequest {
-				verr.Add(e, "Payload type is map but HTTP endpoint defines MultipartRequest and MapParams. At most one of these must be defined.")
-			}
-			if *e.MapQueryParams != "" {
-				verr.Add(e, "MapParams is set to an attribute in the Payload but Payload is a map. Payload must be an object with an attribute of map type")
-			}
-			if !IsPrimitive(pMap.KeyType.Type) {
-				verr.Add(e, "MapParams is set and Payload type is map. But payload key type must be a primitive")
-			}
-			if !IsPrimitive(pMap.ElemType.Type) && !IsArray(pMap.ElemType.Type) {
-				verr.Add(e, "MapParams is set and Payload type is map. But payload element type must be a primitive or array")
-			}
-			if IsArray(pMap.ElemType.Type) && !IsPrimitive(AsArray(pMap.ElemType.Type).ElemType.Type) {
-				verr.Add(e, "MapParams is set and Payload type is map. But array elements in payload element type must be primitive")
-			}
+	if IsMap(e.MethodExpr.Payload.Type) {
+		if e.MapQueryParams != nil && e.MultipartRequest {
+			verr.Add(e, "Payload type is map but HTTP endpoint defines MultipartRequest and MapParams. At most one of these must be defined.")
 		}
 		if hasParams && e.MultipartRequest {
 			verr.Add(e, "Payload type is map but HTTP endpoint defines MultipartRequest and route/query string parameters. At most one of these must be defined.")
@@ -854,13 +847,6 @@ func (e *HTTPEndpointExpr) Validate() error {
 	}
 
 	if IsObject(e.MethodExpr.Payload.Type) {
-		if e.MapQueryParams != nil {
-			if pAttr := *e.MapQueryParams; pAttr == "" {
-				verr.Add(e, "MapParams is set to map entire payload but payload is an object. Payload must be a map.")
-			} else if e.MethodExpr.Payload.Find(pAttr) == nil {
-				verr.Add(e, "MapParams is set to an attribute in Payload. But payload has no attribute with type map and name %s", pAttr)
-			}
-		}
 		if e.Body != nil {
 			if e.MultipartRequest {
 				verr.Add(e, "HTTP endpoint defines MultipartRequest and body. At most one of these must be defined.")
@@ -901,6 +887,53 @@ func (e *HTTPEndpointExpr) Validate() error {
 		}
 	}
 
+	return verr
+}
+
+// validateMapParams checks that MapParams selects a map, either the entire
+// payload or one of its attributes, whose keys and elements can be written in a
+// query string.
+func (e *HTTPEndpointExpr) validateMapParams() *eval.ValidationErrors {
+	verr := new(eval.ValidationErrors)
+	if e.MapQueryParams == nil {
+		return verr
+	}
+	payload := e.MethodExpr.Payload
+	if isEmpty(payload) {
+		verr.Add(e, "MapParams is set but Payload is not defined")
+		return verr
+	}
+	subject, selected := "payload", payload
+	if name := *e.MapQueryParams; name != "" {
+		// Apply Extend and Reference to a copy because the design is not
+		// finalized yet. Find would also return attributes that exist only in
+		// a type given to Reference, which adds no attribute to the payload.
+		resolved := NewAttributeGraphCopier().Copy(payload)
+		resolved.resolveInheritance(make(map[*AttributeExpr]struct{}))
+		subject, selected = fmt.Sprintf("payload attribute %q", name), nil
+		if object := AsObject(resolved.Type); object != nil {
+			selected = object.Attribute(name)
+		}
+		if selected == nil {
+			verr.Add(e, "MapParams is set but payload has no attribute %q", name)
+			return verr
+		}
+	}
+	params := AsMap(selected.Type)
+	if params == nil {
+		verr.Add(e, "MapParams is set but %s is not a map", subject)
+		return verr
+	}
+	if !IsPrimitive(params.KeyType.Type) {
+		verr.Add(e, "MapParams is set but %s key type is not a primitive", subject)
+	}
+	element := params.ElemType.Type
+	if array := AsArray(element); array != nil {
+		element = array.ElemType.Type
+	}
+	if !IsPrimitive(element) {
+		verr.Add(e, "MapParams is set but %s element type is not a primitive or an array of primitives", subject)
+	}
 	return verr
 }
 

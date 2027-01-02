@@ -1,3 +1,4 @@
+{{/* import locals transport: res v */ -}}
 {{ comment .Description }}
 func {{ .Declaration.Name }}({{- range .ServerArgs }}{{ .VarName }} {{ .TypeRef }}, {{ end }}) {{ .ReturnTypeRef }} {
 {{- if .OptionalBody }}

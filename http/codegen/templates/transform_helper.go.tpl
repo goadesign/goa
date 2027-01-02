@@ -1,3 +1,4 @@
+{{/* import locals transport: v */ -}}
 {{- $name := .Name -}}
 {{- if .Declaration -}}
 {{- $name = .Declaration.Name -}}

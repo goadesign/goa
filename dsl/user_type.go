@@ -104,11 +104,11 @@ func Type(name string, args ...any) expr.UserType {
 
 	t := &expr.UserTypeExpr{
 		TypeName: name,
-		AttributeExpr: &expr.AttributeExpr{
+		AttributeExpr: emptyAsObject(&expr.AttributeExpr{
 			Type:    base,
 			DSLFunc: fn,
 			Meta:    expr.MetaExpr{"openapi:typename": []string{name}},
-		},
+		}),
 	}
 	expr.Root.Types = append(expr.Root.Types, t)
 	return t
@@ -160,7 +160,7 @@ func ArrayOf(v any, fn ...func()) *expr.Array {
 	if len(fn) == 1 {
 		eval.Execute(fn[0], &at)
 	}
-	return &expr.Array{ElemType: &at}
+	return &expr.Array{ElemType: emptyAsObject(&at)}
 }
 
 // ArrayOfRequired creates an array type from its element type where elements
@@ -194,13 +194,16 @@ func ArrayOfRequired(v any, fn ...func()) *expr.Array {
 
 // MapOf creates a map from its key and element types.
 //
-// MapOf may be used wherever types can.
-// MapOf takes two arguments: the key and value types either by name of by reference.
+// Supply the key and element types by name or by reference. String keys work
+// across transports. gRPC also supports boolean and integer keys, including
+// aliases of the supported scalar types. For HTTP and JSON-RPC bodies encoded
+// as JSON, use string or integer keys for portability. HTTP bodies encoded
+// with gob can also use object keys, including Empty.
 //
 // Example:
 //
 //	var Review = Type("Review", func() {
-//	    Attribute("ratings", MapOf(Bottle, Int32), "Bottle ratings", func() {
+//	    Attribute("ratings", MapOf(String, Int32), "Ratings by bottle ID", func() {
 //	        Elem(func() {
 //	            Minimum(1)
 //	            Maximum(5)
@@ -246,6 +249,8 @@ func MapOf(k, v any, fn ...func()) *expr.Map {
 		mat := expr.AttributeExpr{Type: m}
 		eval.Execute(fn[0], &mat)
 	}
+	m.KeyType = emptyAsObject(m.KeyType)
+	m.ElemType = emptyAsObject(m.ElemType)
 	return m
 }
 
@@ -301,4 +306,15 @@ func Elem(fn func()) {
 	default:
 		eval.IncompatibleDSL()
 	}
+}
+
+// emptyAsObject gives a value declaration its own empty object. The Empty
+// singleton represents an omitted method or transport value.
+func emptyAsObject(attribute *expr.AttributeExpr) *expr.AttributeExpr {
+	if attribute.Type != expr.Empty {
+		return attribute
+	}
+	value := expr.DupAttShallow(attribute)
+	value.Type = &expr.Object{}
+	return value
 }

@@ -1,3 +1,4 @@
+{{/* import locals example server: dec enc */ -}}
 
 	// Provide the transport specific request decoder and response encoder.
 	// The goa http package has built-in support for JSON, XML and gob.

@@ -1,3 +1,4 @@
+{{/* import locals transport: e es i */ -}}
 	{{- if eq .Type.Name "boolean" -}}
 		{{ .VarName }} := strconv.FormatBool({{ if not .Required }}*{{ end }}{{ .Target }})
 	{{- else if eq .Type.Name "int" -}}

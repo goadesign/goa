@@ -35,9 +35,11 @@ func sseClientFile(svc *expr.HTTPServiceExpr, services *ServicesData) *codegen.F
 func sseClientTemplateSections(data *ServiceData) []*codegen.SectionTemplate {
 	sections := make([]*codegen.SectionTemplate, 0)
 	for _, ed := range data.Endpoints {
-		if ed.SSE == nil {
+		if ed.clientSSE == nil {
 			continue
 		}
+		endpoint := *ed
+		endpoint.SSE = ed.clientSSE
 		funcs := sseTemplateFuncs()
 		funcs["dict"] = dict
 		funcs["goTypeRef"] = func(dataType expr.DataType) string {
@@ -46,7 +48,7 @@ func sseClientTemplateSections(data *ServiceData) []*codegen.SectionTemplate {
 		sections = append(sections, &codegen.SectionTemplate{
 			Name:    "client-sse",
 			Source:  httpTemplates.Read(clientSseT, sseParseP, queryTypeConversionP, elementSliceConversionP, sliceItemConversionP),
-			Data:    ed,
+			Data:    &endpoint,
 			FuncMap: funcs,
 		})
 	}

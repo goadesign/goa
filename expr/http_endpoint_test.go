@@ -142,6 +142,30 @@ func TestHTTPEndpointValidation(t *testing.T) {
 		"endpoint-body-as-user-type": {
 			DSL: testdata.EndpointBodyAsUserType,
 		},
+		"endpoint-map-params-scalar-payload": {
+			DSL:   testdata.EndpointMapParamsScalarPayload,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload is not a map`,
+		},
+		"endpoint-map-params-scalar-payload-attribute": {
+			DSL:   testdata.EndpointMapParamsScalarPayloadAttribute,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload has no attribute "filter"`,
+		},
+		"endpoint-map-params-referenced-attribute": {
+			DSL: testdata.EndpointMapParamsReferencedAttribute,
+			Error: `service "Service" HTTP endpoint "Map": MapParams is set but payload has no attribute "filter"
+service "Service" HTTP endpoint "Object": MapParams is set but payload has no attribute "filter"`,
+		},
+		"endpoint-map-params-extended-attribute": {
+			DSL: testdata.EndpointMapParamsExtendedAttribute,
+		},
+		"endpoint-map-params-not-map": {
+			DSL:   testdata.EndpointMapParamsNotMap,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload attribute "filter" is not a map`,
+		},
+		"endpoint-map-params-nested-map": {
+			DSL:   testdata.EndpointMapParamsNestedMap,
+			Error: `service "Service" HTTP endpoint "Method": MapParams is set but payload attribute "filter" element type is not a primitive or an array of primitives`,
+		},
 		"endpoint-missing-token": {
 			DSL:   testdata.EndpointMissingToken,
 			Error: `service "Service" method "Method": payload of method "Method" of service "Service" does not define a JWT attribute, use Token to define one`,
@@ -179,6 +203,17 @@ service "Service" HTTP endpoint "Method": HTTP endpoint response body must be em
 		"endpoint-has-skip-encode-and-grpc": {
 			DSL:   testdata.EndpointHasSkipEncodeAndGRPC,
 			Error: `service "Service" HTTP endpoint "Method": Endpoint cannot use SkipRequestBodyEncodeDecode and define a gRPC transport.`,
+		},
+		"endpoint-has-skip-encode-and-jsonrpc": {
+			DSL:   testdata.EndpointHasSkipEncodeAndJSONRPC,
+			Error: `service "Service" HTTP endpoint "Method": Endpoint cannot use SkipRequestBodyEncodeDecode and define a JSON-RPC transport.`,
+		},
+		"jsonrpc-endpoint-has-skip-encode": {
+			DSL:   testdata.JSONRPCEndpointHasSkipEncode,
+			Error: `service "Service" HTTP endpoint "Method": Endpoint cannot use SkipRequestBodyEncodeDecode and define a JSON-RPC transport.`,
+		},
+		"skip-encode-beside-jsonrpc-method": {
+			DSL: testdata.SkipEncodeBesideJSONRPCMethod,
 		},
 		"endpoint-payload-missing-required": {
 			DSL:   testdata.EndpointPayloadMissingRequired,

@@ -145,8 +145,9 @@ func (m *MethodExpr) Validate() error {
 // validateRequirements validates the security requirements.
 func (m *MethodExpr) validateRequirements() *eval.ValidationErrors {
 	verr := new(eval.ValidationErrors)
-	if payload := AsObject(m.Payload.Type); payload != nil {
-		for _, field := range *payload {
+	payload := m.payloadForSecurityValidation()
+	if fields := AsObject(payload.Type); fields != nil {
+		for _, field := range *fields {
 			if !isSecurityAttribute(field.Attribute.Meta) {
 				continue
 			}
@@ -156,7 +157,7 @@ func (m *MethodExpr) validateRequirements() *eval.ValidationErrors {
 			if _, custom := field.Attribute.Meta["struct:field:type"]; custom {
 				verr.Add(m, "security attribute %q cannot use struct:field:type because authorization functions receive strings", field.Name)
 			}
-			if m.Payload.HasDefaultValue(field.Name) {
+			if payload.HasDefaultValue(field.Name) {
 				verr.Add(m, "security attribute %q cannot have a default value because missing credentials must remain missing", field.Name)
 			}
 		}
@@ -183,30 +184,30 @@ func (m *MethodExpr) validateRequirements() *eval.ValidationErrors {
 			switch s.Kind {
 			case BasicAuthKind:
 				hasBasicAuth = true
-				if !hasTag(m.Payload, "security:username") {
+				if !payload.HasTag("security:username") {
 					verr.Add(m, "payload of method %q of service %q does not define a username attribute, use Username to define one", m.Name, m.Service.Name)
 				}
-				if !hasTag(m.Payload, "security:password") {
+				if !payload.HasTag("security:password") {
 					verr.Add(m, "payload of method %q of service %q does not define a password attribute, use Password to define one", m.Name, m.Service.Name)
 				}
 			case APIKeyKind:
 				hasAPIKey = true
-				if !hasTag(m.Payload, "security:apikey:"+s.SchemeName) {
+				if !payload.HasTag("security:apikey:" + s.SchemeName) {
 					verr.Add(m, "payload of method %q of service %q does not define an API key attribute, use APIKey to define one", m.Name, m.Service.Name)
 				}
 			case BearerKind:
 				hasBearer = true
-				if !hasTag(m.Payload, "security:bearer") {
+				if !payload.HasTag("security:bearer") {
 					verr.Add(m, "payload of method %q of service %q does not define a Bearer token attribute, use BearerToken to define one", m.Name, m.Service.Name)
 				}
 			case JWTKind:
 				hasJWT = true
-				if !hasTag(m.Payload, "security:token") {
+				if !payload.HasTag("security:token") {
 					verr.Add(m, "payload of method %q of service %q does not define a JWT attribute, use Token to define one", m.Name, m.Service.Name)
 				}
 			case OAuth2Kind:
 				hasOAuth = true
-				if !hasTag(m.Payload, "security:accesstoken") {
+				if !payload.HasTag("security:accesstoken") {
 					verr.Add(m, "payload of method %q of service %q does not define a OAuth2 access token attribute, use AccessToken to define one", m.Name, m.Service.Name)
 				}
 			}
@@ -229,34 +230,65 @@ func (m *MethodExpr) validateRequirements() *eval.ValidationErrors {
 		}
 	}
 	if !hasBasicAuth {
-		if hasTag(m.Payload, "security:username") {
+		if payload.HasTag("security:username") {
 			verr.Add(m, "payload of method %q of service %q defines a username attribute, but no basic auth security scheme exist", m.Name, m.Service.Name)
 		}
-		if hasTag(m.Payload, "security:password") {
+		if payload.HasTag("security:password") {
 			verr.Add(m, "payload of method %q of service %q defines a password attribute, but no basic auth security scheme exist", m.Name, m.Service.Name)
 		}
 	}
 	if !hasAPIKey {
-		if hasTagPrefix(m.Payload, "security:apikey") {
+		if payload.HasTagPrefix("security:apikey") {
 			verr.Add(m, "payload of method %q of service %q defines an API key attribute, but no APIKey security scheme exist", m.Name, m.Service.Name)
 		}
 	}
 	if !hasBearer {
-		if hasTag(m.Payload, "security:bearer") {
+		if payload.HasTag("security:bearer") {
 			verr.Add(m, "payload of method %q of service %q defines a Bearer token attribute, but no Bearer security scheme exist", m.Name, m.Service.Name)
 		}
 	}
 	if !hasJWT {
-		if hasTag(m.Payload, "security:token") {
+		if payload.HasTag("security:token") {
 			verr.Add(m, "payload of method %q of service %q defines a JWT token attribute, but no JWT auth security scheme exist", m.Name, m.Service.Name)
 		}
 	}
 	if !hasOAuth {
-		if hasTag(m.Payload, "security:accesstoken") {
+		if payload.HasTag("security:accesstoken") {
 			verr.Add(m, "payload of method %q of service %q defines a OAuth2 access token attribute, but no OAuth2 security scheme exist", m.Name, m.Service.Name)
 		}
 	}
 	return verr
+}
+
+// payloadForSecurityValidation returns the effective fields of an inherited
+// payload without changing the design that the remaining validators see.
+func (m *MethodExpr) payloadForSecurityValidation() *AttributeExpr {
+	for attribute := m.Payload; !attribute.inheritanceResolved; {
+		if len(attribute.Bases) > 0 || len(attribute.References) > 0 {
+			resolver := resolveMethodPayload(m)
+			entries := resolver.objectEntries(m.Payload)
+			fields := make(Object, len(entries))
+			for i, entry := range entries {
+				field := resolver.fieldFor(entry.Attribute)
+				fields[i] = &NamedAttributeExpr{
+					Name: entry.Name,
+					Attribute: &AttributeExpr{
+						Type:         field.typ,
+						DefaultValue: resolver.defaultValue(field),
+						// References do not copy a field's metadata.
+						Meta: entry.Attribute.Meta,
+					},
+				}
+			}
+			return &AttributeExpr{Type: &fields}
+		}
+		userType, ok := attribute.Type.(UserType)
+		if !ok {
+			break
+		}
+		attribute = userType.Attribute()
+	}
+	return m.Payload
 }
 
 // isSecurityAttribute reports whether metadata marks a method payload field as
@@ -346,50 +378,6 @@ func mergeInterceptors(methodLevel, serviceLevel, apiLevel []*InterceptorExpr) [
 		}
 	}
 	return result
-}
-
-// hasTag is a helper function that traverses the given attribute and all its
-// bases recursively looking for an attribute with the given tag meta. This
-// recursion is only needed for attributes that have not been finalized yet.
-func hasTag(p *AttributeExpr, tag string) bool {
-	if p.HasTag(tag) {
-		return true
-	}
-	for _, base := range p.Bases {
-		ut, ok := base.(UserType)
-		if !ok {
-			continue
-		}
-		if hasTag(ut.Attribute(), tag) {
-			return true
-		}
-	}
-	if ut, ok := p.Type.(UserType); ok {
-		return hasTag(ut.Attribute(), tag)
-	}
-	return false
-}
-
-// hasTag is a helper function that traverses the given attribute and all its
-// bases recursively looking for an attribute with the given tag meta prefix. This
-// recursion is only needed for attributes that have not been finalized yet.
-func hasTagPrefix(p *AttributeExpr, prefix string) bool {
-	if p.HasTagPrefix(prefix) {
-		return true
-	}
-	for _, base := range p.Bases {
-		ut, ok := base.(UserType)
-		if !ok {
-			continue
-		}
-		if hasTagPrefix(ut.Attribute(), prefix) {
-			return true
-		}
-	}
-	if ut, ok := p.Type.(UserType); ok {
-		return hasTagPrefix(ut.Attribute(), prefix)
-	}
-	return false
 }
 
 // Finalize makes sure the method payload and result types are set. It also

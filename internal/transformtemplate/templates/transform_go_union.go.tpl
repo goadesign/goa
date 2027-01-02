@@ -1,3 +1,4 @@
+{{/* import locals transform: actual obj */ -}}
 {{- if .NewVar }}var {{ .TargetVar }} {{ .TypeRef }}
 {{ end -}}
 switch string({{ .SourceVar }}.Kind()) {

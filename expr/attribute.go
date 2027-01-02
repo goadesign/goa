@@ -132,6 +132,13 @@ func (a *AttributeExpr) AuthoredAttribute() *AttributeExpr {
 	return a
 }
 
+// IsEmptyValueObject reports whether a materializes an Empty declaration as an
+// inline object. Such a value keeps the Go reference form of Empty.
+func (a *AttributeExpr) IsEmptyValueObject() bool {
+	object, ok := a.Type.(*Object)
+	return ok && len(*object) == 0 && a.AuthoredAttribute().Type == Empty
+}
+
 const (
 	// FormatDate describes RFC3339 date values.
 	FormatDate ValidationFormat = "date"
@@ -270,7 +277,7 @@ func (a *AttributeExpr) validate(
 	ctx string,
 	parent eval.Expression,
 	visited map[*AttributeExpr]struct{},
-	validateDefaults bool,
+	validateDeclaration bool,
 	validateExamples bool,
 ) *eval.ValidationErrors {
 	if _, ok := visited[a]; ok {
@@ -285,8 +292,8 @@ func (a *AttributeExpr) validate(
 	if ctx != "" {
 		ctx += " - "
 	}
-	if validateDefaults {
-		verr.Merge(a.validateDefaultValue(ctx, parent))
+	if validateDeclaration {
+		a.validateAttributeDeclaration(ctx, parent, verr)
 	}
 	if v := a.Validation; v != nil {
 		verr.Merge(v.Validate(ctx, parent))
@@ -294,9 +301,9 @@ func (a *AttributeExpr) validate(
 	if validateExamples {
 		verr.Merge(a.validateExamples(ctx, parent))
 	}
-	childDefaults := validateDefaults
+	childDeclaration := validateDeclaration
 	if _, named := a.Type.(UserType); named {
-		childDefaults = false
+		childDeclaration = false
 	}
 	childExamples := validateExamples
 	if isRootValidatedUserType(a.Type) {
@@ -310,18 +317,18 @@ func (a *AttributeExpr) validate(
 		}
 		for _, nat := range *o {
 			ctx = fmt.Sprintf("field %s", nat.Name)
-			verr.Merge(nat.Attribute.validate(ctx, parent, visited, childDefaults, childExamples))
+			verr.Merge(nat.Attribute.validate(ctx, parent, visited, childDeclaration, childExamples))
 		}
 	} else if ar := AsArray(a.Type); ar != nil {
 		elemType := ar.ElemType
-		verr.Merge(elemType.validate(ctx, a, visited, childDefaults, childExamples))
+		verr.Merge(elemType.validate(ctx, a, visited, childDeclaration, childExamples))
 	} else if mapped := AsMap(a.Type); mapped != nil {
-		verr.Merge(mapped.KeyType.validate(ctx, a, visited, childDefaults, childExamples))
-		verr.Merge(mapped.ElemType.validate(ctx, a, visited, childDefaults, childExamples))
+		verr.Merge(mapped.KeyType.validate(ctx, a, visited, childDeclaration, childExamples))
+		verr.Merge(mapped.ElemType.validate(ctx, a, visited, childDeclaration, childExamples))
 	} else if u := AsUnion(a.Type); u != nil {
 		verr.Merge(validateUnionJSON(a, parent))
 		for _, ut := range u.Values {
-			verr.Merge(ut.Attribute.validate(ctx, parent, visited, childDefaults, childExamples))
+			verr.Merge(ut.Attribute.validate(ctx, parent, visited, childDeclaration, childExamples))
 		}
 	}
 
@@ -345,6 +352,55 @@ func (a *AttributeExpr) validate(
 	}
 
 	return verr
+}
+
+// validateAttributeDeclaration checks the options authored on one attribute.
+func (a *AttributeExpr) validateAttributeDeclaration(ctx string, parent eval.Expression, errors *eval.ValidationErrors) {
+	if _, custom := a.Meta["struct:field:type"]; custom && IsObject(a.Type) {
+		errors.Add(parent, "%sstruct:field:type cannot override an object type. Convert the generated object in the service implementation.", ctx)
+	}
+	errors.Merge(a.validateDefaultValue(ctx, parent))
+}
+
+// validateAttributeDeclarations validates an attribute and its inline
+// descendants. The root validates named type declarations separately.
+func (a *AttributeExpr) validateAttributeDeclarations(ctx string, parent eval.Expression) *eval.ValidationErrors {
+	return a.validateAttributeDeclarationsRecursive(ctx, parent, make(map[*AttributeExpr]struct{}))
+}
+
+// validateAttributeDeclarationsRecursive validates one attribute and descends through
+// each kind that can contain another attribute.
+func (a *AttributeExpr) validateAttributeDeclarationsRecursive(ctx string, parent eval.Expression, visited map[*AttributeExpr]struct{}) *eval.ValidationErrors {
+	if _, ok := visited[a]; ok {
+		return nil
+	}
+	visited[a] = struct{}{}
+	errors := new(eval.ValidationErrors)
+	a.validateAttributeDeclaration(ctx+" - ", parent, errors)
+	if _, named := a.Type.(UserType); named {
+		return errors
+	}
+	switch {
+	case IsObject(a.Type):
+		for _, field := range *AsObject(a.Type) {
+			errors.Merge(field.Attribute.validateAttributeDeclarationsRecursive(
+				fmt.Sprintf("%s field %q", ctx, field.Name), parent, visited,
+			))
+		}
+	case IsArray(a.Type):
+		errors.Merge(AsArray(a.Type).ElemType.validateAttributeDeclarationsRecursive(ctx+" element", parent, visited))
+	case IsMap(a.Type):
+		mapped := AsMap(a.Type)
+		errors.Merge(mapped.KeyType.validateAttributeDeclarationsRecursive(ctx+" map key", parent, visited))
+		errors.Merge(mapped.ElemType.validateAttributeDeclarationsRecursive(ctx+" map value", parent, visited))
+	case IsUnion(a.Type):
+		for _, branch := range AsUnion(a.Type).Values {
+			errors.Merge(branch.Attribute.validateAttributeDeclarationsRecursive(
+				fmt.Sprintf("%s OneOf branch %q", ctx, branch.Name), parent, visited,
+			))
+		}
+	}
+	return errors
 }
 
 // AllRequired returns the list of all required fields from the underlying

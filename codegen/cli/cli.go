@@ -181,8 +181,9 @@ type (
 	// command-line flag and the code that loads the flag value into the
 	// corresponding payload builder field are generated.
 	FlagArgData struct {
-		// Name is the argument variable name used to derive the flag name and
-		// the name of the local variable holding the flag value.
+		// Name is the argument name used to derive the flag name. The local
+		// variable that holds the flag value has the same name unless the
+		// payload builder already uses it.
 		Name string
 		// TypeName is the argument Go type name.
 		TypeName string
@@ -269,6 +270,9 @@ type (
 		ReturnTypePkg string
 		// Args is the list of arguments for the constructor.
 		Args []*codegen.InitArgData
+		// Packages lists the names of the packages imported by the file that
+		// contains the payload builder. Local variables must not hide them.
+		Packages []string
 	}
 
 	// conversionData describes the Go value produced from command-line flag text.
@@ -452,6 +456,7 @@ func MakeFlags(
 		planned    = true
 		check      bool
 	)
+	variables := payloadBuilderVariables(svcn, m.Name, args, pinit)
 	for i, arg := range args {
 		value := (*flagValuePlan)(nil)
 		validation := func(string) string {
@@ -478,7 +483,7 @@ func MakeFlags(
 		if arg.OmitField {
 			continue
 		}
-		code, chek := fieldLoadCode(f, arg.Name, value, validation, arg.DefaultValue, payload, payloadRef)
+		code, chek := fieldLoadCode(f, arg.Name, variables[arg.Name], value, validation, arg.DefaultValue, payload, payloadRef)
 		check = check || chek
 		tn := arg.TypeRef
 		if value.isJSON() {
@@ -491,7 +496,7 @@ func MakeFlags(
 		}
 		fdata = append(fdata, &FieldData{
 			Name:    arg.Name,
-			VarName: arg.Name,
+			VarName: variables[arg.Name],
 			TypeRef: tn,
 			Init:    code,
 		})
@@ -515,7 +520,7 @@ func MakeFlags(
 		MethodName:       m.Name,
 		ResultType:       payloadRef,
 		Fields:           fdata,
-		PayloadInit:      pinit,
+		PayloadInit:      renamePayloadInitArgs(pinit, variables),
 		CheckErr:         check,
 	}
 }
@@ -801,7 +806,7 @@ func FieldLoadCode(f *FlagData, argName, argTypeName, validate string, defaultVa
 			return validate
 		}
 	}
-	return fieldLoadCode(f, argName, legacyFlagValuePlan(argTypeName), validation, defaultValue, payload, payloadRef)
+	return fieldLoadCode(f, argName, argName, legacyFlagValuePlan(argTypeName), validation, defaultValue, payload, payloadRef)
 }
 
 // newFlagData creates flag data from the conversion selected during planning.
@@ -871,9 +876,11 @@ func legacyFlagValuePlan(typeName string) *flagValuePlan {
 }
 
 // fieldLoadCode writes a field conversion from its complete generation plan.
+// Error messages show argName, and variable receives the converted value.
 func fieldLoadCode(
 	f *FlagData,
 	argName string,
+	variable string,
 	value *flagValuePlan,
 	validation func(string) string,
 	defaultValue any,
@@ -915,10 +922,10 @@ func fieldLoadCode(
 	pointer := value.kind != expr.BytesKind && !value.isJSON() && !f.Required && defaultValue == nil
 	conversion := conversionData{}
 	if f.TracksPresence && pointer && value.kind == expr.StringKind && !value.alias {
-		conversion.code = fmt.Sprintf("%s = %s", argName, f.FullName)
+		conversion.code = fmt.Sprintf("%s = %s", variable, f.FullName)
 		conversion.value = from
 	} else {
-		conversion = conversionCode(from, argName, value, pointer, conversionVariableNames{
+		conversion = conversionCode(from, variable, value, pointer, conversionVariableNames{
 			error:     "err",
 			parsed:    "v",
 			converted: "val",

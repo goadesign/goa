@@ -1,13 +1,17 @@
+{{/* import locals transport: ctx hdr ok resp result trlr v value valueStr vres */ -}}
 {{ printf "%s encodes responses from the %q service %q endpoint." .ServerEncodeDeclaration.Name .ServiceName .Method.Name | comment }}
 func {{ .ServerEncodeDeclaration.Name }}(ctx context.Context, v any, hdr, trlr *metadata.MD) (any, error) {
+{{- $usesResult := or .Response.ServerConvert.Init.Args .Response.Headers .Response.Trailers }}
 {{- if .ViewedResultRef }}
-	vres, ok := v.({{ .ViewedResultRef }})
+	{{ if or $usesResult (gt (len .Response.ServerConverts) 1) (not .Method.ViewedResult.ViewName) }}vres{{ else }}_{{ end }}, ok := v.({{ .ViewedResultRef }})
 	if !ok {
 		return nil, goagrpc.ErrInvalidType("{{ .ServiceName }}", "{{ .Method.Name }}", "{{ .ViewedResultRef }}", v)
 	}
+	{{- if $usesResult }}
 	result := vres.Projected
+	{{- end }}
 {{- else if .ServerResultRef }}
-	result, ok := v.({{ .ServerResultRef }})
+	{{ if $usesResult }}result{{ else }}_{{ end }}, ok := v.({{ .ServerResultRef }})
 	if !ok {
 		return nil, goagrpc.ErrInvalidType("{{ .ServiceName }}", "{{ .Method.Name }}", "{{ .ServerResultRef }}", v)
 	}
@@ -40,7 +44,7 @@ resp := {{ .Response.ServerConvert.Init.Declaration.Name }}({{ range .Response.S
 }
 
 {{- define "metadata_encoder" }}
-	{{- if .Metadata.Pointer }}
+	{{- if .Metadata.OmitNil }}
 	if result.{{ .Metadata.FieldName }} != nil {
 	{{- end }}
 	{{ .Metadata.EncodeCode }}
@@ -54,7 +58,7 @@ resp := {{ .Response.ServerConvert.Init.Declaration.Name }}({{ range .Response.S
 	{{- else }}
 		{{ .VarName }}.Append({{ printf "%q" .Metadata.Name }}, {{ template "partial_type_to_string_expression" (typeStringExpressionData .Metadata.Type .Metadata.WireVarName) }})
 	{{- end }}
-	{{- if .Metadata.Pointer }}
+	{{- if .Metadata.OmitNil }}
 	}
 	{{- end }}
 {{- end }}

@@ -446,9 +446,10 @@ func (a *Array) Example(r *ExampleGenerator) any {
 // builtin type if possible. The idea is to avoid generating []any and
 // produce more precise types.
 func (a *Array) MakeSlice(s []any) any {
-	slice := reflect.MakeSlice(toReflectType(a), 0, len(s))
-	for _, item := range s {
-		slice = reflect.Append(slice, reflect.ValueOf(item))
+	typ := toReflectType(a)
+	slice := reflect.MakeSlice(typ, len(s), len(s))
+	for index, item := range s {
+		slice.Index(index).Set(collectionExampleValue(reflect.ValueOf(item), typ.Elem()))
 	}
 	return slice.Interface()
 }
@@ -590,8 +591,7 @@ func (m *Map) IsCompatible(val any) bool {
 
 // Example returns a random example value.
 func (m *Map) Example(r *ExampleGenerator) any {
-	if IsObject(m.KeyType.Type) || IsArray(m.KeyType.Type) || IsMap(m.KeyType.Type) {
-		// not much we can do for non hashable Go types
+	if mapExampleKeyType(m.KeyType.Type) == nil {
 		return nil
 	}
 	count := r.Int()%3 + 1
@@ -599,7 +599,10 @@ func (m *Map) Example(r *ExampleGenerator) any {
 	for i := range count {
 		// Derive per-entry value streams from the entry index so entries
 		// get distinct yet design-stable keys and values.
-		k := m.KeyType.Example(r.MapKey(i))
+		k, comparable := m.exampleKey(r.MapKey(i))
+		if !comparable {
+			return nil
+		}
 		v := m.ElemType.Example(r.MapValue(i))
 		if k != nil && v != nil {
 			pair[k] = v
@@ -608,11 +611,19 @@ func (m *Map) Example(r *ExampleGenerator) any {
 	return m.MakeMap(pair)
 }
 
+// exampleKey reports whether the example can be inserted as a Go map key.
+// An Any key can have an authored slice or map example at runtime.
+func (m *Map) exampleKey(r *ExampleGenerator) (any, bool) {
+	key := m.KeyType.Example(r)
+	return key, key == nil || reflect.ValueOf(key).Comparable()
+}
+
 // MakeMap examines the key type from a Map and create a map with builtin type
 // if possible. The idea is to avoid generating map[any]any,
 // which cannot be handled by json.Marshal.
 func (m *Map) MakeMap(raw map[any]any) any {
-	ma := reflect.MakeMap(toReflectType(m))
+	typ := toReflectType(m)
+	ma := reflect.MakeMapWithSize(typ, len(raw))
 	keys := make([]any, 0, len(raw))
 	for key := range raw {
 		keys = append(keys, key)
@@ -621,7 +632,9 @@ func (m *Map) MakeMap(raw map[any]any) any {
 		return reflect.ValueOf(keys[i]).String() < reflect.ValueOf(keys[j]).String()
 	})
 	for _, key := range keys {
-		ma.SetMapIndex(reflect.ValueOf(key), reflect.ValueOf(raw[key]))
+		mapKey := collectionExampleValue(reflect.ValueOf(key), typ.Key())
+		value := collectionExampleValue(reflect.ValueOf(raw[key]), typ.Elem())
+		ma.SetMapIndex(mapKey, value)
 	}
 	return ma.Interface()
 }
@@ -766,6 +779,51 @@ func QualifiedTypeName(t DataType) string {
 	return t.Name()
 }
 
+// collectionExampleValue fits an example into the Go type of its enclosing
+// collection. Authored values can have the same contents in a different Go
+// container type, for example []dsl.Val where the generated value uses
+// []map[string]any. Copy only the containers that need a different type.
+func collectionExampleValue(value reflect.Value, typ reflect.Type) reflect.Value {
+	if !value.IsValid() {
+		switch typ.Kind() {
+		case reflect.Interface, reflect.Map, reflect.Slice:
+			return reflect.Zero(typ)
+		default:
+			panic(fmt.Sprintf("nil example value cannot be assigned to %s", typ))
+		}
+	}
+	if value.Type().AssignableTo(typ) {
+		return value
+	}
+	if value.Kind() == reflect.Interface {
+		return collectionExampleValue(value.Elem(), typ)
+	}
+	switch {
+	case typ.Kind() == reflect.Slice && (value.Kind() == reflect.Array || value.Kind() == reflect.Slice):
+		if value.Kind() == reflect.Slice && value.IsNil() {
+			return reflect.Zero(typ)
+		}
+		slice := reflect.MakeSlice(typ, value.Len(), value.Len())
+		for index := range value.Len() {
+			slice.Index(index).Set(collectionExampleValue(value.Index(index), typ.Elem()))
+		}
+		return slice
+	case typ.Kind() == reflect.Map && value.Kind() == reflect.Map:
+		if value.IsNil() {
+			return reflect.Zero(typ)
+		}
+		mapped := reflect.MakeMapWithSize(typ, value.Len())
+		for entry := value.MapRange(); entry.Next(); {
+			key := collectionExampleValue(entry.Key(), typ.Key())
+			item := collectionExampleValue(entry.Value(), typ.Elem())
+			mapped.SetMapIndex(key, item)
+		}
+		return mapped
+	default:
+		panic(fmt.Sprintf("example value of type %s cannot be assigned to %s", value.Type(), typ))
+	}
+}
+
 // toReflectType converts the DataType to reflect.Type.
 func toReflectType(dtype DataType) reflect.Type {
 	switch dtype.Kind() {
@@ -801,15 +859,25 @@ func toReflectType(dtype DataType) reflect.Type {
 		return reflect.SliceOf(toReflectType(dtype.(*Array).ElemType.Type))
 	case MapKind:
 		m := dtype.(*Map)
-		// avoid complication: not allow object as the map key
-		var ktype reflect.Type
-		if m.KeyType.Type.Kind() != ObjectKind {
-			ktype = toReflectType(m.KeyType.Type)
-		} else {
-			ktype = reflect.TypeOf([]any{}).Elem()
+		ktype := mapExampleKeyType(m.KeyType.Type)
+		if ktype == nil {
+			// A parent collection may still need an empty placeholder.
+			ktype = reflect.TypeFor[any]()
 		}
 		return reflect.MapOf(ktype, toReflectType(m.ElemType.Type))
 	default:
 		return reflect.TypeOf([]any{}).Elem()
+	}
+}
+
+// mapExampleKeyType returns the Go type used for example keys, or nil when
+// their example values are slices or maps and cannot be used as Go map keys.
+func mapExampleKeyType(dtype DataType) reflect.Type {
+	base := unalias(dtype)
+	switch base.Kind() {
+	case ArrayKind, BytesKind, MapKind, ObjectKind, UnionKind:
+		return nil
+	default:
+		return toReflectType(base)
 	}
 }

@@ -1,6 +1,5 @@
-// This file checks that a method which returns many results cannot put result
-// fields in HTTP headers or cookies. One connection has only one HTTP response,
-// so it cannot carry different values for each result.
+// This file checks restrictions on mapping result fields to response
+// metadata in streaming methods.
 package expr_test
 
 import (
@@ -41,6 +40,66 @@ func TestStreamingSuccessResponseRejectsHeadersAndCookies(t *testing.T) {
 				require.ErrorContains(t, err, mapping.error)
 			})
 		}
+	}
+}
+
+// TestGRPCStreamingResponseMetadata checks that only unary methods can map
+// result fields to response headers or trailers.
+func TestGRPCStreamingResponseMetadata(t *testing.T) {
+	trace := func() {
+		Attribute("trace")
+	}
+	mappings := []struct {
+		name  string
+		apply func()
+	}{
+		{"headers", func() { Headers(trace) }},
+		{"trailers", func() { Trailers(trace) }},
+	}
+	for _, stream := range []struct {
+		name           string
+		client, server bool
+	}{
+		{"unary", false, false},
+		{"server", false, true},
+		{"client", true, false},
+		{"bidirectional", true, true},
+	} {
+		for _, mapping := range mappings {
+			t.Run(stream.name+" "+mapping.name, func(t *testing.T) {
+				design := grpcResponseMappingDSL(stream.client, stream.server, mapping.apply)
+				if !stream.client && !stream.server {
+					expr.RunDSL(t, design)
+					return
+				}
+				err := expr.RunInvalidDSL(t, design)
+				require.ErrorContains(t, err, "streaming method cannot map result attributes to gRPC "+mapping.name)
+			})
+		}
+	}
+}
+
+func grpcResponseMappingDSL(clientStream, serverStream bool, mapping func()) func() {
+	return func() {
+		Service("jobs", func() {
+			Method("watch", func() {
+				if clientStream {
+					StreamingPayload(String)
+				}
+				result := func() {
+					Field(1, "state", String)
+					Attribute("trace", String)
+				}
+				if serverStream {
+					StreamingResult(result)
+				} else {
+					Result(result)
+				}
+				GRPC(func() {
+					Response(CodeOK, mapping)
+				})
+			})
+		})
 	}
 }
 

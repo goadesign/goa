@@ -1,3 +1,4 @@
+{{/* import locals transport: body enc val */ -}}
 	{{- $servBodyLen := len .ServerBody }}
 	{{- if gt $servBodyLen 0 }}
 	enc := encoder(ctx, w)
@@ -123,6 +124,6 @@
 	{{- end }}
 
 	{{- if .ErrorHeader }}
-	w.Header().Set("goa-error", res.GoaErrorName())
+	w.Header().Set("goa-error", {{ printf "%q" .ErrorHeader }})
 	{{- end }}
 	w.WriteHeader({{ .StatusCode }})

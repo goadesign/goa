@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -128,7 +129,7 @@ func buildComponents(root *expr.RootExpr, types map[string]*openapi.Schema, valu
 				if !openapi.MustGenerate(e.Meta) || !openapi.MustGenerate(e.MethodExpr.Meta) {
 					continue
 				}
-				for _, r := range e.Requirements {
+				for _, r := range endpointRequirements(e) {
 					for _, sch := range r.Schemes {
 						schemesRef[sch.Hash()] = &SecuritySchemeRef{
 							Value: buildSecurityScheme(sch, values),
@@ -312,6 +313,14 @@ func buildOperation(key string, r *expr.RouteExpr, bodies *EndpointBodies, rand 
 	responses := make(map[string]*ResponseRef, len(e.Responses))
 	responseBodyIndexes := make(map[int]int)
 	for i, r := range e.Responses {
+		// Every route of the endpoint shares bodies, which lists each body under
+		// the status written in the design. Read it before changing the status.
+		var body *openapi.Schema
+		if r.Body.Type != expr.Empty {
+			bodyIndex := responseBodyIndexes[r.StatusCode]
+			body = bodies.ResponseBodies[r.StatusCode][bodyIndex]
+			responseBodyIndexes[r.StatusCode]++
+		}
 		var resultCT string
 		switch {
 		case e.UsesWebSocket():
@@ -319,22 +328,13 @@ func buildOperation(key string, r *expr.RouteExpr, bodies *EndpointBodies, rand 
 			// definition. So it is okay to change the first successful
 			// response to a HTTP 101 response for OpenAPI docs.
 			if _, ok := responses[strconv.Itoa(expr.StatusSwitchingProtocols)]; !ok {
-				b := bodies.ResponseBodies[r.StatusCode]
-				delete(bodies.ResponseBodies, r.StatusCode)
 				r = r.Dup()
 				r.StatusCode = expr.StatusSwitchingProtocols
-				bodies.ResponseBodies[r.StatusCode] = b
 			}
 		case e.UsesSSE():
 			resultCT = openapi.ResponseContentType(r)
 			r = r.Dup()
 			r.ContentType = "text/event-stream"
-		}
-		var body *openapi.Schema
-		if r.Body.Type != expr.Empty {
-			bodyIndex := responseBodyIndexes[r.StatusCode]
-			body = bodies.ResponseBodies[r.StatusCode][bodyIndex]
-			responseBodyIndexes[r.StatusCode]++
 		}
 		owner := expr.MethodResultExampleIdentity(m)
 		bodyOwner := expr.ResponseBodyExampleIdentity(e, e.Responses[i])
@@ -396,7 +396,7 @@ func buildOperation(key string, r *expr.RouteExpr, bodies *EndpointBodies, rand 
 
 	// An endpoint may be marked as deprecated. if the openapi:deprecated tag is present, we populate it to true
 	_, deprecated := e.Meta.Last("openapi:deprecated")
-	security := buildSecurityRequirements(e.Requirements)
+	security := buildSecurityRequirements(endpointRequirements(e))
 	if expr.HasNoSecurity(e.MethodExpr.Requirements) {
 		security = SecurityRequirements{}
 	}
@@ -646,6 +646,29 @@ func serverName(svr *expr.ServerExpr, host *expr.HostExpr) string {
 	return svr.Name + "-" + host.Name
 }
 
+// endpointRequirements returns a copy of the security requirements of e that
+// says "path" for a bearer or JWT token read from the URL path. The design
+// expressions record every URL parameter as "query". Keeping the two apart gives
+// each its own component, so the document never asks for a path token in the
+// query string.
+func endpointRequirements(e *expr.HTTPEndpointExpr) []*expr.SecurityExpr {
+	reqs := make([]*expr.SecurityExpr, len(e.Requirements))
+	for i, req := range e.Requirements {
+		reqs[i] = expr.DupRequirement(req)
+		for _, sch := range reqs[i].Schemes {
+			if !isTokenScheme(sch) || sch.In != "query" {
+				continue
+			}
+			if slices.ContainsFunc(e.Routes, func(r *expr.RouteExpr) bool {
+				return slices.Contains(r.Params(), sch.Name)
+			}) {
+				sch.In = "path"
+			}
+		}
+	}
+	return reqs
+}
+
 // buildSecurityRequirements builds the OpenAPI security requirements for the
 // given security expressions.
 func buildSecurityRequirements(reqs []*expr.SecurityExpr) SecurityRequirements {
@@ -670,12 +693,16 @@ func buildSecurityRequirements(reqs []*expr.SecurityExpr) SecurityRequirements {
 	return srs
 }
 
-// buildSecurityScheme builds the OpenAPI SecurityScheme object from the
-// top-level security scheme definition.
+// buildSecurityScheme builds the OpenAPI SecurityScheme object for a scheme used
+// by an endpoint. The scheme records where that endpoint reads its credential.
 func buildSecurityScheme(se *expr.SchemeExpr, values openapi.Values) *SecurityScheme {
 	description := values.Description(se.AuthoredScheme(), se.Description)
+	kind := se.Kind
+	if isTokenScheme(se) && !isBearerHeader(se) {
+		kind = expr.APIKeyKind
+	}
 	var scheme *SecurityScheme
-	switch se.Kind {
+	switch kind {
 	case expr.BasicAuthKind:
 		scheme = &SecurityScheme{
 			Type:        "http",
@@ -746,6 +773,27 @@ func buildSecurityScheme(se *expr.SchemeExpr, values openapi.Values) *SecuritySc
 		}
 	}
 	return scheme
+}
+
+// isTokenScheme reports whether se carries a bearer or JWT token.
+func isTokenScheme(se *expr.SchemeExpr) bool {
+	return se.Kind == expr.BearerKind || se.Kind == expr.JWTKind
+}
+
+// isBearerHeader reports whether to describe a bearer or JWT token with the
+// OpenAPI "bearer" scheme, which always means the Authorization header. Only an
+// API key scheme can name another header, a query parameter or a cookie. OpenAPI
+// has no scheme for a token in the URL path or the request body, so those stay
+// "bearer". The document still lists them as a path parameter or a body field.
+func isBearerHeader(se *expr.SchemeExpr) bool {
+	switch se.In {
+	case "header":
+		return strings.EqualFold(se.Name, "Authorization")
+	case "query", "cookie":
+		return false
+	default:
+		return true
+	}
 }
 
 // buildTags builds the OpenAPI Tag object from the API expression.

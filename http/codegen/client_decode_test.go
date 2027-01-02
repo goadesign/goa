@@ -31,6 +31,7 @@ func TestClientDecode(t *testing.T) {
 		{"header-string-array-validate", testdata.ResultHeaderStringArrayValidateDSL},
 		{"header-array", testdata.ResultHeaderArrayDSL},
 		{"header-array-validate", testdata.ResultHeaderArrayValidateDSL},
+		{"header-primitive-array", testdata.ResultPrimitiveArrayHeaderDSL},
 		{"with-headers-dsl", testdata.WithHeadersBlockDSL},
 		{"with-headers-dsl-viewed-result", testdata.WithHeadersBlockViewedResultDSL},
 		{"validate-error-response-type", testdata.ValidateErrorResponseTypeDSL},

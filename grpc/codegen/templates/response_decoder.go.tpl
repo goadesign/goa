@@ -1,3 +1,4 @@
+{{/* import locals transport: ctx err hdr message ok res trlr v vals view vres */ -}}
 {{ printf "%s decodes responses from the %s %s endpoint." .ClientDecodeDeclaration.Name .ServiceName .Method.Name | comment }}
 func {{ .ClientDecodeDeclaration.Name }}(ctx context.Context, v any, hdr, trlr metadata.MD) (any, error) {
 {{- if or .Response.Headers .Response.Trailers }}
@@ -12,16 +13,10 @@ func {{ .ClientDecodeDeclaration.Name }}(ctx context.Context, v any, hdr, trlr m
 	)
 	{
 		{{- range .Response.Headers }}
-			{{ template "metadata_decoder" (metadataEncodeDecodeData . "hdr") }}
-			{{- if .Validate }}
-				{{ .Validate }}
-			{{- end }}
+			{{ template "partial_metadata_decode" (metadataEncodeDecodeData . "hdr") }}
 		{{- end }}
 		{{- range .Response.Trailers }}
-			{{ template "metadata_decoder" (metadataEncodeDecodeData . "trlr") }}
-			{{- if .Validate }}
-				{{ .Validate }}
-			{{- end }}
+			{{ template "partial_metadata_decode" (metadataEncodeDecodeData . "trlr") }}
 		{{- end }}
 	}
 	if err != nil {
@@ -83,55 +78,3 @@ func {{ .ClientDecodeDeclaration.Name }}(ctx context.Context, v any, hdr, trlr m
 	{{- end }}
 {{- end }}
 }
-
-{{- define "metadata_decoder" }}
-	{{- if or (eq .Metadata.Type.Name "string") (eq .Metadata.Type.Name "any") }}
-		{{- if .Metadata.Required }}
-			if vals := {{ .VarName }}.Get({{ printf "%q" .Metadata.Name }}); len(vals) == 0 {
-				err = goa.MergeErrors(err, goa.MissingFieldError({{ printf "%q" .Metadata.Name }}, "metadata"))
-			} else {
-				{{ .Metadata.VarName }} = vals[0]
-			}
-		{{- else }}
-			if vals := {{ .VarName }}.Get({{ printf "%q" .Metadata.Name }}); len(vals) > 0 {
-				{{ .Metadata.VarName }} = {{ if .Metadata.Pointer }}&{{ end }}vals[0]
-			}
-		{{- end }}
-	{{- else if .Metadata.StringSlice }}
-		{{- if .Metadata.Required }}
-			if vals := {{ .VarName }}.Get({{ printf "%q" .Metadata.Name }}); len(vals) == 0 {
-				err = goa.MergeErrors(err, goa.MissingFieldError({{ printf "%q" .Metadata.Name }}, "metadata"))
-			} else {
-				{{ .Metadata.VarName }} = vals
-			}
-		{{- else }}
-			{{ .Metadata.VarName }} = {{ .VarName }}.Get({{ printf "%q" .Metadata.Name }})
-		{{- end }}
-	{{- else if .Metadata.Slice }}
-		{{- if .Metadata.Required }}
-			if {{ .Metadata.VarName }}Raw := {{ .VarName }}.Get({{ printf "%q" .Metadata.Name }}); len({{ .Metadata.VarName }}Raw) == 0 {
-				err = goa.MergeErrors(err, goa.MissingFieldError({{ printf "%q" .Metadata.Name }}, "metadata"))
-			} else {
-				{{- template "partial_slice_conversion" .Metadata }}
-			}
-		{{- else }}
-			if {{ .Metadata.VarName }}Raw := {{ .VarName }}.Get({{ printf "%q" .Metadata.Name }}); len({{ .Metadata.VarName }}Raw) > 0 {
-				{{- template "partial_slice_conversion" .Metadata }}
-			}
-		{{- end }}
-	{{- else }}
-		{{- if .Metadata.Required }}
-			if vals := {{ .VarName }}.Get({{ printf "%q" .Metadata.Name }}); len(vals) == 0 {
-				err = goa.MergeErrors(err, goa.MissingFieldError({{ printf "%q" .Metadata.Name }}, "metadata"))
-			} else {
-				{{ .Metadata.VarName }}Raw := vals[0]
-				{{ template "partial_type_conversion" .Metadata }}
-			}
-		{{- else }}
-			if vals := {{ .VarName }}.Get({{ printf "%q" .Metadata.Name }}); len(vals) > 0 {
-				{{ .Metadata.VarName }}Raw := vals[0]
-				{{ template "partial_type_conversion" .Metadata }}
-			}
-		{{- end }}
-	{{- end }}
-{{- end }}

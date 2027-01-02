@@ -1,3 +1,4 @@
+{{/* import locals transport: body ctx err msg res rv s view vres */ -}}
 {{ comment .RecvDesc }}
 func (s *{{ .VarDeclaration.Name }}) {{ .RecvName }}() ({{ .RecvTypeRef }}, error) {
 	var (

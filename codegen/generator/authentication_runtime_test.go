@@ -114,9 +114,17 @@ func authenticationRuntimeDSL() {
 				}
 				dsl.Result(dsl.String)
 				dsl.Error("denied")
+				if name == "basic" {
+					dsl.Error("missing", func() {
+						dsl.Attribute("detail", dsl.String)
+					})
+				}
 				dsl.HTTP(func() {
 					dsl.POST("/" + name)
 					dsl.Response("denied", dsl.StatusUnauthorized)
+					if name == "basic" {
+						dsl.Response("missing", dsl.StatusNotFound, func() { dsl.Body(dsl.Empty) })
+					}
 				})
 			})
 		}

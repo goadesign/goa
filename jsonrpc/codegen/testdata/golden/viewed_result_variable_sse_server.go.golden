@@ -1,4 +1,4 @@
-// WatchServerStream implements the viewed.WatchServerStream interface using
+// WatchServerStream implements the viewed2.WatchServerStream interface using
 // Server-Sent Events.
 type WatchServerStream struct {
 	// sseServerStream writes JSON-RPC messages as server-sent events.
@@ -16,12 +16,12 @@ func (s *WatchServerStream) SetView(view string) {
 }
 
 // Send streams instances of "ViewedGolden".
-func (s *WatchServerStream) Send(event *viewed.ViewedGolden) error {
+func (s *WatchServerStream) Send(event *viewed2.ViewedGolden) error {
 	return s.SendWithContext(context.Background(), event)
 }
 
 // SendWithContext streams instances of "ViewedGolden" with context.
-func (s *WatchServerStream) SendWithContext(ctx context.Context, event *viewed.ViewedGolden) error {
+func (s *WatchServerStream) SendWithContext(ctx context.Context, event *viewed2.ViewedGolden) error {
 	result := event
 	view := s.view
 	if view == "" {

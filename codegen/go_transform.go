@@ -14,6 +14,7 @@ import (
 	"text/template"
 
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/internal/transformtemplate"
 )
 
 type (
@@ -68,9 +69,9 @@ func init() {
 		"transformAttribute":  transformAttribute,
 		"transformHelperName": TransformHelperName,
 	}
-	transformGoArrayT = template.Must(template.New("transformGoArray").Funcs(fm).Parse(codegenTemplates.Read(transformGoArrayTmplName)))
-	transformGoMapT = template.Must(template.New("transformGoMap").Funcs(fm).Parse(codegenTemplates.Read(transformGoMapTmplName)))
-	transformGoUnionT = template.Must(template.New("transformGoUnion").Funcs(fm).Parse(codegenTemplates.Read(transformGoUnionTmplName)))
+	transformGoArrayT = template.Must(template.New("transformGoArray").Funcs(fm).Parse(transformtemplate.Read(transformGoArrayTmplName)))
+	transformGoMapT = template.Must(template.New("transformGoMap").Funcs(fm).Parse(transformtemplate.Read(transformGoMapTmplName)))
+	transformGoUnionT = template.Must(template.New("transformGoUnion").Funcs(fm).Parse(transformtemplate.Read(transformGoUnionTmplName)))
 }
 
 // original returns the caller expression that was copied into the plan.
@@ -351,7 +352,26 @@ func (p *TransformProgram) Plan(source, target *expr.AttributeExpr, prefix strin
 	if p == nil {
 		return nil, fmt.Errorf("transform program must not be nil")
 	}
-	return newTransformPlan(source, target, prefix, p)
+	return newTransformPlan(source, target, prefix, p, nil)
+}
+
+// PlanWithLayouts is Plan for a caller that knows the complete Go types of
+// source and target. The plan holds one function for all calls that convert the
+// same types with the same rules between the same Go types, however many routes
+// lead to them. It returns an error when the program's hooks do not define
+// SameHelperDefinition: only the hooks know whether they would write the same
+// body for two calls.
+func (p *TransformProgram) PlanWithLayouts(source, target *expr.AttributeExpr, prefix string, layouts TransformLayouts) (*TransformPlan, error) {
+	if p == nil {
+		return nil, fmt.Errorf("transform program must not be nil")
+	}
+	if p.hooks == nil || p.hooks.SameHelperDefinition == nil {
+		return nil, fmt.Errorf("transform program must define SameHelperDefinition to plan with layouts")
+	}
+	if layouts == nil {
+		return nil, fmt.Errorf("transform layouts must not be nil")
+	}
+	return newTransformPlan(source, target, prefix, p, layouts)
 }
 
 // NewTransformPlan copies the source and target expression graphs and records
@@ -370,7 +390,7 @@ func (p *TransformProgram) Plan(source, target *expr.AttributeExpr, prefix strin
 // detects a mutation.
 func NewTransformPlan(source, target *expr.AttributeExpr, prefix string, hooks *TransformHooks) (*TransformPlan, error) {
 	if hooks == nil {
-		return newTransformPlan(source, target, prefix, nil)
+		return newTransformPlan(source, target, prefix, nil, nil)
 	}
 	program, err := NewTransformProgram(hooks)
 	if err != nil {
@@ -379,10 +399,22 @@ func NewTransformPlan(source, target *expr.AttributeExpr, prefix string, hooks *
 	return program.Plan(source, target, prefix)
 }
 
+// NewTransformPlanWithLayouts is TransformProgram.PlanWithLayouts for Goa's
+// built-in conversion.
+func NewTransformPlanWithLayouts(source, target *expr.AttributeExpr, prefix string, layouts TransformLayouts) (*TransformPlan, error) {
+	if layouts == nil {
+		return nil, fmt.Errorf("transform layouts must not be nil")
+	}
+	return newTransformPlan(source, target, prefix, nil, layouts)
+}
+
 // newTransformPlan records one conversion using program's retained hooks. A
 // nil program selects Goa's built-in conversion and can share with every other
-// plan that also has no custom hooks.
-func newTransformPlan(source, target *expr.AttributeExpr, prefix string, program *TransformProgram) (*TransformPlan, error) {
+// plan that also has no custom hooks. Without layouts, a call can use only a
+// function whose body contains the call: the caller names functions by their
+// design attributes, so the plan cannot tell whether two routes to one design
+// type convert the same Go types.
+func newTransformPlan(source, target *expr.AttributeExpr, prefix string, program *TransformProgram, layouts TransformLayouts) (*TransformPlan, error) {
 	sourceCopier := expr.NewAttributeGraphCopier()
 	targetCopier := expr.NewAttributeGraphCopier()
 	source = sourceCopier.Copy(source)
@@ -408,7 +440,15 @@ func newTransformPlan(source, target *expr.AttributeExpr, prefix string, program
 	if program != nil && program.planHooks != nil {
 		plan.hooks, structuralChoices = program.planHooks(plan)
 	}
-	err := planTransformOperationWithHelper(source, target, true, true, false, false, TransformHelperDefinitionLocation{}, plan.operations[0], make(map[transformPair]TransformHelperID), plan)
+	var functions transformFunctions = make(transformEnclosingFunctions)
+	if layouts != nil {
+		functions = &transformSharedFunctions{
+			plan:    plan,
+			layouts: layouts,
+			planned: make(map[transformFunctionTypes][]transformPlannedFunction),
+		}
+	}
+	err := planTransformOperationWithHelper(source, target, true, true, false, false, TransformHelperDefinitionLocation{}, plan.operations[0], functions, plan)
 	if structuralChoices != nil && structuralChoices.mutationErr != nil {
 		return nil, structuralChoices.mutationErr
 	}
@@ -418,6 +458,7 @@ func newTransformPlan(source, target *expr.AttributeExpr, prefix string, program
 	if structuralChoices != nil {
 		structuralChoices.planned = true
 	}
+	plan.locateHelpers()
 	return plan, nil
 }
 
@@ -674,7 +715,7 @@ func (p *TransformPlan) helperContext(context *AttributeContext, helper Transfor
 		return context.Enter(attribute), nil
 	}
 	entered := context
-	_, err := transformLayoutAtLocation(retained.layout.plan, root, helper.location, p.wrappers, target, func(attribute *expr.AttributeExpr) {
+	_, err := transformLayoutAtLocation(retained.layout.plan, root, helper.route, p.wrappers, target, func(attribute *expr.AttributeExpr) {
 		entered = entered.Enter(attribute)
 	})
 	if err != nil {
@@ -1403,7 +1444,7 @@ func transformCollectionTypeRef(attribute *expr.AttributeExpr, context *Attribut
 // this pair, including aliases that the default renderer writes inline.
 // customCollection means the parent collection's renderer owns this call site:
 // it keeps its existing named-object helpers and inlines collection elements.
-func planTransformOperationWithHelper(source, target *expr.AttributeExpr, required, topLevel, forceHelper, customCollection bool, location TransformHelperDefinitionLocation, operation *transformOperation, active map[transformPair]TransformHelperID, plan *TransformPlan) error {
+func planTransformOperationWithHelper(source, target *expr.AttributeExpr, required, topLevel, forceHelper, customCollection bool, location TransformHelperDefinitionLocation, operation *transformOperation, functions transformFunctions, plan *TransformPlan) error {
 	helperSource, helperTarget := source, target
 	if forceHelper {
 		_, sourceNamed := source.Type.(expr.UserType)
@@ -1444,42 +1485,40 @@ func planTransformOperationWithHelper(source, target *expr.AttributeExpr, requir
 			source: source.Type,
 			target: target.Type,
 		}
-		if ancestor, recursive := active[pair]; recursive {
-			operation.calls = append(operation.calls, transformCall{
-				helper: ancestor,
-			})
-			return nil
-		}
-
-		id := TransformHelperID{plan: plan, index: len(plan.helpers)}
-		plan.helpers = append(plan.helpers, TransformHelper{
-			ID:         id,
+		next := TransformHelper{
+			ID:         TransformHelperID{plan: plan, index: len(plan.helpers)},
 			Source:     helperSource,
 			Target:     helperTarget,
 			Required:   required,
-			Occurrence: id.index + 1,
-			location:   location,
-		})
-		plan.recordHelperDefinition(id, helperSource, helperTarget, location)
+			Occurrence: len(plan.helpers) + 1,
+			route:      location,
+		}
+		id, err := functions.use(pair, next)
+		if err != nil {
+			return err
+		}
 		operation.calls = append(operation.calls, transformCall{
 			helper: id,
+			path:   location.encoded[len(operation.route.encoded):],
 		})
-		body := &transformOperation{}
+		if id != next.ID {
+			return nil
+		}
+		defer functions.leave(pair)
+		plan.helpers = append(plan.helpers, next)
+		plan.recordHelperDefinition(id, helperSource, helperTarget)
+		body := &transformOperation{route: location}
 		plan.operations = append(plan.operations, body)
-		active[pair] = id
 		bodySource, bodyTarget := source, target
 		if !forceHelper && plan.hooks != nil && plan.hooks.UnwrapPair != nil {
 			bodySource, bodyTarget, _ = plan.hooks.UnwrapPair(bodySource, bodyTarget)
 		}
 		if err := IsCompatible(bodySource.Type, bodyTarget.Type, "source", "target"); err != nil {
-			delete(active, pair)
 			return err
 		}
-		err := planTransformChildren(bodySource, bodyTarget, required, location, body, active, plan)
-		delete(active, pair)
-		return err
+		return planTransformChildren(bodySource, bodyTarget, required, location, body, functions, plan)
 	}
-	return planTransformChildren(source, target, required, location, operation, active, plan)
+	return planTransformChildren(source, target, required, location, operation, functions, plan)
 }
 
 // recordHelperDefinition groups calls with the same retained source and target
@@ -1487,7 +1526,7 @@ func planTransformOperationWithHelper(source, target *expr.AttributeExpr, requir
 // function body, so matching only the data type would merge different code.
 // Requiredness stays on the call because it only decides whether the caller
 // checks for nil.
-func (p *TransformPlan) recordHelperDefinition(id TransformHelperID, source, target *expr.AttributeExpr, location TransformHelperDefinitionLocation) {
+func (p *TransformPlan) recordHelperDefinition(id TransformHelperID, source, target *expr.AttributeExpr) {
 	for index := range p.definitions {
 		definition := &p.definitions[index]
 		same := transformAttributesEqual(definition.Source, source, make(map[transformAttributePair]struct{})) &&
@@ -1499,19 +1538,15 @@ func (p *TransformPlan) recordHelperDefinition(id TransformHelperID, source, tar
 		}
 		if same {
 			definition.helpers = append(definition.helpers, id.index)
-			if location.Compare(definition.Location) < 0 {
-				definition.Location = location
-			}
 			return
 		}
 	}
 	definitionID := TransformHelperDefinitionID{plan: p, index: len(p.definitions)}
 	p.definitions = append(p.definitions, TransformHelperDefinition{
-		ID:       definitionID,
-		Source:   source,
-		Target:   target,
-		Location: location,
-		helpers:  []int{id.index},
+		ID:      definitionID,
+		Source:  source,
+		Target:  target,
+		helpers: []int{id.index},
 	})
 }
 
@@ -1587,12 +1622,12 @@ func transformUnionHelperBranch(source, target *expr.Union, sourceBranch, target
 
 // planTransformChildren walks child transformations in the same order as the
 // core templates consume helper names.
-func planTransformChildren(source, target *expr.AttributeExpr, required bool, location TransformHelperDefinitionLocation, operation *transformOperation, active map[transformPair]TransformHelperID, plan *TransformPlan) error {
+func planTransformChildren(source, target *expr.AttributeExpr, required bool, location TransformHelperDefinitionLocation, operation *transformOperation, functions transformFunctions, plan *TransformPlan) error {
 	customCollection := plan.hooks != nil &&
 		(expr.IsArray(source.Type) && plan.hooks.TransformArray != nil ||
 			expr.IsMap(source.Type) && plan.hooks.TransformMap != nil)
 	collect := func(source, target *expr.AttributeExpr, childRequired bool, top bool, childLocation TransformHelperDefinitionLocation) error {
-		return planTransformOperationWithHelper(source, target, childRequired, top, false, customCollection, childLocation, operation, active, plan)
+		return planTransformOperationWithHelper(source, target, childRequired, top, false, customCollection, childLocation, operation, functions, plan)
 	}
 	elementTop := plan.hooks != nil && plan.hooks.InlineCompositeElems
 	switch {
@@ -1624,7 +1659,7 @@ func planTransformChildren(source, target *expr.AttributeExpr, required bool, lo
 					planErr = fmt.Errorf("custom union transform helper must use retained authored branch attributes")
 					return
 				}
-				planErr = planTransformOperationWithHelper(sourceBranch, targetBranch, required, false, true, false, location.unionBranch(branch), operation, active, plan)
+				planErr = planTransformOperationWithHelper(sourceBranch, targetBranch, required, false, true, false, location.unionBranch(branch), operation, functions, plan)
 			})
 			return planErr
 		}

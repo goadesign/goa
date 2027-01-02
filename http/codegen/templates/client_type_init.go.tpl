@@ -1,3 +1,4 @@
+{{/* import locals transport: res v */ -}}
 {{ comment .Description }}
 func {{ .Declaration.Name }}({{- range .ClientArgs }}{{ .VarName }} {{ .TypeRef }}, {{ end }}) {{ .ReturnTypeRef }} {
 {{- if .OptionalBody }}
@@ -19,6 +20,9 @@ func {{ .Declaration.Name }}({{- range .ClientArgs }}{{ .VarName }} {{ .TypeRef 
 	{{- if not .ClientCode }}
 	{{ if .ReturnTypeAttribute }}res{{ else }}v{{ end }} := &{{ .ReturnTypeName }}{}
 	{{- end }}
+{{- else if not .ClientArgs }}
+	{{- /* The response carries no value, for example with Body(Empty). */}}
+	var v {{ .ReturnTypeRef }}
 {{- end }}
 	{{- end }}
 	{{ fieldCode . "client" }}

@@ -1,0 +1,73 @@
+// DecodeMethodResultPrimitiveArrayHeaderResponse returns a decoder for
+// responses returned by the ServiceResultPrimitiveArrayHeader
+// MethodResultPrimitiveArrayHeader endpoint. restoreBody controls whether the
+// response body should be restored after having been read.
+func DecodeMethodResultPrimitiveArrayHeaderResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return decodeMethodResultPrimitiveArrayHeaderResponse(decoder, restoreBody, nil)
+}
+
+// decodeMethodResultPrimitiveArrayHeaderResponse decodes a response like
+// DecodeMethodResultPrimitiveArrayHeaderResponse and calls
+// responseErrorDecoder for a response no generated case recognizes. A nil
+// responseErrorDecoder, or one that returns a nil error, keeps the invalid
+// response fallback.
+func decodeMethodResultPrimitiveArrayHeaderResponse(decoder func(*http.Response) goahttp.Decoder, restoreBody bool, responseErrorDecoder func(*http.Response) error) func(*http.Response) (any, error) {
+	return func(resp *http.Response) (result any, decodeErr error) {
+		responseBody := resp.Body
+		if restoreBody {
+			b, readErr := io.ReadAll(responseBody)
+			closeErr := responseBody.Close()
+			if err := errors.Join(readErr, closeErr); err != nil {
+				return nil, goahttp.ErrDecodingError("ServiceResultPrimitiveArrayHeader", "MethodResultPrimitiveArrayHeader", err)
+			}
+			resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			defer func() {
+				resp.Body = io.NopCloser(bytes.NewBuffer(b))
+			}()
+		} else {
+			defer func() {
+				if err := responseBody.Close(); err != nil {
+					decodeErr = errors.Join(decodeErr, goahttp.ErrDecodingError("ServiceResultPrimitiveArrayHeader", "MethodResultPrimitiveArrayHeader", err))
+				}
+			}()
+		}
+		switch resp.StatusCode {
+		case http.StatusNoContent:
+			var (
+				sizes []int
+				err   error
+			)
+			{
+				sizesRaw := resp.Header["X-Sizes"]
+				if sizesRaw == nil {
+					return nil, goahttp.ErrValidationError("ServiceResultPrimitiveArrayHeader", "MethodResultPrimitiveArrayHeader", goa.MissingFieldError("sizes", "header"))
+				}
+				sizes = make([]int, len(sizesRaw))
+				for i, rv := range sizesRaw {
+					v, err2 := strconv.ParseInt(rv, 10, strconv.IntSize)
+					if err2 != nil {
+						err = goa.MergeErrors(err, goa.InvalidFieldTypeError("sizes", sizesRaw, "array of integers"))
+					}
+					sizes[i] = int(v)
+				}
+			}
+			if err != nil {
+				return nil, goahttp.ErrValidationError("ServiceResultPrimitiveArrayHeader", "MethodResultPrimitiveArrayHeader", err)
+			}
+			return sizes, nil
+		default:
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				return nil, goahttp.ErrDecodingError("ServiceResultPrimitiveArrayHeader", "MethodResultPrimitiveArrayHeader", err)
+			}
+			if responseErrorDecoder != nil {
+				errResp := *resp
+				errResp.Body = io.NopCloser(bytes.NewReader(body))
+				if err := responseErrorDecoder(&errResp); err != nil {
+					return nil, err
+				}
+			}
+			return nil, goahttp.ErrInvalidResponse("ServiceResultPrimitiveArrayHeader", "MethodResultPrimitiveArrayHeader", resp.StatusCode, string(body))
+		}
+	}
+}

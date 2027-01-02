@@ -490,6 +490,64 @@ var EndpointHasSkipEncodeAndGRPC = func() {
 	})
 }
 
+var EndpointHasSkipEncodeAndJSONRPC = func() {
+	Service("Service", func() {
+		JSONRPC(func() {
+			POST("/rpc")
+		})
+		Method("Method", func() {
+			Payload(func() {
+				Attribute("param", Int)
+				Attribute("query", String)
+			})
+			HTTP(func() {
+				GET("/{param}")
+				Param("query")
+				SkipRequestBodyEncodeDecode()
+			})
+			JSONRPC(func() {})
+		})
+	})
+}
+
+var JSONRPCEndpointHasSkipEncode = func() {
+	Service("Service", func() {
+		JSONRPC(func() {
+			POST("/rpc")
+		})
+		Method("Method", func() {
+			JSONRPC(func() {
+				SkipRequestBodyEncodeDecode()
+			})
+		})
+	})
+}
+
+// SkipEncodeBesideJSONRPCMethod reads and writes raw bodies in HTTP methods of
+// a service that exposes a different method over JSON-RPC.
+var SkipEncodeBesideJSONRPCMethod = func() {
+	Service("Service", func() {
+		JSONRPC(func() {
+			POST("/rpc")
+		})
+		Method("Upload", func() {
+			HTTP(func() {
+				POST("/upload")
+				SkipRequestBodyEncodeDecode()
+			})
+		})
+		Method("Download", func() {
+			HTTP(func() {
+				GET("/download")
+				SkipResponseBodyEncodeDecode()
+			})
+		})
+		Method("Status", func() {
+			JSONRPC(func() {})
+		})
+	})
+}
+
 var EndpointPayloadMissingRequired = func() {
 	Service("Service", func() {
 		Method("Method", func() {
@@ -502,6 +560,102 @@ var EndpointPayloadMissingRequired = func() {
 					Attribute("nonreq")
 					Required("nonreq")
 				})
+			})
+		})
+	})
+}
+
+var EndpointMapParamsScalarPayload = func() {
+	Service("Service", func() {
+		Method("Method", func() {
+			Payload(String)
+			HTTP(func() {
+				GET("/")
+				MapParams()
+			})
+		})
+	})
+}
+
+var EndpointMapParamsScalarPayloadAttribute = func() {
+	Service("Service", func() {
+		Method("Method", func() {
+			Payload(String)
+			HTTP(func() {
+				GET("/")
+				MapParams("filter")
+			})
+		})
+	})
+}
+
+var EndpointMapParamsReferencedAttribute = func() {
+	filters := Type("Filters", func() {
+		Attribute("filter", MapOf(String, String))
+	})
+	Service("Service", func() {
+		Method("Map", func() {
+			Payload(MapOf(String, String), func() {
+				Reference(filters)
+			})
+			HTTP(func() {
+				GET("/map")
+				MapParams("filter")
+			})
+		})
+		Method("Object", func() {
+			Payload(func() {
+				Reference(filters)
+				Attribute("other", String)
+			})
+			HTTP(func() {
+				GET("/object")
+				MapParams("filter")
+			})
+		})
+	})
+}
+
+var EndpointMapParamsExtendedAttribute = func() {
+	filters := Type("Filters", func() {
+		Attribute("filter", MapOf(String, String))
+	})
+	Service("Service", func() {
+		Method("Method", func() {
+			Payload(func() {
+				Extend(filters)
+			})
+			HTTP(func() {
+				GET("/")
+				MapParams("filter")
+			})
+		})
+	})
+}
+
+var EndpointMapParamsNotMap = func() {
+	Service("Service", func() {
+		Method("Method", func() {
+			Payload(func() {
+				Attribute("filter", String)
+			})
+			HTTP(func() {
+				GET("/")
+				MapParams("filter")
+			})
+		})
+	})
+}
+
+var EndpointMapParamsNestedMap = func() {
+	Service("Service", func() {
+		Method("Method", func() {
+			Payload(func() {
+				Attribute("filter", MapOf(String, MapOf(String, String)))
+			})
+			HTTP(func() {
+				GET("/")
+				MapParams("filter")
 			})
 		})
 	})

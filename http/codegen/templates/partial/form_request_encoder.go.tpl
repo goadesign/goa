@@ -1,3 +1,4 @@
+{{/* import locals transport: encoded form value */ -}}
 		// Convert the typed body fields into the form keys selected by the design.
 		form := make(url.Values, {{ len .FormFields }})
 		{{- range .FormFields }}

@@ -1,3 +1,4 @@
+{{/* import locals transform: tk tvb */ -}}
 {{ .TargetVar }} {{ if .NewVar }}:={{ else }}={{ end }} make({{ if .TypeAliasName }}{{ .TypeAliasName }}{{ else }}map[{{ .KeyTypeRef }}]{{ .ElemTypeRef }}{{ end }}, len({{ .SourceVar }}))
 for key, val := range {{ .SourceVar }} {
 {{ if .UseKeyHelper -}}

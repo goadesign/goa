@@ -131,7 +131,6 @@ func TestGeneratedDeclaredNilAndInvalidAs(t *testing.T) {
 		{"typed nil", (*gencatalog.Denied)(nil)},
 		{"As nil typed value", &dishonestDeclaredAs{}},
 		{"As nil name", &dishonestDeclaredAs{nilName: true}},
-		{"missing typed value", goa.NewServiceError(errors.New("missing custom value"), "denied", false, false, false)},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for _, wrapped := range []bool{false, true} {
@@ -155,6 +154,20 @@ func TestGeneratedDeclaredNilAndInvalidAs(t *testing.T) {
 	result, err := client.ReadErrors()(catalogContext(t), &gencatalog.Selection{Key: "book"})
 	require.NoError(t, err)
 	require.Equal(t, "open", result.(*gencatalog.Entry).State)
+}
+
+// TestGeneratedDeclaredNameWithoutTypedValue checks that a name match alone uses the generic gRPC status.
+func TestGeneratedDeclaredNameWithoutTypedValue(t *testing.T) {
+	input := fmt.Errorf("catalog call: %w", goa.PermanentError("denied", "missing custom value"))
+	server := genserver.New(&gencatalog.Endpoints{
+		ReadErrors: func(context.Context, any) (any, error) {
+			return nil, input
+		},
+	}, nil, nil)
+	_, err := server.ReadErrors(catalogContext(t), &genpb.ReadErrorsRequest{Key: proto.String("book")})
+	require.Equal(t, codes.Unknown, status.Code(err))
+	require.Equal(t, input.Error(), status.Convert(err).Message())
+	require.True(t, proto.Equal(goagrpc.NewErrorResponse(input), goagrpc.DecodeError(err)))
 }
 
 func (e *dishonestDeclaredAs) Error() string {

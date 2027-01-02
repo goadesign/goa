@@ -1,3 +1,6 @@
+{{/* import locals transport:
+b body closeErr decoder en err errResp p readErr res resp responseBody responseErrorDecoder restoreBody tmp view vres
+*/ -}}
 {{ printf "%s returns a decoder for responses returned by the %s %s endpoint. restoreBody controls whether the response body should be restored after having been read." .ResponseDecoderDeclaration.Name .ServiceName .Method.Name | comment }}
 {{- if .Errors }}
 {{ printf "%s may return the following errors:" .ResponseDecoderDeclaration.Name | comment }}
@@ -9,6 +12,11 @@
 //	- error: internal error
 {{- end }}
 func {{ .ResponseDecoderDeclaration.Name }}(decoder func(*http.Response) goahttp.Decoder, restoreBody bool) func(*http.Response) (any, error) {
+	return {{ .ResponseErrorDecoderDeclaration.Name }}(decoder, restoreBody, nil)
+}
+
+{{ printf "%s decodes a response like %s and calls responseErrorDecoder for a response no generated case recognizes. A nil responseErrorDecoder, or one that returns a nil error, keeps the invalid response fallback." .ResponseErrorDecoderDeclaration.Name .ResponseDecoderDeclaration.Name | comment }}
+func {{ .ResponseErrorDecoderDeclaration.Name }}(decoder func(*http.Response) goahttp.Decoder, restoreBody bool, responseErrorDecoder func(*http.Response) error) func(*http.Response) (any, error) {
 	return func(resp *http.Response) {{ if .Method.SkipResponseBodyEncodeDecode }}(any, error){{ else }}(result any, decodeErr error){{ end }} {
 		{{- if not .Method.SkipResponseBodyEncodeDecode }}
 		responseBody := resp.Body
@@ -130,6 +138,13 @@ func {{ .ResponseDecoderDeclaration.Name }}(decoder func(*http.Response) goahttp
 			if err != nil {
 				return nil, goahttp.ErrDecodingError("{{ $.ServiceName }}", "{{ $.Method.Name }}", err)
 			}
+			if responseErrorDecoder != nil {
+				errResp := *resp
+				errResp.Body = io.NopCloser(bytes.NewReader(body))
+				if err := responseErrorDecoder(&errResp); err != nil {
+					return nil, err
+				}
+			}
 			return nil, goahttp.ErrInvalidResponse({{ printf "%q" $.ServiceName }}, {{ printf "%q" $.Method.Name }}, resp.StatusCode, string(body))
 		}
 		{{- else }}
@@ -149,6 +164,13 @@ func {{ .ResponseDecoderDeclaration.Name }}(decoder func(*http.Response) goahttp
 			body, err := io.ReadAll(resp.Body)
 			if err != nil {
 				return nil, goahttp.ErrDecodingError("{{ .ServiceName }}", "{{ .Method.Name }}", err)
+			}
+			if responseErrorDecoder != nil {
+				errResp := *resp
+				errResp.Body = io.NopCloser(bytes.NewReader(body))
+				if err := responseErrorDecoder(&errResp); err != nil {
+					return nil, err
+				}
 			}
 			return nil, goahttp.ErrInvalidResponse({{ printf "%q" .ServiceName }}, {{ printf "%q" .Method.Name }}, resp.StatusCode, string(body))
 		}

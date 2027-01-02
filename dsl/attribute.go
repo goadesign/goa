@@ -147,6 +147,11 @@ func Attribute(name string, args ...any) {
 				attr.Description = description
 			}
 			if dataType != nil {
+				// A Go type override from a non-object value does not apply to its
+				// object replacement. The DSL below can still set metadata on it.
+				if _, custom := attr.Meta["struct:field:type"]; custom && expr.IsObject(dataType) && !expr.IsObject(attr.Type) {
+					delete(attr.Meta, "struct:field:type")
+				}
 				attr.Type = dataType
 			}
 		} else {
@@ -165,6 +170,7 @@ func Attribute(name string, args ...any) {
 	}
 
 	if obj, ok := parent.Type.(*expr.Object); ok {
+		attr = emptyAsObject(attr)
 		obj.Set(name, attr)
 		return
 	}
@@ -173,6 +179,9 @@ func Attribute(name string, args ...any) {
 		att := expr.DupAttShallow(attr)
 		attr.Type = &expr.UserTypeExpr{AttributeExpr: att, TypeName: union.TypeName + expr.Title(name)}
 	}
+	// Empty already supplies a branch with an anonymous Go type. Keep the
+	// branch anonymous while giving its expression an ordinary object body.
+	attr = emptyAsObject(attr)
 	union.Values = append(union.Values, &expr.NamedAttributeExpr{Name: name, Attribute: attr})
 }
 

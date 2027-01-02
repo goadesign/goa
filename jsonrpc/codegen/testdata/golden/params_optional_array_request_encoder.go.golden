@@ -3,9 +3,9 @@
 // request ID written into the JSON-RPC message.
 func EncodeOptionalArrayRequest(encoder func(*http.Request) goahttp.Encoder) func(*http.Request, any) (string, error) {
 	return func(req *http.Request, v any) (string, error) {
-		p, ok := v.(*params.OptionalArrayPayload)
+		p, ok := v.(*params2.OptionalArrayPayload)
 		if !ok {
-			return "", goahttp.ErrInvalidType("params", "optional_array", "*params.OptionalArrayPayload", v)
+			return "", goahttp.ErrInvalidType("params", "optional_array", "*params2.OptionalArrayPayload", v)
 		}
 		body := &jsonrpc.Request{
 			JSONRPC: "2.0",

@@ -1,3 +1,7 @@
+{{/* import locals transport:
+b body character data encoder err head headStr key keyStr ok p pStr pass req text user v val
+valStr value valueStr values
+*/ -}}
 {{- $returnsID := and .IsJSONRPC (not .IsJSONRPCNotification) }}
 {{- $usesPayload := or (not .IsJSONRPC) .Payload.Request.ClientBody .Payload.Request.Headers .Payload.Request.Cookies .Payload.Request.QueryParams .BasicScheme }}
 {{- with .JSONRPCRequestID }}
@@ -141,15 +145,33 @@ func {{ .RequestEncoderDeclaration.Name }}(encoder func(*http.Request) goahttp.E
 		{{- else if .Map }}
 			{{- template "partial_client_map_conversion" (mapConversionData .Type .FieldType .HTTPName "p" .FieldName true) }}
 		{{- else if .FieldName }}
+			{{- /* Named DSL string types keep their existing string conversion. */}}
+			{{- $marshalText := and .IsTextUnmarshaler (not (isAlias .FieldType)) }}
 			{{- if .FieldPointer }}
 		if p.{{ .FieldName }} != nil {
+			{{- else if $marshalText }}
+		{
 			{{- end }}
+			{{- if $marshalText }}
+		text, err := p.{{ .FieldName }}.MarshalText()
+		if err != nil {
+			return {{ if $returnsID }}"", {{ end }}&goahttp.ClientError{
+				Name: "encoding_error",
+				Message: {{ printf "failed to encode query parameter %q: " .HTTPName | printf "%q" }} + err.Error(),
+				Service: {{ printf "%q" $.ServiceName }},
+				Method: {{ printf "%q" $.Method.Name }},
+				Err: err,
+			}
+		}
+		values.Add({{ printf "%q" .HTTPName }}, string(text))
+			{{- else }}
 			{{- $target := printf "p.%s" .FieldName }}
 			{{- if .FieldPointer }}
 				{{- $target = printf "*p.%s" .FieldName }}
 			{{- end }}
 		values.Add("{{ .HTTPName }}", {{ template "partial_client_type_expression" (typeConversionData .Type .FieldType "" $target) }})
-			{{- if .FieldPointer }}
+			{{- end }}
+			{{- if or .FieldPointer $marshalText }}
 		}
 			{{- end }}
 		{{- else }}

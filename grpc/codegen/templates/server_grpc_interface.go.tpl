@@ -1,3 +1,6 @@
+{{/* import locals transport:
+as ctx en envelope ep er err found joined message ok owner p reqpb resp s stream
+*/ -}}
 {{ printf "%s implements the %q method in %s.%s interface." .GRPCMethodName .GRPCMethodName .ServerProtobufPkgName .ServerInterface | comment }}
 func (s *{{ .ServerStructDeclaration.Name }}) {{ .GRPCMethodName }}(
 	{{- if not .ServerStream }}ctx context.Context, {{ end }}
@@ -75,10 +78,10 @@ func (s *{{ .ServerStructDeclaration.Name }}) {{ .GRPCMethodName }}(
 							}
 						}
 						if !found {
-							return {{ if not $.ServerStream }}nil, {{ end }}goagrpc.EncodeError(err)
+							break
 						}
-					} else {
-						errors.As(err, &er)
+					} else if !errors.As(err, &er) {
+						break
 					}
 				{{- end }}
 				return {{ if not $.ServerStream }}nil, {{ end }}goagrpc.NewStatusError({{ .Response.StatusCode }}, err, {{ if .Response.ServerConvert }}{{ .Response.ServerConvert.Init.Declaration.Name }}({{ range .Response.ServerConvert.Init.Args }}{{ .Name }}, {{ end }}){{ else }}goagrpc.NewErrorResponse(err){{ end }})

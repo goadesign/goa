@@ -1,3 +1,7 @@
+{{/* import locals transport:
+body ctx err event eventID eventRetry eventType message result s value valueID valueRetry
+valueType view
+*/ -}}
 {{ comment (printf "%s implements the %s.%s interface using Server-Sent Events." .SSE.StructDeclaration.Name .ServicePkgName .Method.ServerStream.Interface) }}
 type {{ .SSE.StructDeclaration.Name }} struct {
 	// {{ sseStreamName }} writes JSON-RPC messages as server-sent events.

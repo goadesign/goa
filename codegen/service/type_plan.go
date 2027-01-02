@@ -126,6 +126,24 @@ func planServiceTypeLayouts(facts *serviceFacts, rootTypes *rootTypeSet, generat
 // planUnionRenderFacts records every Goa OneOf branch, nil rule, and Go type
 // before Generation.Freeze chooses declaration and import names.
 func planUnionRenderFacts(facts *unionFacts, binder codegen.GoTypeBinder, generatedPackage *codegen.GeneratedPackage) error {
+	owner := generatedPackage.ImportPath()
+	layout, err := codegen.PlanGoType(facts.attribute, codegen.GoTypePlanOptions{
+		Owner: owner,
+		Policy: codegen.GoLayoutPolicy{
+			UseDefault: true,
+			SumType:    true,
+		},
+		Bind: func(request codegen.GoTypeBindingRequest) (codegen.GoTypeBinding, error) {
+			if request.Attribute == facts.attribute {
+				return codegen.GoTypeBinding{Owner: owner, Union: facts.declaration}, nil
+			}
+			return binder(request)
+		},
+	})
+	if err != nil {
+		return err
+	}
+	branches := layout.Branches()
 	facts.identity = codegen.NewUnionDeclarationID(facts.attribute)
 	facts.typeKey = facts.union.GetTypeKey()
 	facts.valueKey = facts.union.GetValueKey()
@@ -140,17 +158,7 @@ func planUnionRenderFacts(facts *unionFacts, binder codegen.GoTypeBinder, genera
 		if err != nil {
 			return err
 		}
-		layout, err := codegen.PlanGoType(branch.Attribute, codegen.GoTypePlanOptions{
-			Owner: generatedPackage.ImportPath(),
-			Policy: codegen.GoLayoutPolicy{
-				UseDefault: true,
-				SumType:    true,
-			},
-			Bind: binder,
-		})
-		if err != nil {
-			return err
-		}
+		layout := branches[index]
 		primitiveAliasType, hasPrimitiveAlias := primitiveAliasGoType(branch.Attribute.Type)
 		_, isUserType := branch.Attribute.Type.(expr.UserType)
 		_, hasCustomImport := layout.Import()

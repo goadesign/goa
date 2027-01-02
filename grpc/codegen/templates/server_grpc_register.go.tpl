@@ -1,3 +1,4 @@
+{{/* import locals example server: chain srv streamchain */ -}}
 
 	// Create interceptor which sets up the logger in each request context.
 	chain := grpc.ChainUnaryInterceptor(log.UnaryServerInterceptor(ctx))

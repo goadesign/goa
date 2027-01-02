@@ -1,3 +1,4 @@
+{{/* import locals transport: body err res result view viewed */ -}}
 {{ printf "%s builds the JSON body selected by the result view for the %s service %s method." .Encode.Name .ServiceName .MethodName | comment }}
 func {{ .Encode.Name }}(viewed {{ .ViewedTypeRef }}) (any, error) {
 	if err := {{ .ViewedPkg }}.{{ .ViewedValidator }}(viewed); err != nil {

@@ -1,3 +1,4 @@
+{{/* import locals transport: body ctx ctxErr err hdr message ok proj res resp s v views vres */ -}}
 {{ comment .RecvDesc }}
 func (s *{{ .Declaration.Name }}) {{ .RecvName }}() ({{ .RecvRef }}, error) {
 	var res {{ .RecvRef }}
@@ -18,7 +19,7 @@ func (s *{{ .Declaration.Name }}) {{ .RecvName }}() ({{ .RecvRef }}, error) {
 	{{- if and (eq .Type "server") .Endpoint.Request.StreamEnvelope }}
 	message, err := s.stream.{{ .RecvName }}()
 	{{- else }}
-	v, err := s.stream.{{ .RecvName }}()
+	{{ if or .RecvConvert.Init.Args .RecvConvert.Validation }}v{{ else }}_{{ end }}, err := s.stream.{{ .RecvName }}()
 	{{- end }}
 	if err != nil {
 	{{- if and .Endpoint .Endpoint.Errors (eq .Type "client") }}
@@ -79,7 +80,9 @@ func (s *{{ .Declaration.Name }}) {{ .RecvName }}() ({{ .RecvRef }}, error) {
 	if body.{{ .Endpoint.Request.StreamEnvelope.StreamItemFieldName }} == nil {
 		return res, goa.MissingFieldError("stream_item", "stream")
 	}
+	{{- if or .RecvConvert.Init.Args .RecvConvert.Validation }}
 	v := body.{{ .Endpoint.Request.StreamEnvelope.StreamItemFieldName }}
+	{{- end }}
 	{{- end }}
 {{- if and .Endpoint.Method.ViewedResult (eq .Type "client") }}
 	{{- if gt (len .RecvConverts) 1 }}

@@ -1,4 +1,4 @@
-// StreamArrayServerStream implements the params.StreamArrayServerStream
+// StreamArrayServerStream implements the params2.StreamArrayServerStream
 // interface using Server-Sent Events.
 type StreamArrayServerStream struct {
 	// sseServerStream writes JSON-RPC messages as server-sent events.

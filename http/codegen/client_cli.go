@@ -91,8 +91,10 @@ func clientCLIFiles(data *ServicesData) []*codegen.File {
 				Configurer:  sd.ClientConnConfigurerDeclaration,
 			}
 
-			for _, e := range sd.Endpoints {
-				sub := buildSubcommandData(sd, e)
+			file := filepath.Join(codegen.Gendir, data.dir(), sd.Service.PathName, "client", "cli.go")
+			client := serviceDataForOutput(sd, data, generatedFileOutputPackage(data, file))
+			for _, e := range client.Endpoints {
+				sub := buildSubcommandData(data, client, e)
 				command.Subcommands = append(command.Subcommands, sub)
 				command.CommandData.Subcommands = append(command.CommandData.Subcommands, sub.SubcommandData)
 			}
@@ -124,8 +126,8 @@ func clientCLIFiles(data *ServicesData) []*codegen.File {
 	return files
 }
 
-func buildSubcommandData(sd *ServiceData, e *EndpointData) *subcommandData {
-	flags, buildFunction := buildFlags(sd, e)
+func buildSubcommandData(services *ServicesData, sd *ServiceData, e *EndpointData) *subcommandData {
+	flags, buildFunction := buildFlags(services, sd, e)
 	if buildFunction != nil {
 		buildFunction.Name = e.CLIPayloadDeclaration.Name()
 	}
@@ -266,7 +268,7 @@ func payloadBuilders(svc *expr.HTTPServiceExpr, data *cli.CommandData, services 
 }
 
 // buildFlags builds the flag data and build function for an endpoint.
-func buildFlags(svc *ServiceData, e *EndpointData) ([]*cli.FlagData, *cli.BuildFunctionData) {
+func buildFlags(services *ServicesData, svc *ServiceData, e *EndpointData) ([]*cli.FlagData, *cli.BuildFunctionData) {
 	var (
 		flags         []*cli.FlagData
 		buildFunction *cli.BuildFunctionData
@@ -277,7 +279,7 @@ func buildFlags(svc *ServiceData, e *EndpointData) ([]*cli.FlagData, *cli.BuildF
 	if e.Payload.Request.PayloadInit != nil {
 		args := e.Payload.Request.PayloadInit.ClientArgs
 		args = append(args, e.Payload.Request.PayloadInit.CLIArgs...)
-		flags, buildFunction = makeFlags(e, args, e.Payload.Request.PayloadType)
+		flags, buildFunction = makeFlags(e, args, e.Payload.Request.PayloadType, services.importNames(svc, "client/cli.go"))
 	} else if e.Payload.Ref != "" {
 		flags = append(flags, cli.NewFlagDataForPlan(svcn, en, "p", e.Payload.CLIPlan, e.Method.PayloadDesc, true, e.Method.PayloadEx, e.Method.PayloadDefault))
 	}
@@ -289,7 +291,8 @@ func buildFlags(svc *ServiceData, e *EndpointData) ([]*cli.FlagData, *cli.BuildF
 }
 
 // makeFlags creates flag data and build function from endpoint arguments.
-func makeFlags(e *EndpointData, args []*InitArgData, payload expr.DataType) ([]*cli.FlagData, *cli.BuildFunctionData) {
+// packages lists the names of the packages imported by the build function's file.
+func makeFlags(e *EndpointData, args []*InitArgData, payload expr.DataType, packages []string) ([]*cli.FlagData, *cli.BuildFunctionData) {
 	fargs := make([]*cli.FlagArgData, len(args))
 	pInitArgs := make([]*codegen.InitArgData, len(args))
 	for i, arg := range args {
@@ -313,7 +316,6 @@ func makeFlags(e *EndpointData, args []*InitArgData, payload expr.DataType) ([]*
 			Required:     arg.Required,
 			Example:      arg.Example,
 			DefaultValue: arg.DefaultValue,
-			OmitField:    arg.FieldName == "" && arg.VarName != "body",
 		}
 	}
 
@@ -327,6 +329,7 @@ func makeFlags(e *EndpointData, args []*InitArgData, payload expr.DataType) ([]*
 		ReturnTypeName:             e.Payload.Request.PayloadInit.ReturnTypeName,
 		ReturnTypePkg:              e.Payload.Request.PayloadInit.ReturnTypePkg,
 		Args:                       pInitArgs,
+		Packages:                   packages,
 	}
 
 	return cli.MakeFlags(e.ServiceName, e.Method, fargs, payload, e.Payload.Ref, pInit)

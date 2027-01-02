@@ -114,6 +114,7 @@ func TestClientTypes(t *testing.T) {
 		{"client-viewed-body-collection", testdata.ResultViewedBodyCollectionDSL},
 		{"client-viewed-body-map", testdata.ResultViewedBodyMapDSL},
 		{"client-empty-error-response-body", testdata.EmptyErrorResponseBodyDSL},
+		{"client-error-primitive-array-header", testdata.ErrorPrimitiveArrayHeaderDSL},
 		{"client-with-error-custom-pkg", testdata.WithErrorCustomPkgDSL},
 		{"client-body-custom-name", testdata.PayloadBodyCustomNameDSL},
 		{"client-required-primitive-arrays", testdata.RequiredPrimitiveArrayDSL},
