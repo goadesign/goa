@@ -111,6 +111,7 @@ type (
 		clientStreamVarName          string
 		endpointField                string
 		streamEndpointField          string
+		streamClientMethod           string
 		viewedResult                 *viewedResultFacts
 		projection                   *projectionFacts
 		skipRequestBodyEncodeDecode  bool

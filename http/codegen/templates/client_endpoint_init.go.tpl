@@ -9,7 +9,7 @@ func (c *{{ .ClientStructDeclaration.Name }}) {{ .EndpointInit }}({{ if .Multipa
 		{{- if .RequestEncoderDeclaration }}
 		encodeRequest  = {{ .RequestEncoderDeclaration.Name }}({{ if .MultipartRequestEncoder }}{{ .MultipartRequestEncoder.InitDeclaration.Name }}({{ .MultipartRequestEncoder.VarName }}){{ else }}c.encoder{{ end }})
 		{{- end }}
-		decodeResponse = {{ .ResponseErrorDecoderDeclaration.Name }}(c.decoder, c.RestoreResponseBody, c.ResponseErrorDecoder)
+		decodeResponse = {{ .ResponseErrorDecoderDeclaration.Name }}(c.decoder, c.{{ .ClientFields.RestoreResponseBody }}, c.{{ .ClientFields.ResponseErrorDecoder }})
 	)
 	{{- if $retry }}
 	endpoint := func(ctx context.Context, v any) (any, error) {
@@ -69,7 +69,7 @@ func (c *{{ .ClientStructDeclaration.Name }}) {{ .EndpointInit }}({{ if .Multipa
 		// Set Accept header for content negotiation
 		req.Header.Set("Accept", "text/event-stream")
 		{{- end }}
-		resp, err := c.{{ .Method.VarName }}Doer.Do(req)
+		resp, err := c.{{ .ClientDoer.Name }}.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("{{ .ServiceName }}", "{{ .Method.Name }}", err)
 		}
@@ -91,7 +91,7 @@ func (c *{{ .ClientStructDeclaration.Name }}) {{ .EndpointInit }}({{ if .Multipa
 		
 		return {{ .SSE.ClientInitDeclaration.Name }}(resp, c.decoder), nil
 	{{- else }}
-		resp, err := c.{{ .Method.VarName }}Doer.Do(req)
+		resp, err := c.{{ .ClientDoer.Name }}.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("{{ .ServiceName }}", "{{ .Method.Name }}", err)
 		}

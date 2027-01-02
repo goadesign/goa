@@ -140,6 +140,8 @@ type (
 		ClientStructDeclaration *codegen.NameDeclaration
 		// ClientInitDeclaration supplies the client constructor name.
 		ClientInitDeclaration *codegen.NameDeclaration
+		// ClientFields contains the selected names of client-wide settings fields.
+		ClientFields ClientFieldNames
 		// ServerStruct is the server type name kept for existing plugins. Goa
 		// copies it after choosing all names. Changing it does not rename generated code.
 		//
@@ -213,6 +215,10 @@ type (
 		RequestInit *InitData
 		// EndpointInit is the client method that builds the Goa endpoint.
 		EndpointInit string
+		// ClientFields contains the client-wide settings used by this endpoint.
+		ClientFields ClientFieldNames
+		// ClientDoer is the endpoint-specific request handler field, if emitted.
+		ClientDoer ClientDoerField
 		// HandlerInit is the handler constructor name kept for existing plugins.
 		// Goa copies it after choosing all names. Changing it does not rename generated code.
 		//
@@ -1268,6 +1274,7 @@ func (p *Plan) JSONRPCService(name string) (JSONRPCServiceSnapshot, bool) {
 		ClientStruct:            planned.data.ClientStructDeclaration.Name(),
 		ClientStructDeclaration: planned.data.ClientStructDeclaration,
 		ClientInitDeclaration:   planned.data.ClientInitDeclaration,
+		ClientFields:            planned.data.ClientFields,
 		ServerStruct:            planned.data.ServerStructDeclaration.Name(),
 		ServerStructDeclaration: planned.data.ServerStructDeclaration,
 		ConstructorDependencies: append([]ServerConstructorDependency(nil), planned.data.ConstructorDependencies...),
@@ -2044,6 +2051,15 @@ func (p *Plan) link() error {
 	for _, transportService := range services.Expressions.Services {
 		if services.ServicesData.Get(transportService.Name()) == nil {
 			return fmt.Errorf("HTTP service %q has no linked service model", transportService.Name())
+		}
+		// A plugin can reserve a package name after HTTP chooses its preferred
+		// builder name. Reject any final suffix that lands on a client member.
+		symbols := p.symbols[transportService]
+		for _, endpoint := range transportService.HTTPEndpoints {
+			builder := symbols.endpoints[endpoint].requestBuilder.Name()
+			if symbols.clientMembers.PeekUnique(builder) != builder {
+				return fmt.Errorf("service %q: client request builder %q for method %q collides with another client member", transportService.Name(), builder, endpoint.MethodExpr.Name)
+			}
 		}
 		data := services.analyze(transportService)
 		if services.linkErr != nil {

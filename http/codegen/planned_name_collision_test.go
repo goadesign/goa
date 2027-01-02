@@ -143,6 +143,33 @@ func TestHTTPPlannedNamesSurvivePackageCollisions(t *testing.T) {
 	testutil.AssertGo(t, "testdata/golden/planned_name_collisions.go.golden", strings.TrimSpace(source.String())+"\n")
 }
 
+func TestHTTPRejectsRequestBuilderCollisionAfterPackagePlanning(t *testing.T) {
+	root := expr.RunDSL(t, func() {
+		dsl.Service("names", func() {
+			for _, name := range []string{"complete", "build_complete_request2"} {
+				dsl.Method(name, func() {
+					dsl.HTTP(func() { dsl.GET("/" + name) })
+				})
+			}
+		})
+	})
+	generation, err := codegen.NewGeneration("generated.local/gen", []eval.Root{root})
+	require.NoError(t, err)
+	servicePlan, err := service.NewPlan(root, generation, expr.NewExampleGenerator(root.API.RandomizerFactory))
+	require.NoError(t, err)
+	clientPackage, err := generation.ClaimPackage("generated.local/gen/http/names/client")
+	require.NoError(t, err)
+
+	plans, err := NewPlans(generation, PlanInput{Root: root, Service: servicePlan})
+	require.NoError(t, err)
+	// A plugin can claim the original spelling after the HTTP plan has
+	// selected its preferred client member names.
+	require.NoError(t, clientPackage.DeclareName(codegen.NewExactName(codegen.NameFunction, "BuildCompleteRequest")))
+	require.NoError(t, generation.Freeze())
+	require.NoError(t, servicePlan.Link())
+	require.EqualError(t, plans[0].Link(), `service "names": client request builder "BuildCompleteRequest2" for method "complete" collides with another client member`)
+}
+
 // TestHTTPUnionPlannedNamesRejectPackageCollisions checks that an authored
 // union name never receives a moving numeric suffix.
 func TestHTTPUnionPlannedNamesRejectPackageCollisions(t *testing.T) {

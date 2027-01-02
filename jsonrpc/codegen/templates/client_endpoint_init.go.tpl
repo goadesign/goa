@@ -14,7 +14,7 @@ func (c *{{ .ClientStructDeclaration.Name }}) {{ .EndpointInit }}() goa.Endpoint
 		encodeRequest  = {{ .RequestEncoderDeclaration.Name }}(c.encoder)
 	{{- end }}
 	{{- if and (not (isSSEEndpoint .)) (not .IsJSONRPCNotification) }}
-		decodeResponse = {{ .ResponseDecoderDeclaration.Name }}(c.decoder, c.RestoreResponseBody)
+		decodeResponse = {{ .ResponseDecoderDeclaration.Name }}(c.decoder, c.{{ .ClientFields.RestoreResponseBody }})
 	{{- end }}
 	)
 	{{- if $retry }}
@@ -40,7 +40,7 @@ func (c *{{ .ClientStructDeclaration.Name }}) {{ .EndpointInit }}() goa.Endpoint
 	{{- end }}
 {{- if isSSEEndpoint . }}
 		// For SSE endpoints, send JSON-RPC request and establish stream
-		resp, err := c.Doer.Do(req)
+		resp, err := c.{{ .ClientFields.Doer }}.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("{{ .ServiceName }}", "{{ .Method.Name }}", err)
 		}
@@ -67,7 +67,7 @@ func (c *{{ .ClientStructDeclaration.Name }}) {{ .EndpointInit }}() goa.Endpoint
 		// Create the SSE client stream
 		return {{ .SSE.ClientInitDeclaration.Name }}(resp, c.decoder, requestID), nil
 {{- else if .IsJSONRPCNotification }}
-		resp, err := c.Doer.Do(req)
+		resp, err := c.{{ .ClientFields.Doer }}.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("{{ .ServiceName }}", "{{ .Method.Name }}", err)
 		}
@@ -84,7 +84,7 @@ func (c *{{ .ClientStructDeclaration.Name }}) {{ .EndpointInit }}() goa.Endpoint
 		}
 		return nil, nil
 {{- else }}
-		resp, err := c.Doer.Do(req)
+		resp, err := c.{{ .ClientFields.Doer }}.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("{{ .ServiceName }}", "{{ .Method.Name }}", err)
 		}

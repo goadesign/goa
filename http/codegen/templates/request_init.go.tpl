@@ -58,10 +58,10 @@
 	{{ .RawPathCode }}
 {{- end }}
 	u := &url.URL{Scheme: {{ if .IsWebSocket }}scheme{{ else }}c.scheme{{ end }}, Host: c.host, Path: {{ .PathInit.ClientDeclaration.Name }}({{ range .Args }}{{ .Ref }}, {{ end }}),{{ if .RawPathCode }} RawPath: rawPath,{{ end }}}
-	if prefix := path.Join("/", c.BasePath); prefix != "/" {
+	if prefix := path.Join("/", c.{{ .BasePath }}); prefix != "/" {
 {{- if .RootPath }}
 		u.Path = prefix
-		if strings.HasSuffix(c.BasePath, "/") {
+		if strings.HasSuffix(c.{{ .BasePath }}, "/") {
 			u.Path += "/"
 		}
 {{- else }}

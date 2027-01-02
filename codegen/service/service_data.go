@@ -282,6 +282,9 @@ type (
 		//
 		// It is only set when HasMixedResults is true.
 		StreamEndpointField string
+		// StreamClientMethod is the generated client method that opens the
+		// streaming side of a mixed result.
+		StreamClientMethod string
 	}
 
 	// StreamData is the data used to generate client and server interfaces that

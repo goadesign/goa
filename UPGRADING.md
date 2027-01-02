@@ -17,6 +17,15 @@ The sections for v3.38.0 and earlier describe changes you may need to apply
 when upgrading from an older release. The installation section selects the
 current versions after publication.
 
+## Next release: Generated client names
+
+HTTP and JSON-RPC clients keep the Go method names from the service design when
+those names match generated client fields or helpers. For example, a method
+named `base_path` keeps `client.BasePath()`, and its URL prefix field becomes
+`client.BasePath2` if that name is available. Regenerate the client and use the
+field and helper names in its Go source. The constructor arguments, routes,
+JSON-RPC method names, and generated names without a collision stay the same.
+
 ## v3.39.0: designs that are now rejected
 
 `goa gen` reports a design error for the designs below. The first four could

@@ -151,12 +151,12 @@ func clientFile(svc *expr.HTTPServiceExpr, services *ServicesData) *codegen.File
 	for _, e := range data.Endpoints {
 		endpoints := []*EndpointData{e}
 		if e.HasMixedResults {
-			// For mixed results, generate both a standard HTTP endpoint and
-			// an SSE endpoint with a "Stream" suffix.
+			// Mixed results have a standard HTTP endpoint and a separately
+			// named SSE endpoint.
 			standardEndpoint := *e
 			standardEndpoint.SSE = nil
 			sseEndpoint := *e
-			sseEndpoint.EndpointInit = e.EndpointInit + "Stream"
+			sseEndpoint.EndpointInit = e.Method.StreamClientMethod
 			endpoints = []*EndpointData{&standardEndpoint, &sseEndpoint}
 		}
 		for _, ep := range endpoints {

@@ -8,13 +8,13 @@ func {{ .ClientInitDeclaration.Name }}(
 	restoreBody bool,
 ) *{{ .ClientStructDeclaration.Name }} {
 	return &{{ .ClientStructDeclaration.Name }}{
-		Doer:                doer,
+		{{ .ClientFields.Doer }}:                doer,
 		{{- range .Endpoints }}
-		{{- if isSSEEndpoint . }}
-		{{ .Method.VarName }}Doer: doer,
+		{{- if .ClientDoer.Name }}
+		{{ .ClientDoer.Name }}: doer,
 		{{- end }}
 		{{- end }}
-		RestoreResponseBody: restoreBody,
+		{{ .ClientFields.RestoreResponseBody }}: restoreBody,
 		scheme:              scheme,
 		host:                host,
 		decoder:             dec,

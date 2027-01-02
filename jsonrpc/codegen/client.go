@@ -105,20 +105,12 @@ func clientFile(planned *servicePlan) *codegen.File {
 		Name:   "jsonrpc-client-struct",
 		Source: jsonrpcTemplates.Read(clientStructT),
 		Data:   renderData,
-		FuncMap: map[string]any{
-			"hasSSE":        hasJSONRPCSSE,
-			"isSSEEndpoint": isJSONRPCSSEEndpoint,
-		},
 	})
 
 	sections = append(sections, &codegen.SectionTemplate{
 		Name:   "jsonrpc-client-init",
 		Source: jsonrpcTemplates.Read(clientInitT),
 		Data:   renderData,
-		FuncMap: map[string]any{
-			"hasSSE":        hasJSONRPCSSE,
-			"isSSEEndpoint": isJSONRPCSSEEndpoint,
-		},
 	})
 
 	funcs := viewedResultFuncs(planned)
@@ -135,29 +127,4 @@ func clientFile(planned *servicePlan) *codegen.File {
 	}
 
 	return &codegen.File{Path: path, SectionTemplates: sections}
-}
-
-// hasJSONRPCSSE reports whether service has a method that sends server-sent
-// events. Generated clients include stream fields only when one is needed.
-func hasJSONRPCSSE(data any) bool {
-	service := jsonRPCClientService(data)
-	for _, endpoint := range service.Endpoints {
-		if endpoint.SSE != nil {
-			return true
-		}
-	}
-	return false
-}
-
-// jsonRPCClientService returns the copied service values used to write a
-// generated client.
-func jsonRPCClientService(data any) httpcodegen.JSONRPCServiceSnapshot {
-	switch value := data.(type) {
-	case httpcodegen.JSONRPCServiceSnapshot:
-		return value
-	case *clientTemplateData:
-		return value.JSONRPCServiceSnapshot
-	default:
-		panic(fmt.Sprintf("JSON-RPC client received data of type %T", data))
-	}
 }

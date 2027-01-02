@@ -92,11 +92,19 @@ func collectServiceFacts(root *expr.RootExpr, service *expr.ServiceExpr, example
 			retainServiceValueTypes(facts, methodError.AttributeExpr)
 		}
 	}
-	for _, method := range facts.methods {
-		methodFacts := facts.methodByExpr[method]
+	clientMembers := codegen.NewNameScope()
+	for _, methodFacts := range facts.orderedMethods {
 		methodFacts.endpointField = methodScope.Unique(methodFacts.varName+"Endpoint", "")
-		if method.HasMixedResults() {
+		clientMembers.Unique(methodFacts.varName)
+		clientMembers.Unique(methodFacts.endpointField)
+		if methodFacts.hasMixedResults {
 			methodFacts.streamEndpointField = methodScope.Unique(methodFacts.varName+"StreamEndpoint", "")
+			clientMembers.Unique(methodFacts.streamEndpointField)
+		}
+	}
+	for _, methodFacts := range facts.orderedMethods {
+		if methodFacts.hasMixedResults {
+			methodFacts.streamClientMethod = clientMembers.Unique(methodFacts.varName + "Stream")
 		}
 	}
 	facts.serverInterceptors = retainedInterceptors(root.API.ServerInterceptors, service.ServerInterceptors, facts.methods, true)
