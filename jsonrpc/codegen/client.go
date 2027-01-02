@@ -101,6 +101,7 @@ func clientFile(planned *servicePlan) *codegen.File {
 	title := fmt.Sprintf("%s client JSON-RPC transport", planned.name)
 	sections := make([]*codegen.SectionTemplate, 0, 3+len(planned.endpoints))
 	sections = append(sections, codegen.Header(title, "client", nil))
+	// Keep the SSE helpers available to plugins that replace these templates.
 	sections = append(sections, &codegen.SectionTemplate{
 		Name:   "jsonrpc-client-struct",
 		Source: jsonrpcTemplates.Read(clientStructT),
@@ -137,8 +138,8 @@ func clientFile(planned *servicePlan) *codegen.File {
 	return &codegen.File{Path: path, SectionTemplates: sections}
 }
 
-// hasJSONRPCSSE reports whether service has a method that sends server-sent
-// events. Generated clients include stream fields only when one is needed.
+// hasJSONRPCSSE reports whether a service has a method that sends server-sent
+// events.
 func hasJSONRPCSSE(data any) bool {
 	service := jsonRPCClientService(data)
 	for _, endpoint := range service.Endpoints {

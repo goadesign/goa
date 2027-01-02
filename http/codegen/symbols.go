@@ -8,11 +8,12 @@ import (
 	"strconv"
 
 	"goa.design/goa/v3/codegen"
+	servicecodegen "goa.design/goa/v3/codegen/service"
 	"goa.design/goa/v3/expr"
 )
 
 type (
-	// httpSymbols contains every package-level name emitted for one HTTP service.
+	// httpSymbols contains the package and client member names emitted for one HTTP service.
 	httpSymbols struct {
 		serverStruct         *codegen.NameDeclaration
 		mountPoint           *codegen.NameDeclaration
@@ -20,6 +21,8 @@ type (
 		mountServer          *codegen.NameDeclaration
 		clientStruct         *codegen.NameDeclaration
 		clientInit           *codegen.NameDeclaration
+		clientFields         ClientFieldNames
+		clientMembers        *codegen.NameScope
 		serverConfigurer     *codegen.NameDeclaration
 		serverConfigurerInit *codegen.NameDeclaration
 		clientConfigurer     *codegen.NameDeclaration
@@ -30,7 +33,7 @@ type (
 		fileServers          map[*expr.HTTPFileServerExpr]*codegen.NameDeclaration
 	}
 
-	// httpEndpointSymbols contains the package-level names emitted for one endpoint.
+	// httpEndpointSymbols contains the package and client member names for one endpoint.
 	httpEndpointSymbols struct {
 		mountHandler         *codegen.NameDeclaration
 		handlerInit          *codegen.NameDeclaration
@@ -42,6 +45,7 @@ type (
 		responseDecoder      *codegen.NameDeclaration
 		responseErrorDecoder *codegen.NameDeclaration
 		requestBuilder       *codegen.NameDeclaration
+		clientDoer           string
 		buildStreamPayload   *codegen.NameDeclaration
 		cliPayload           *codegen.NameDeclaration
 		serverMultipart      *httpMultipartSymbols
@@ -190,13 +194,40 @@ func collectHTTPSymbols(plan *Plan, service *expr.HTTPServiceExpr, clientPackage
 		}
 		symbols.fileServers[fileServer] = declaration
 	}
-	for _, endpoint := range service.HTTPEndpoints {
+	clientMembers := codegen.NewNameScope()
+	methodNames := make([]servicecodegen.HTTPMethodNames, len(service.HTTPEndpoints))
+	for index, endpoint := range service.HTTPEndpoints {
 		names, err := plan.servicePlan.HTTPMethodNames(endpoint.MethodExpr)
 		if err != nil {
 			return nil, err
 		}
-		id := serviceID.withMethod(endpoint.MethodExpr.Name)
+		methodNames[index] = names
+		clientMembers.Unique(names.Method)
+		if plan.transport == httpTransport && names.StreamClientMethod != "" {
+			clientMembers.Unique(names.StreamClientMethod)
+		}
+	}
+	symbols.clientFields.BasePath = clientMembers.Unique("BasePath")
+	symbols.clientFields.RestoreResponseBody = clientMembers.Unique("RestoreResponseBody")
+	if plan.transport == jsonrpcTransport {
+		symbols.clientFields.Doer = clientMembers.Unique("Doer")
+	} else {
+		symbols.clientFields.ResponseErrorDecoder = clientMembers.Unique("ResponseErrorDecoder")
+	}
+	for index, endpoint := range service.HTTPEndpoints {
 		endpointSymbols := &httpEndpointSymbols{}
+		symbols.endpoints[endpoint] = endpointSymbols
+		if plan.transport == httpTransport || endpoint.UsesSSE() {
+			endpointSymbols.clientDoer = clientMembers.Unique(methodNames[index].Method + "Doer")
+		}
+	}
+	clientMembers.Freeze()
+	symbols.clientMembers = clientMembers
+
+	for index, endpoint := range service.HTTPEndpoints {
+		names := methodNames[index]
+		id := serviceID.withMethod(endpoint.MethodExpr.Name)
+		endpointSymbols := symbols.endpoints[endpoint]
 		endpointSymbols.mountHandler, err = declare(serverPackage, codegen.NameFunction, "Mount"+names.Method+"Handler", codegen.ExportedName, id.withRole(httpMountHandlerRole))
 		if err != nil {
 			return nil, err
@@ -247,7 +278,8 @@ func collectHTTPSymbols(plan *Plan, service *expr.HTTPServiceExpr, clientPackage
 				return nil, err
 			}
 		}
-		endpointSymbols.requestBuilder, err = declare(clientPackage, codegen.NameFunction, "Build"+names.Method+"Request", codegen.ExportedName, id.withRole(httpRequestBuilderRole))
+		builder := clientMembers.PeekUnique("Build" + names.Method + "Request")
+		endpointSymbols.requestBuilder, err = declare(clientPackage, codegen.NameFunction, builder, codegen.ExportedName, id.withRole(httpRequestBuilderRole))
 		if err != nil {
 			return nil, err
 		}
@@ -324,7 +356,6 @@ func collectHTTPSymbols(plan *Plan, service *expr.HTTPServiceExpr, clientPackage
 				pathCount++
 			}
 		}
-		symbols.endpoints[endpoint] = endpointSymbols
 	}
 	return symbols, nil
 }

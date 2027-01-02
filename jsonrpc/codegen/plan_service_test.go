@@ -1,5 +1,5 @@
-// This file checks that plugins can read only the finalized JSON-RPC service
-// data that belongs to the exact service expression used to build a plan.
+// This file checks the finalized JSON-RPC service data and client sections
+// that plans provide to plugins.
 package codegen
 
 import (
@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"goa.design/goa/v3/codegen"
+	"goa.design/goa/v3/codegen/codegentest"
 	"goa.design/goa/v3/expr"
+	"goa.design/goa/v3/jsonrpc/codegen/testdata"
 )
 
 func TestPlanServiceUsesExactExpressionAfterLink(t *testing.T) {
@@ -75,6 +77,31 @@ func TestPlanServiceReturnsDetachedSnapshot(t *testing.T) {
 	require.True(t, ok)
 	require.NotEqual(t, "changed.Result", second.Endpoints[0].Result.Ref)
 	require.Equal(t, before, renderJSONRPCFiles(t, plan.ClientFiles()))
+}
+
+// TestReplacementClientSectionsRetainSSEHelpers checks the template functions
+// available to plugins that replace a client section's source and data.
+func TestReplacementClientSectionsRetainSSEHelpers(t *testing.T) {
+	_, plan := linkedJSONRPCPlan(t, testdata.JSONRPCSSEStringDSL)
+	files := plan.ClientFiles()
+	for _, name := range []string{"jsonrpc-client-struct", "jsonrpc-client-init"} {
+		t.Run(name, func(t *testing.T) {
+			sections := codegentest.Sections(files, "client.go", name)
+			require.Len(t, sections, 1)
+			section := *sections[0]
+			section.Data = struct{ Transport any }{Transport: section.Data}
+			section.Source = `{{- with .Transport -}}
+	{{- if hasSSE . -}}
+		{{- range .Endpoints -}}
+			{{- if isSSEEndpoint . }}{{ .Method.VarName }}{{ end -}}
+		{{- end -}}
+	{{- end -}}
+{{- end -}}`
+			var source strings.Builder
+			require.NoError(t, section.Write(&source))
+			require.Equal(t, "Stream", source.String())
+		})
+	}
 }
 
 // renderJSONRPCFiles writes file sections without changing the plan.

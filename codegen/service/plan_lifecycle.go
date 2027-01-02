@@ -21,6 +21,9 @@ type (
 		ServerStream string
 		// ClientStream is the service's client stream type name.
 		ClientStream string
+		// StreamClientMethod is the client method name for the streaming side of
+		// a mixed result. It is empty for other methods.
+		StreamClientMethod string
 	}
 )
 
@@ -156,9 +159,10 @@ func (p *Plan) HTTPMethodNames(method *expr.MethodExpr) (HTTPMethodNames, error)
 			continue
 		}
 		return HTTPMethodNames{
-			Method:       facts.varName,
-			ServerStream: facts.serverStreamVarName,
-			ClientStream: facts.clientStreamVarName,
+			Method:             facts.varName,
+			ServerStream:       facts.serverStreamVarName,
+			ClientStream:       facts.clientStreamVarName,
+			StreamClientMethod: facts.streamClientMethod,
 		}, nil
 	}
 	if method == nil {

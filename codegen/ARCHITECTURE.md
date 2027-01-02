@@ -300,9 +300,14 @@ a union's selected branch, union constructors, endpoint constructors, error and
 result constructors, validation functions, conversion functions, stream
 interfaces and helpers, HTTP body constructors, protobuf oneof wrappers,
 client and server constructors, and package variables emitted by templates.
-Local variables, parameters, struct fields, and method names remain owned by
-their lexical render scope because they cannot collide with package-level
-declarations.
+Local variables and parameters belong to their function. Fields and methods
+share the namespace of their receiver type. The HTTP and JSON-RPC client plans
+reserve the service methods exposed by each transport, then choose field and
+request builder names. The service plan chooses mixed-result stream methods for
+both the service client and the HTTP client. Constructors, codecs, and client
+declarations read those choices. Request builder names also retain their
+historical package-level reservation so plugins see one final name. Linking
+reports an error if a package collision shifts a builder onto a client member.
 
 Service package paths are assigned once across every prepared design root in a
 generation run. Equal authored service names share one generated package even

@@ -63,6 +63,8 @@ func copyJSONRPCEndpoint(endpoint *EndpointData) JSONRPCEndpointSnapshot {
 		Routes:                     copyJSONRPCRoutes(endpoint.Routes),
 		RequestInit:                copyInitData(endpoint.RequestInit),
 		EndpointInit:               endpoint.EndpointInit,
+		ClientFields:               endpoint.ClientFields,
+		ClientDoer:                 endpoint.ClientDoer,
 		HandlerInit:                endpoint.HandlerInitDeclaration.Name(),
 		HandlerInitDeclaration:     endpoint.HandlerInitDeclaration,
 		ClientStruct:               endpoint.ClientStructDeclaration.Name(),

@@ -121,6 +121,7 @@ func buildMethodData(facts *methodFacts, resolver *declarationResolver, serviceF
 		ResponseStruct:               vname + "ResponseData",
 		EndpointField:                facts.endpointField,
 		StreamEndpointField:          facts.streamEndpointField,
+		StreamClientMethod:           facts.streamClientMethod,
 	}
 
 	initStreamData(data, facts, resolver)

@@ -72,6 +72,19 @@ type (
 		clientServicePackages map[string]string
 	}
 
+	// ClientFieldNames contains names chosen for the generated transport client
+	// settings. Names for settings the transport does not provide are empty.
+	ClientFieldNames struct {
+		// Doer is the shared JSON-RPC request handler field.
+		Doer string
+		// BasePath is the request URL prefix field.
+		BasePath string
+		// RestoreResponseBody is the field that enables resetting response bodies.
+		RestoreResponseBody string
+		// ResponseErrorDecoder is the HTTP fallback error decoder field.
+		ResponseErrorDecoder string
+	}
+
 	// ServiceData contains the data used to render the code related to a
 	// single service.
 	ServiceData struct {
@@ -127,6 +140,8 @@ type (
 		ClientStructDeclaration *codegen.NameDeclaration
 		// ClientInitDeclaration is the generated Go function name used by the client constructor.
 		ClientInitDeclaration *codegen.NameDeclaration
+		// ClientFields contains the final names of client-wide settings fields.
+		ClientFields ClientFieldNames
 		// ServerConnConfigurerDeclaration names the server WebSocket configuration type.
 		ServerConnConfigurerDeclaration *codegen.NameDeclaration
 		// ServerConnConfigurerInitDeclaration names the server WebSocket configuration constructor.
@@ -289,6 +304,11 @@ type (
 		// EndpointInit is the name of the constructor function for the
 		// client endpoint.
 		EndpointInit string
+		// ClientFields contains the client-wide settings used by this endpoint.
+		ClientFields ClientFieldNames
+		// ClientDoer is the endpoint-specific request handler field name. It is
+		// empty when the client has no field for this endpoint.
+		ClientDoer string
 		// RequestInit is the request builder function.
 		RequestInit *InitData
 		// RequestEncoder is the request encoder name kept for existing plugins.
@@ -1038,6 +1058,7 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 		ClientStruct:                        symbols.clientStruct.Name(),
 		ClientStructDeclaration:             symbols.clientStruct,
 		ClientInitDeclaration:               symbols.clientInit,
+		ClientFields:                        symbols.clientFields,
 		ServerConnConfigurerDeclaration:     symbols.serverConfigurer,
 		ServerConnConfigurerInitDeclaration: symbols.serverConfigurerInit,
 		ClientConnConfigurerDeclaration:     symbols.clientConfigurer,
@@ -1279,6 +1300,7 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			"Verb":         routes[0].Verb,
 			"IsWebSocket":  httpEndpoint.UsesWebSocket(),
 			"RootPath":     routes[0].Path == "/",
+			"BasePath":     symbols.clientFields.BasePath,
 		}
 		if len(args) > 0 {
 			// Path parameters are escaped before joining the route so a slash in
@@ -1354,6 +1376,8 @@ func (sds *ServicesData) analyze(httpSvc *expr.HTTPServiceExpr) *ServiceData {
 			ClientStruct:                    symbols.clientStruct.Name(),
 			ClientStructDeclaration:         symbols.clientStruct,
 			EndpointInit:                    method.VarName,
+			ClientFields:                    symbols.clientFields,
+			ClientDoer:                      endpointSymbols.clientDoer,
 			RequestInit:                     requestInit,
 			HasMixedResults:                 httpEndpoint.MethodExpr.HasMixedResults(),
 			RequestEncoderDeclaration:       endpointSymbols.requestEncoder,
