@@ -45,7 +45,7 @@ type (
 		responseDecoder      *codegen.NameDeclaration
 		responseErrorDecoder *codegen.NameDeclaration
 		requestBuilder       *codegen.NameDeclaration
-		clientDoer           ClientDoerField
+		clientDoer           string
 		buildStreamPayload   *codegen.NameDeclaration
 		cliPayload           *codegen.NameDeclaration
 		serverMultipart      *httpMultipartSymbols
@@ -218,14 +218,7 @@ func collectHTTPSymbols(plan *Plan, service *expr.HTTPServiceExpr, clientPackage
 		endpointSymbols := &httpEndpointSymbols{}
 		symbols.endpoints[endpoint] = endpointSymbols
 		if plan.transport == httpTransport || endpoint.UsesSSE() {
-			methodName := methodNames[index].Method
-			preferred := methodName + "Doer"
-			chosen := clientMembers.Unique(preferred)
-			docName := chosen
-			if chosen == preferred {
-				docName = methodName + " Doer"
-			}
-			endpointSymbols.clientDoer = ClientDoerField{Name: chosen, DocName: docName}
+			endpointSymbols.clientDoer = clientMembers.Unique(methodNames[index].Method + "Doer")
 		}
 	}
 	clientMembers.Freeze()

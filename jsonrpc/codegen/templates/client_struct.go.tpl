@@ -3,9 +3,9 @@ type {{ .ClientStructDeclaration.Name }} struct {
 	{{ printf "%s is the HTTP client used to make requests to the %s service." .ClientFields.Doer .Service.Name | comment }}
 	{{ .ClientFields.Doer }} goahttp.Doer
 	{{- range .Endpoints }}
-	{{- if .ClientDoer.Name }}
-	{{ printf "%s is the HTTP client used to make requests to the %s endpoint." .ClientDoer.DocName .Method.Name | comment }}
-	{{ .ClientDoer.Name }} goahttp.Doer
+	{{- if .ClientDoer }}
+	{{ printf "%s Doer is the HTTP client used to make requests to the %s endpoint." .Method.VarName .Method.Name | comment }}
+	{{ .ClientDoer }} goahttp.Doer
 	{{- end }}
 	{{- end }}
 	// {{ .ClientFields.RestoreResponseBody }} controls whether the response bodies are reset after

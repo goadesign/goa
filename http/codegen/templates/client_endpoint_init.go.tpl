@@ -69,7 +69,7 @@ func (c *{{ .ClientStructDeclaration.Name }}) {{ .EndpointInit }}({{ if .Multipa
 		// Set Accept header for content negotiation
 		req.Header.Set("Accept", "text/event-stream")
 		{{- end }}
-		resp, err := c.{{ .ClientDoer.Name }}.Do(req)
+		resp, err := c.{{ .ClientDoer }}.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("{{ .ServiceName }}", "{{ .Method.Name }}", err)
 		}
@@ -91,7 +91,7 @@ func (c *{{ .ClientStructDeclaration.Name }}) {{ .EndpointInit }}({{ if .Multipa
 		
 		return {{ .SSE.ClientInitDeclaration.Name }}(resp, c.decoder), nil
 	{{- else }}
-		resp, err := c.{{ .ClientDoer.Name }}.Do(req)
+		resp, err := c.{{ .ClientDoer }}.Do(req)
 		if err != nil {
 			return nil, goahttp.ErrRequestError("{{ .ServiceName }}", "{{ .Method.Name }}", err)
 		}

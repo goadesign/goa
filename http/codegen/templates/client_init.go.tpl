@@ -18,7 +18,7 @@ func {{ .ClientInitDeclaration.Name }}(
 {{- end }}
 	return &{{ .ClientStructDeclaration.Name }}{
 		{{- range .Endpoints }}
-		{{ .ClientDoer.Name }}: doer,
+		{{ .ClientDoer }}: doer,
 		{{- end }}
 		{{ .ClientFields.RestoreResponseBody }}: restoreBody,
 		scheme:            scheme,

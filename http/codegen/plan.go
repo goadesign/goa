@@ -217,8 +217,9 @@ type (
 		EndpointInit string
 		// ClientFields contains the client-wide settings used by this endpoint.
 		ClientFields ClientFieldNames
-		// ClientDoer is the endpoint-specific request handler field, if emitted.
-		ClientDoer ClientDoerField
+		// ClientDoer is the endpoint-specific request handler field name. It is
+		// empty when the client has no field for this endpoint.
+		ClientDoer string
 		// HandlerInit is the handler constructor name kept for existing plugins.
 		// Goa copies it after choosing all names. Changing it does not rename generated code.
 		//

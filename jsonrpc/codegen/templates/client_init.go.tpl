@@ -10,8 +10,8 @@ func {{ .ClientInitDeclaration.Name }}(
 	return &{{ .ClientStructDeclaration.Name }}{
 		{{ .ClientFields.Doer }}:                doer,
 		{{- range .Endpoints }}
-		{{- if .ClientDoer.Name }}
-		{{ .ClientDoer.Name }}: doer,
+		{{- if .ClientDoer }}
+		{{ .ClientDoer }}: doer,
 		{{- end }}
 		{{- end }}
 		{{ .ClientFields.RestoreResponseBody }}: restoreBody,

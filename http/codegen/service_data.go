@@ -85,14 +85,6 @@ type (
 		ResponseErrorDecoder string
 	}
 
-	// ClientDoerField describes an endpoint-specific field on the transport client.
-	ClientDoerField struct {
-		// Name is the chosen Go field name, or empty when the field is not emitted.
-		Name string
-		// DocName is the field name as it appears in its generated comment.
-		DocName string
-	}
-
 	// ServiceData contains the data used to render the code related to a
 	// single service.
 	ServiceData struct {
@@ -314,8 +306,9 @@ type (
 		EndpointInit string
 		// ClientFields contains the client-wide settings used by this endpoint.
 		ClientFields ClientFieldNames
-		// ClientDoer is the endpoint-specific request handler field, if emitted.
-		ClientDoer ClientDoerField
+		// ClientDoer is the endpoint-specific request handler field name. It is
+		// empty when the client has no field for this endpoint.
+		ClientDoer string
 		// RequestInit is the request builder function.
 		RequestInit *InitData
 		// RequestEncoder is the request encoder name kept for existing plugins.
